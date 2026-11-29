@@ -255,6 +255,8 @@ func paletteRow(c *ui.Context, it *SwitcherItem, selected, moved bool, colors *U
 	switch {
 	case selected:
 		b.Background(p.AccentSubtle)
+	case b.Pressed():
+		b.Background(p.Pressed)
 	case b.Hovered():
 		b.Background(p.Hover)
 	}

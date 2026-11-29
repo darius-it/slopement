@@ -290,7 +290,7 @@ func EmojiPopover(c *ui.Context, anchor ui.Element, st *EmojiPickerState, recent
 	p := Of(c)
 	ui.PopoverBase(c, anchor, &st.Open, func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Width(360).Padding(S3).Gap(S2).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).
-			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn())
+			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn()).AttachedOrigin()
 		SearchField(c.Key("emoji-search"), &st.Query, "Find the perfect emoji", "").AutoFocus()
 		ui.Scroll(c.Key("emoji-body")).Height(280).Children(func() {
 			chosen = EmojiGrid(c, st.Query, recent, &st.hover, 8)
@@ -316,7 +316,7 @@ func importHelpPopover(c *ui.Context, anchor ui.Element, st *PickerState) {
 	p := Of(c)
 	ui.PopoverBase(c, anchor, &st.importHelp, func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Width(300).Padding(S3).Gap(S2).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).
-			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn())
+			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn()).AttachedOrigin()
 		ui.Text(c, "Bring your Discord favorites").FontSize(SizeBody).FontWeight(WeightSemibold)
 		ui.Text(c, "In your browser, my Tampermonkey userscript exports them to a file: install it, open Discord, open its GIF picker and press “Export GIFs”. Then choose that file here.").
 			FontSize(SizeSmall).TextColor(p.TextMuted)

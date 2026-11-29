@@ -73,9 +73,7 @@ func (a *App) forwardDialogView(c *ui.Context) {
 					r := targets[i]
 					row := ui.ButtonBase(c.Key("fwd:" + r.ID)).Height(44).PaddingX(kit.S2).Gap(kit.S3).Radius(kit.RadiusSm).
 						AlignItems(ui.Center).Justify(ui.Start).Label("Forward to " + r.Name)
-					if row.Hovered() {
-						row.Background(p.Hover)
-					}
+					kit.RowFill(c, row, false)
 					row.Children(func() {
 						kit.Avatar(c, kit.AvatarSpec{Name: r.Name, ID: r.ID, Size: 28, Square: r.Kind != model.KindDM, Colors: &a.colors})
 						ui.Text(c, r.Name).FontSize(kit.SizeBody).SingleLine().Grow(1)

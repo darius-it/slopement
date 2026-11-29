@@ -236,6 +236,7 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 		partner, _ := a.person(r.Partner)
 		who := ui.ButtonBase(c.Key("who")).Gap(kit.S2).AlignItems(ui.Center).Justify(ui.Start).Grow(1).MinWidth(0).
 			Radius(kit.RadiusSm).Label(r.Name)
+		kit.PressFill(c, who)
 		who.Children(func() {
 			av := kit.AvatarSpec{Name: r.Name, ID: r.ID, Size: 28, Colors: &a.colors, Square: r.Kind == model.KindGroup}
 			if dm {
@@ -277,7 +278,7 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			open := a.profileOpen == partner.ID && !kit.Compact(c)
 			ui.PopoverBase(c, who, &open, func(panel ui.Element) {
 				panel.Margin(6, 0, 0, 0).Padding(kit.S4).Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).
-					Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn())
+					Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 				a.profileActs(partner.ID, kit.ProfileCard(c, *a.profile(partner.ID), &a.colors, a.now))
 			})
 			if !open && a.profileOpen == partner.ID && !kit.Compact(c) {

@@ -130,6 +130,8 @@ func (a *App) settingsNav(c *ui.Context, name string, icon *ui.SVG) {
 	switch {
 	case sel:
 		bg, fg = p.AccentSubtle, p.AccentStrong
+	case b.Pressed():
+		bg, fg = p.Pressed, p.Text
 	case b.Hovered():
 		bg, fg = p.Hover, p.Text
 	}

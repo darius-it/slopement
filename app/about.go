@@ -50,9 +50,7 @@ func (a *App) creditRow(c *ui.Context, cr licenses.Credit) {
 	p := kit.Of(c)
 	b := ui.ButtonBase(c.Key("credit:" + cr.Name)).Padding(kit.S2).Gap(kit.S1).Radius(kit.RadiusSm).AlignItems(ui.Stretch).Label(cr.Name)
 	b.Column()
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	b.Children(func() {
 		ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, cr.Name).FontSize(kit.SizeBody).FontWeight(kit.WeightMedium).Grow(1)
@@ -72,9 +70,7 @@ func (a *App) noticeRow(c *ui.Context, n *licenses.Notice) {
 	open := a.noticeOpen[n.Name]
 	b := ui.ButtonBase(c.Key("notice:" + n.Name)).Padding(kit.S2).Radius(kit.RadiusSm).AlignItems(ui.Center).Gap(kit.S2).
 		Label(n.Name + ", " + n.License).AccessSelected(open)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	b.Children(func() {
 		ui.Text(c, n.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium).Grow(1).SingleLine().Shrink(1)
 		ui.Text(c, n.Version).FontSize(kit.SizeCaption).TextColor(p.TextFaint).SingleLine()

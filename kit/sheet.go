@@ -310,7 +310,7 @@ func Adaptive(c *ui.Context, anchor ui.Element, st *SheetState, title string, wi
 	p := Of(c)
 	ui.PopoverBase(c, anchor, &st.Open, func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Width(width).Padding(S3).Gap(S3).Radius(RadiusMd).Background(p.Raised).
-			Border(1, p.Border).Shadow(0, 12, 32, -6, p.Shadow).Shadow(0, 1, 2, 0, p.Shadow).Transition(PopIn())
+			Border(1, p.Border).Shadow(0, 12, 32, -6, p.Shadow).Shadow(0, 1, 2, 0, p.Shadow).Transition(PopIn()).AttachedOrigin()
 		fn()
 	})
 }

@@ -465,7 +465,8 @@ func PhoneChatHeader(c *ui.Context, h ChatHeader) (a ChatHeaderAction) {
 	p := Of(c)
 	ui.Row(c).Height(52).PaddingStart(S1).PaddingEnd(S2).Gap(S1).AlignItems(ui.Center).Shrink(0).
 		Background(p.Wallpaper.Alpha(0.92)).Children(func() {
-		back := ui.ButtonBase(c.Key("back")).Height(TouchTarget).PaddingX(S1).Gap(0).AlignItems(ui.Center).Label("Back")
+		back := ui.ButtonBase(c.Key("back")).Height(TouchTarget).PaddingX(S1).Gap(0).AlignItems(ui.Center).Label("Back").Radius(RadiusSm)
+		PressFill(c, back)
 		back.Children(func() {
 			ui.Icon(c, IconChevronL).Size(24, 24).TextColor(p.Text)
 			if h.Unread > 0 {
@@ -473,7 +474,8 @@ func PhoneChatHeader(c *ui.Context, h ChatHeader) (a ChatHeaderAction) {
 			}
 		})
 		a.Back = back.Clicked()
-		info := ui.ButtonBase(c.Key("info")).Gap(S2).AlignItems(ui.Center).Grow(1).MinWidth(0).Justify(ui.Start).Label(h.Title)
+		info := ui.ButtonBase(c.Key("info")).Gap(S2).AlignItems(ui.Center).Grow(1).MinWidth(0).Justify(ui.Start).Label(h.Title).Radius(RadiusSm)
+		PressFill(c, info)
 		info.Children(func() {
 			av := h.Avatar
 			av.Size = 34

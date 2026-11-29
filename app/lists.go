@@ -122,6 +122,8 @@ func (a *App) peopleEntry(c *ui.Context) {
 	switch {
 	case sel:
 		bg, fg = p.AccentSubtle, p.AccentStrong
+	case b.Pressed():
+		bg = p.Pressed
 	case b.Hovered():
 		bg = p.Hover
 	}
@@ -304,6 +306,8 @@ func (a *App) roomLine(c *ui.Context, r model.Room, selected bool) ui.Element {
 	switch {
 	case selected:
 		bg, fg, w = p.AccentSubtle, p.AccentStrong, kit.WeightMedium
+	case b.Pressed():
+		bg, fg = p.Pressed, p.Text
 	case b.Hovered():
 		bg, fg = p.Hover, p.Text
 	}
@@ -335,6 +339,7 @@ func (a *App) communitiesTab(c *ui.Context) {
 	if cm, ok := a.communityOf(a.community); ok {
 		back := ui.ButtonBase(c.Key("back")).Height(28).PaddingX(kit.S1).Gap(kit.S1).Radius(kit.RadiusSm).AlignItems(ui.Center).
 			AlignSelf(ui.Start).Label("All communities")
+		kit.PressFill(c, back)
 		back.Children(func() {
 			ui.Icon(c, kit.IconChevronL).Size(14, 14).TextColor(p.TextMuted)
 			ui.Text(c, "All communities").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
@@ -378,9 +383,7 @@ func (a *App) communitiesTab(c *ui.Context) {
 func (a *App) communityCard(c *ui.Context, cm model.Community) {
 	p := kit.Of(c)
 	b := ui.ButtonBase(c.Key("cm" + cm.ID)).Padding(kit.S2).Gap(kit.S3).Radius(kit.RadiusMd).AlignItems(ui.Center).Justify(ui.Start).Label(cm.Name)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	unread, ment := a.communityCounts(cm)
 	b.Children(func() {
 		kit.Avatar(c, kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Size: 44, Square: true, Image: a.avatarPic(cm.Avatar)})
@@ -542,9 +545,7 @@ func (a *App) inboxCommunity(c *ui.Context, cm model.Community) {
 	open := a.expanded[cm.ID]
 	b := ui.ButtonBase(c.Key("ic" + cm.ID)).Height(kit.RowHeight).PaddingX(kit.S2).Gap(kit.S3).Radius(kit.RadiusMd - 2).
 		AlignItems(ui.Center).Justify(ui.Start).Label(cm.Name).Expanded(open)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	unread, ment := a.communityCounts(cm)
 	b.Children(func() {
 		kit.Avatar(c, kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Size: 36, Square: true, Image: a.avatarPic(cm.Avatar)})

@@ -277,6 +277,7 @@ func Theme(dark bool) *ui.Theme {
 // (text inputs' editing menus, tables', ContextMenu's) is drawn in the
 // window in the kit's look, not the system's.
 func Apply(c *ui.Context) {
+	SetHighContrast(c.Preferences().HighContrast)
 	c.SetTheme(Theme(c.Theme().Dark))
 	c.SetMenuPresentation(ui.PopoverMenus)
 }
@@ -312,6 +313,7 @@ func Backdrop(c *ui.Context, col ui.Color) {
 // ApplyTheme is Apply with a theme chosen by the app (a forced light or
 // dark).
 func ApplyTheme(c *ui.Context, dark bool) {
+	SetHighContrast(c.Preferences().HighContrast)
 	c.SetTheme(Theme(dark))
 	c.SetMenuPresentation(ui.PopoverMenus)
 }

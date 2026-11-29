@@ -207,7 +207,7 @@ func profilePopover(c *ui.Context, anchor ui.Element, m MessageData, colors *Use
 	open := true
 	ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Padding(S4).Radius(RadiusLg).Background(p.Raised).Border(1, p.Border).
-			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn())
+			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn()).AttachedOrigin()
 		a.ProfileAct = ProfileCard(c, *m.Profile, colors, time.Now())
 	})
 	if !open || a.ProfileAct.Message || a.ProfileAct.Call || a.ProfileAct.Verify || a.ProfileAct.EditStatus || a.ProfileAct.EditNote || a.ProfileAct.Ignore || a.ProfileAct.Unignore {

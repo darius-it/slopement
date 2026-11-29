@@ -278,9 +278,7 @@ func (a *App) memberRow(c *ui.Context, ps model.Person) {
 	p := kit.Of(c)
 	b := ui.ButtonBase(c.Key("m:" + ps.ID)).Height(40).PaddingX(kit.S2).Gap(kit.S2).Radius(kit.RadiusSm).AlignItems(ui.Center).
 		Justify(ui.Start).Label(ps.Name)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	b.Children(func() {
 		kit.Avatar(c, a.avatar(ps, 28))
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {

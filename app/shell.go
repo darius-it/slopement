@@ -274,6 +274,7 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 	bubble := emoji && a.prefs.statusBubble && me.Status.Set(a.now) // the status in a bubble beside the picture
 	ui.Themed(c, kit.QuietMenuTheme(c)).Background(ui.Transparent).Shrink(0).Children(func() {
 		b := ui.ButtonBase(c.Key("me")).Radius(kit.RadiusFull).Label("Account menu")
+		kit.Pressable(b)
 		if !bubble {
 			kit.SideTooltip(c, b, tip) // the rail's bottom: beside it, to the right
 		}
@@ -392,9 +393,7 @@ func (a *App) meNameAndStatus(c *ui.Context) {
 		ui.Text(c, me.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium).SingleLine()
 		b := ui.ButtonBase(c.Key("my-status")).AlignSelf(ui.Start).MaxWidthPercent(100).MarginStart(-kit.S1).PaddingX(kit.S1).
 			Radius(kit.RadiusSm).Justify(ui.Start).AlignItems(ui.Center).Label("Edit your status")
-		if b.Hovered() {
-			b.Background(p.Hover)
-		}
+		kit.RowFill(c, b, false)
 		b.Children(func() {
 			if me.Status.Set(a.now) {
 				kit.StatusLine(c, status(me.Status), a.now, false)
@@ -543,7 +542,8 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 			} else if cnt.unread > 0 {
 				label += ", " + strconv.Itoa(cnt.unread) + " unread"
 			}
-			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).AccessSelected(i == a.phoneTab)
+			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).AccessSelected(i == a.phoneTab).Radius(kit.RadiusMd)
+			kit.PressFill(c, tab)
 			tab.Children(func() {
 				// The count sits on the icon's top right corner, solid, so a tab
 				// with something waiting reads from the bar (Mobbin's chat apps).

@@ -70,7 +70,12 @@ Following Emil Kowalski's rules (`kit/motion.go`):
 - Enter ease-out (`cubic-bezier(.23,1,.32,1)`), exit faster: menus 150 ms
   in / 100 ms out, from 0.97 scale and 4 DIPs toward the trigger. Dialogs
   stay centered.
-- Buttons press to 0.97. Rows change color (120 ms) instead.
+- Buttons press to 0.97. Rows change color (120 ms) instead (`kit.RowFill`;
+  `kit.PressFill` for what has no hover look, as tabs and toolbar titles).
+  Anything pressable must answer the press: a finger has no hover.
+- Popovers and menus scale from their trigger (`AttachedOrigin`).
+- Under the system's higher contrast, hairlines and muted text move toward
+  the text color (`kit/highcontrast.go`).
 - Sheets move like iOS's Control Center, always on interruptible springs:
   - Fly in: 300 ms, bounce 0.22. Snap back after a drag: 340 ms, bounce
     0.28. Shut: 240 ms, no bounce (exits are faster).

@@ -54,7 +54,8 @@ func (a *App) phoneCommunityCard(c *ui.Context, cm model.Community) {
 		unread, ment := a.communityCounts(cm)
 		ui.Row(c).Padding(kit.S2, kit.S1, kit.S2, kit.S3).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
 			head := ui.ButtonBase(c.Key("head")).Grow(1).MinWidth(0).Gap(kit.S3).AlignItems(ui.Center).Justify(ui.Start).
-				MinHeight(kit.TouchTarget).Label(cm.Name).Expanded(open)
+				MinHeight(kit.TouchTarget).Label(cm.Name).Expanded(open).Radius(kit.RadiusSm)
+			kit.PressFill(c, head)
 			head.Children(func() {
 				kit.Avatar(c, kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Size: 44, Square: true, Image: a.avatarPic(cm.Avatar)})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
@@ -103,6 +104,7 @@ func (a *App) phoneCommunityCard(c *ui.Context, cm model.Community) {
 				}
 				t := ui.ButtonBase(c.Key("toggle")).Height(kit.TouchTarget).PaddingX(kit.S2).Gap(kit.S2).Radius(kit.RadiusSm).
 					AlignItems(ui.Center).Justify(ui.Start).Label(label).Expanded(open)
+				kit.PressFill(c, t)
 				t.Children(func() {
 					ui.Icon(c, icon).Size(16, 16).TextColor(p.AccentStrong)
 					ui.Text(c, label).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium).TextColor(p.AccentStrong)

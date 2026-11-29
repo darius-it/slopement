@@ -286,9 +286,7 @@ func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 	sender, _ := a.person(h.Sender)
 	b := ui.ButtonBase(c.Key("hit:" + h.Event)).Gap(kit.S3).Padding(kit.S2, kit.S3).Radius(kit.RadiusSm).
 		AlignItems(ui.Start).Justify(ui.Start).Label("Go to the message from " + sender.Name)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	kit.RowFill(c, b, false)
 	kit.Pressable(b)
 	b.Children(func() {
 		kit.Avatar(c, a.avatar(sender, 28))

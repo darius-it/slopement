@@ -9,6 +9,11 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- More things answer when you press them: the phone's tab bar and room header,
+  People, community rows and cards, Settings' pages and other lists.
+- Menus and popovers now open from the button or point you pressed.
+- With your system set to increase contrast, hairlines and quieter text are
+  stronger.
 - Pictures, videos and files you send now show how far their upload is: a ring
   on pictures, and a ring with a percentage on file cards.
 - Read receipts are now on by default, also if you are updating: others can see

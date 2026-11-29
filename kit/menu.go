@@ -15,7 +15,7 @@ func MenuStyle(c *ui.Context) ui.PopoverMenuOptions {
 		Panel: func(panel ui.Element) {
 			panel.Padding(S1).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).
 				Shadow(0, 8, 24, -4, p.Shadow).Shadow(0, 1, 2, 0, p.Shadow).MinWidth(200).
-				Transition(PopIn())
+				Transition(PopIn()).AttachedOrigin()
 		},
 		Item: func(item ui.Element) {
 			item.Radius(RadiusSm)
