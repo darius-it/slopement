@@ -143,7 +143,7 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 		}
 		if m.Progress >= 0 && m.Progress < 1 {
 			ui.Box(c).Fill().Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Background(ui.RGBA(10, 8, 20, 0.3)).PassThrough()
-			progressRing(c, m.Progress, white)
+			progressRing(c, m.Progress, white, 40)
 		}
 		// The favorite star appears at the top-right corner on pointer hover,
 		// never just because the GIF is starred — nor while the tile merely holds
@@ -189,8 +189,8 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 }
 
 // progressRing is an upload's progress around a center dot.
-func progressRing(c *ui.Context, v float32, col ui.Color) {
-	ring := ui.Box(c).Size(40, 40).Attach(ui.AnchorCenter, ui.AnchorCenter).PassThrough()
+func progressRing(c *ui.Context, v float32, col ui.Color, size float32) {
+	ring := ui.Box(c).Size(size, size).Attach(ui.AnchorCenter, ui.AnchorCenter).PassThrough()
 	shown := ring.AnimateWith("p", v, DurBase, EaseOut)
 	ring.Draw(func(pt *ui.Painter, r ui.Rect) {
 		var bg, fg ui.Path
@@ -265,22 +265,38 @@ type FileSpec struct {
 	Progress   float32 // upload, 0 to 1; negative when done
 }
 
-// FileCard shows a file to download. Clicked downloads it.
+// FileCard shows a file to download. Clicked downloads it. While the file is
+// still being uploaded a ring takes the icon's place, the size line says how
+// far it is, and there is nothing to download yet.
 func FileCard(c *ui.Context, f FileSpec) ui.Element {
 	p := Of(c)
+	uploading := f.Progress >= 0 && f.Progress < 1
+	label, sub := "Download "+f.Name, f.Size
+	if uploading {
+		pct := strconv.Itoa(int(f.Progress*100)) + "%"
+		label, sub = "Uploading "+f.Name+", "+pct, "Uploading "+pct+" · "+f.Size
+	}
 	b := ui.ButtonBase(c.Key("file:"+f.Name)).Gap(S3).Padding(S2, S3, S2, S2).Radius(RadiusMd).
-		Background(p.Raised).Border(1, p.Border).AlignItems(ui.Center).MaxWidth(360).Label("Download " + f.Name)
-	if b.Hovered() {
+		Background(p.Raised).Border(1, p.Border).AlignItems(ui.Center).MaxWidth(360).Label(label)
+	if b.Hovered() && !uploading {
 		b.Border(1, p.BorderStrong)
 	}
 	b.Children(func() {
 		ui.Box(c).Size(40, 40).Radius(RadiusSm + 2).Background(p.AccentSubtle).AlignItems(ui.Center).Justify(ui.Center).
-			Children(func() { ui.Icon(c, IconFile).Size(20, 20).TextColor(p.AccentStrong) })
+			Children(func() {
+				if uploading {
+					progressRing(c, f.Progress, p.AccentStrong, 30)
+					return
+				}
+				ui.Icon(c, IconFile).Size(20, 20).TextColor(p.AccentStrong)
+			})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, f.Name).FontSize(SizeBody).FontWeight(WeightMedium).TruncateMiddle()
-			ui.Text(c, f.Size).FontSize(SizeSmall).TextColor(p.TextMuted)
+			ui.Text(c, sub).FontSize(SizeSmall).FontFeatures("tnum").TextColor(p.TextMuted)
 		})
-		ui.Icon(c, IconDownload).Size(18, 18).TextColor(p.TextMuted)
+		if !uploading {
+			ui.Icon(c, IconDownload).Size(18, 18).TextColor(p.TextMuted)
+		}
 	})
 	return b
 }

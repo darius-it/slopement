@@ -329,10 +329,19 @@ func (a *App) locationSpec(ev model.Event) *kit.LocationSpec {
 func (a *App) fileSpec(ev model.Event) *kit.FileSpec {
 	for _, m := range ev.Media {
 		if m.Kind == model.MediaFile {
-			return &kit.FileSpec{Name: m.Name, Size: sizeLabel(int(m.Size)), Progress: -1}
+			return &kit.FileSpec{Name: m.Name, Size: sizeLabel(int(m.Size)), Progress: uploadProgress(ev)}
 		}
 	}
 	return nil
+}
+
+// uploadProgress is how far the message's file is on its way, as the kit's
+// media and file cards take it: negative when nothing is being uploaded.
+func uploadProgress(ev model.Event) float32 {
+	if !ev.Uploading {
+		return -1
+	}
+	return ev.Uploaded
 }
 
 // content fills a message's body, media and embeds: a message that is
@@ -347,7 +356,7 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			continue // a file card (fileSpec), not a picture
 		}
 		spec := kit.MediaSpec{ID: ev.ID + ":" + strconv.Itoa(i), Kind: kit.MediaImage, W: float32(m.W), H: float32(m.H),
-			Progress: -1, Label: m.Name, Spoiler: m.Spoiler}
+			Progress: uploadProgress(ev), Label: m.Name, Spoiler: m.Spoiler}
 		saved := m
 		spec.Save = func() { a.saveMedia(saved) }
 		if isGIFFile(m) {

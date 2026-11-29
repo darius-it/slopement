@@ -9,6 +9,8 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- Pictures, videos and files you send now show how far their upload is: a ring
+  on pictures, and a ring with a percentage on file cards.
 - Read receipts are now on by default, also if you are updating: others can see
   what you have read, and you see who has read your messages. Turn them off in
   Settings → Privacy.

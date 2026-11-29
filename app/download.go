@@ -68,7 +68,7 @@ func (a *App) writeSaved(to string, data []byte, perm os.FileMode, then func(nam
 // downloadFile saves the file of a message: the bytes come from the source
 // (downloaded and decrypted).
 func (a *App) downloadFile(ev model.Event) {
-	if len(ev.Media) > 0 {
+	if len(ev.Media) > 0 && !ev.Uploading { // not on the server yet
 		a.saveMedia(ev.Media[0])
 	}
 }

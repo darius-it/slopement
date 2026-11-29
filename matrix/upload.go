@@ -74,12 +74,17 @@ func (s *Source) SendFile(room string, f model.File, replyTo string) {
 	txn := s.cli.TxnID()
 	local := localPrefix + txn
 	pending := model.Event{ID: local, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventMedia,
-		Body: f.Name, Media: []model.Media{media}, ReplyTo: replyTo, Pending: true}
+		Body: f.Name, Media: []model.Media{media}, ReplyTo: replyTo, Pending: true, Uploading: true}
 	s.appendLocal(room, pending)
 	limit := s.sendLimit() // the server's, when it has said it
 
 	go func() {
-		fail := func(why string) { s.post(func() { s.roomOf(room).failLocal(local, why) }) }
+		fail := func(why string) {
+			s.post(func() {
+				s.roomOf(room).endUpload(local)
+				s.roomOf(room).failLocal(local, why)
+			})
+		}
 		if int64(len(f.Data)) > limit {
 			fail(tooLargeText(limit))
 			return
@@ -95,7 +100,13 @@ func (s *Source) SendFile(room string, f model.File, replyTo string) {
 			enc = attachment.NewEncryptedFile()
 			upload, uploadType = enc.Encrypt(f.Data), "application/octet-stream"
 		}
-		resp, err := s.cli.UploadBytes(ctx, upload, uploadType)
+		body := &progressBody{Reader: bytes.NewReader(upload), report: func(done float32) {
+			s.post(func() { s.roomOf(room).setUpload(local, done) })
+		}}
+		resp, err := s.cli.UploadMedia(ctx, mautrix.ReqUploadMedia{Content: body, ContentLength: int64(len(upload)), ContentType: uploadType})
+		if err == nil {
+			s.post(func() { s.roomOf(room).endUpload(local) })
+		}
 		if err != nil {
 			s.post(func() { s.noteConnection(err) })
 			fail(notSent(err))

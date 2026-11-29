@@ -159,7 +159,12 @@ type Event struct {
 	Thread     *Thread
 	Reactions  []Reaction
 	Edited     bool
-	Pending    bool
+	// Uploading is set while the message's file is on its way to the server
+	// (it is Pending too), and Uploaded says how far that is, 0 to 1. Never
+	// stored.
+	Uploading bool    `json:"-"`
+	Uploaded  float32 `json:"-"`
+	Pending   bool
 	// Failed: the user's message could not be sent; Error says why. Until
 	// then a message shows as sent — only a failure is ever marked.
 	Failed bool
