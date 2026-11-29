@@ -129,7 +129,9 @@ type App struct {
 	noPreview        map[string]bool                     // messages whose preview the user dismissed
 	msgPop           msgPopState                         // phones: a message's menu, over the blurred chat (msgmenu.go)
 	msgRoom, msgID   string
-	readMarked       map[string]string // per room, the last event marked read while open (readmark.go)
+	failRoom         string          // the room whose failed messages are known (haptics.go)
+	failSeen         map[string]bool // and which they are
+	readMarked       map[string]string// per room, the last event marked read while open (readmark.go)
 	jumpRoom, jumpID string            // a jump to a message asked for (jump.go)
 	jumpSince        time.Time         // when that jump was asked for (it pages history in until found)
 	jumpAt           time.Time         // the target's time when known (zero if not)

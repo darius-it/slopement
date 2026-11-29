@@ -9,6 +9,8 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- Phones give a short tap of vibration when you pick a community up to move it,
+  when a voice recording starts or you bin it, and when a message fails to send.
 - The picture viewer opens out of the picture you pressed and closes back into
   it. On phones you can swipe between pictures. Double-tapping zooms smoothly,
   and a zoomed picture gives at its edges and carries on when you fling it.

@@ -135,6 +135,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			a.jumpStep(r.ID, rows, ls)
 			a.editorStep(r.ID, rows, ls)
 			a.readStep(r, rows, ls)
+			a.failStep(r.ID, rows)
 			a.pageStep(r.ID, ls)
 			// The timeline with what floats over it: who is typing and Jump to
 			// latest sit on its bottom edge, in the 24 left under the last
@@ -589,6 +590,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		a.startVoice(r.ID)
 		c.Invalidate()
 	case res.VoiceCancel:
+		hapticLight() // thrown away, by the user's own press
 		a.endVoice(false)
 		c.Invalidate()
 	case res.VoiceSend:
@@ -682,6 +684,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		ls.Key = func(i int) any { return rows[i].key }
 		a.jumpStep(r.ID, rows, ls)
 		a.readStep(r, rows, ls)
+		a.failStep(r.ID, rows)
 		a.pageStep(r.ID, ls)
 		// The messages, then who is typing: a bubble of its own under the last
 		// message, as Messages, WhatsApp and Element X show it. It takes its

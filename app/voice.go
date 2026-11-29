@@ -134,6 +134,7 @@ func (a *App) startVoice(room string) {
 		return
 	}
 	a.rec = rec
+	hapticLight() // the microphone is on
 	if runUI == nil {
 		return
 	}

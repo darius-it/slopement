@@ -95,6 +95,10 @@ Following Emil Kowalski's rules (`kit/motion.go`):
 - Live messages rise 8 DIPs (180 ms). History and first loads never animate.
 - The space-rail indicator grows from an unread pip (8) to a selected bar (24).
 - Reduce Motion: mygo drops movement and keeps fades.
+- Haptics are rare, and fire on the frame of what causes them: swipe-to-reply
+  arming, a long press (mygo's), a community picked up to reorder, a voice
+  recording starting or binned, a send failing in the open room
+  (`app/haptics.go`). Don't add more without a reason a finger gains from.
 
 ## Phone chat (bubbles)
 

@@ -15,11 +15,21 @@ import (
 // railDrag is a community being dragged on the rail.
 type railDrag struct{ ID string }
 
+// pickedKey keeps, in an item, that it is picked up.
+type pickedKey struct{}
+
 // reorderable makes a community's row, card or rail item draggable to where it
 // should be among the others, and a place to drop one: the one dragged takes
 // the target's place, and the target shows an outline while it is over.
 func (a *App) reorderable(c *ui.Context, item ui.Element, cm model.Community) {
 	item.Drag(railDrag{cm.ID})
+	picked := ui.Local(item, pickedKey{}, func() bool { return false })
+	if up := item.Dragging(); up != *picked {
+		*picked = up
+		if up {
+			hapticLight() // it is off its place, under the finger
+		}
+	}
 	if d, over := ui.DragOver[railDrag](item); over && d.ID != cm.ID {
 		item.Border(2, kit.Of(c).Accent)
 	}
