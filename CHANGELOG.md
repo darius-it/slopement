@@ -16,6 +16,8 @@ would notice; when you tag a release, rename that heading to the tag
   Settings → Privacy.
 
 ### Fixed
+- Pressing Send no longer closes the keyboard on phones: you can type the next
+  message at once.
 - On macOS, notifications make a sound with the app in the background. It is
   now the Mac's notification sound, so Focus and the sound setting for
   slopement in System Settings apply.

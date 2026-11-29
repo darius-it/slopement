@@ -546,6 +546,7 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 				if st.canSend() {
 					s := roundIcon(c.Key("send"), IconSend, "Send", p.Accent, p.OnAccent)
 					s.Transition(ui.ElementTransition{Duration: DurFast, ExitDuration: DurExit, Enter: &ui.Motion{Scale: 0.6, Rotate: -30}, Exit: &ui.Motion{Scale: 0.6}})
+					s.KeepFocus() // the keyboard stays up for the next message
 					if s.Clicked() {
 						st.send = true
 					}

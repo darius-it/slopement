@@ -271,6 +271,7 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 						}
 						b.Background(b.AnimateColor("bg", bg, Color))
 						Pressable(b)
+						b.KeepFocus() // the field keeps typing, and a phone its keyboard
 						b.Children(func() { ui.Icon(c, IconSend).Size(16, 16).TextColor(p.OnAccent) })
 						if b.Clicked() {
 							st.send = true
