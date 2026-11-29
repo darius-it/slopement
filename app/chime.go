@@ -14,9 +14,9 @@ import (
 // The notification sound. The system's own notification sound differs by
 // platform (and Linux servers often play none), so the app plays one of its own,
 // a soft two-note chime made here in memory (no file shipped), through mygo's
-// audio. The system notification is shown silent. Nothing is decoded or opened
-// until the first message that sounds, and the output is not touched again until
-// the next.
+// audio, with the system notification shown silent. macOS is the exception
+// (systemSound, notify.go). Nothing is decoded or opened until the first
+// message that sounds, and the output is not touched again until the next.
 
 // chimeWAV is the chime as a 16-bit mono WAV: two sine notes (E6, then A6), each
 // with a fast attack and a smooth decay, at a gentle level.
@@ -58,6 +58,7 @@ func chimeWAV() []byte {
 }
 
 var chime struct {
+	mu    sync.Mutex // a refused notification chimes off the UI thread
 	once  sync.Once
 	sound *audio.Sound
 	last  time.Time
@@ -66,6 +67,8 @@ var chime struct {
 // playChime sounds the notification chime, at most once every 1.5 seconds (a
 // burst of messages is one sound). A variable, so tests see when it would play.
 var playChime = func() {
+	chime.mu.Lock()
+	defer chime.mu.Unlock()
 	if time.Since(chime.last) < 1500*time.Millisecond {
 		return
 	}

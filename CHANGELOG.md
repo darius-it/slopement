@@ -14,6 +14,9 @@ would notice; when you tag a release, rename that heading to the tag
   Settings → Privacy.
 
 ### Fixed
+- On macOS, notifications make a sound with the app in the background. It is
+  now the Mac's notification sound, so Focus and the sound setting for
+  slopement in System Settings apply.
 - Your latest messages now show when they were read, not only after the other
   person writes back.
 - With read receipts off, no reader pictures appear any more: your last message

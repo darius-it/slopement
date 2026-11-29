@@ -1,6 +1,8 @@
 package app
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 
 	"slopement/model"
@@ -12,17 +14,27 @@ import (
 // when mentions are off. One notification per room (a later one replaces
 // the last), grouped by room; a click opens the room.
 
+// systemSound says the banner itself carries the sound. On macOS the app's own
+// chime is not heard once the app is in the background, while the system plays
+// a notification's sound whatever the app is doing (and keeps it quiet in a
+// Focus). A variable, so tests try both.
+var systemSound = runtime.GOOS == "darwin"
+
 // showNotification puts a notification on screen: the system's, off the UI
 // thread (the first asks the user for permission and waits for the answer).
+// One that should have sounded and was refused chimes instead.
 // A variable, so tests see what would be shown.
 var showNotification = func(n model.Notice, silent bool) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
 	go func() {
-		_ = mygo.NewNotification(mygo.NotificationOptions{
+		err := mygo.NewNotification(mygo.NotificationOptions{
 			ID: n.Room, Group: n.Room, Title: n.Title, Body: n.Body, Silent: silent,
 		}).Show()
+		if err != nil && !silent {
+			playChime()
+		}
 	}()
 }
 
@@ -43,11 +55,13 @@ func (a *App) notice(n model.Notice) {
 	case a.focused && a.view == viewRoom && a.room == n.Room:
 		return // it is on screen in front of them
 	}
+	// "Sound" is its own switch: with or without the banner.
+	bannerSounds := systemSound && a.prefs.notifyDesktop && a.prefs.notifySound
 	if a.prefs.notifyDesktop {
-		showNotification(n, true) // silent: the sound is the app's own, below
+		showNotification(n, !bannerSounds)
 	}
-	if a.prefs.notifySound {
-		playChime() // with or without the banner: "Sound" is its own switch
+	if a.prefs.notifySound && !bannerSounds {
+		playChime()
 	}
 }
 

@@ -19,7 +19,9 @@ func TestWhichNoticesShow(t *testing.T) {
 	showNotification = func(n model.Notice, s bool) { shown, silent = append(shown, n), append(silent, s) }
 	oldChime := playChime
 	playChime = func() { chimes++ }
-	defer func() { showNotification, playChime = old, oldChime }()
+	oldSystem := systemSound
+	systemSound = false // the app's own chime; macOS is tried below
+	defer func() { showNotification, playChime, systemSound = old, oldChime, oldSystem }()
 
 	a := testApp()
 	a.open("!crit")
@@ -52,7 +54,7 @@ func TestWhichNoticesShow(t *testing.T) {
 		t.Fatal("a chat message did not notify with mentions off")
 	}
 
-	// The sound is the app's own chime; the banner itself is always silent.
+	// The sound is the app's own chime, and the banner silent.
 	a.focused = false
 	chimes = 0
 	a.prefs.notifySound = true
@@ -83,6 +85,36 @@ func TestWhichNoticesShow(t *testing.T) {
 	a.notice(dm)
 	if chimes != 2 {
 		t.Fatal("chimed for the room on screen")
+	}
+}
+
+// On macOS the banner carries the sound, so it is heard with the app in the
+// background; without a banner the chime is what is left.
+func TestSystemSoundOnTheBanner(t *testing.T) {
+	var silent []bool
+	played := 0
+	old, oldChime, oldSystem := showNotification, playChime, systemSound
+	showNotification = func(_ model.Notice, s bool) { silent = append(silent, s) }
+	playChime = func() { played++ }
+	systemSound = true
+	defer func() { showNotification, playChime, systemSound = old, oldChime, oldSystem }()
+
+	a := testApp()
+	a.focused = false
+	dm := model.Notice{Room: "!x", Title: "Kai", Body: "hi", DM: true}
+	a.notice(dm)
+	if len(silent) != 1 || silent[0] || played != 0 {
+		t.Fatalf("sound on: silent=%v, %d chimes", silent, played)
+	}
+	a.prefs.notifySound = false
+	a.notice(dm)
+	if len(silent) != 2 || !silent[1] || played != 0 {
+		t.Fatalf("sound off: silent=%v, %d chimes", silent, played)
+	}
+	a.prefs.notifySound, a.prefs.notifyDesktop = true, false
+	a.notice(dm)
+	if len(silent) != 2 || played != 1 {
+		t.Fatalf("banners off: silent=%v, %d chimes", silent, played)
 	}
 }
 
