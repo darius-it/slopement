@@ -37,9 +37,13 @@ type uiState struct {
 }
 
 // prefsState is settingsPrefs with its fields exported, for JSON.
+//
+// HideReceipts is stored the other way round from the setting: read receipts
+// used to be off by default and were saved as "Receipts": false in every state
+// file, chosen or not. A new name, absent there, turns them on.
 type prefsState struct {
 	NotifyDesktop, NotifySound, NotifyMentions, NotifyKeywords bool
-	Receipts, Typing, PreviewsE2EE, PreviewsDirect             bool
+	HideReceipts, Typing, PreviewsE2EE, PreviewsDirect         bool
 	GifAutoplay, AnimatedAvatars, HideJoins                    bool
 	LinkPreviews, VideoPreviews, GifPreviews                   bool
 	MyColor                                                    int
@@ -60,7 +64,7 @@ type prefsState struct {
 
 func (p settingsPrefs) state() prefsState {
 	return prefsState{p.notifyDesktop, p.notifySound, p.notifyMentions, p.notifyKeywords,
-		p.receipts, p.typing, p.previewsE2EE, p.previewsDirect,
+		!p.receipts, p.typing, p.previewsE2EE, p.previewsDirect,
 		p.gifAutoplay, p.animatedAvatars, p.hideJoins,
 		p.linkPreviews, p.videoPreviews, p.gifPreviews, p.myColor, p.peopleSub, p.glass, p.gifFiles,
 		p.accent, p.uiSize, p.dense, p.usernames, p.jumpLast, p.callMicOff, p.callCamOn, p.callLobby, p.callsAccepted, p.statusBubble, p.minimizeToTray, p.closeMode, p.showMaps}
@@ -68,7 +72,7 @@ func (p settingsPrefs) state() prefsState {
 
 func (p prefsState) prefs() settingsPrefs {
 	return settingsPrefs{p.NotifyDesktop, p.NotifySound, p.NotifyMentions, p.NotifyKeywords,
-		p.Receipts, p.Typing, p.PreviewsE2EE, p.PreviewsDirect,
+		!p.HideReceipts, p.Typing, p.PreviewsE2EE, p.PreviewsDirect,
 		p.GifAutoplay, p.AnimatedAvatars, p.HideJoins,
 		p.LinkPreviews, p.VideoPreviews, p.GifPreviews, p.MyColor, p.PeopleSub, p.Glass, p.GifFiles,
 		p.Accent, p.UISize, p.Dense, p.Usernames, p.JumpLast, p.CallMicOff, p.CallCamOn, p.CallLobby, p.CallsAccepted, p.StatusBubble, p.MinimizeToTray, p.CloseMode, p.ShowMaps}
@@ -121,6 +125,7 @@ func (a *App) applyState(st uiState) {
 		}
 	}
 	a.prefs = st.Prefs.prefs()
+	a.receiptsSync() // before the last room is opened again and marked read
 	a.gifFolders = st.GifFolders
 	if a.pick != nil {
 		a.pick.SetFolders(a.gifFolders)

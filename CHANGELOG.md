@@ -8,6 +8,17 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Changed
+- Read receipts are now on by default, also if you are updating: others can see
+  what you have read, and you see who has read your messages. Turn them off in
+  Settings → Privacy.
+
+### Fixed
+- Your latest messages now show when they were read, not only after the other
+  person writes back.
+- With read receipts off, no reader pictures appear any more: your last message
+  only shows that it was sent, until someone answers.
+
 ## v0.3.0-alpha.2
 
 Fixes for syncing, editing, downloading and the window title.

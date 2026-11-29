@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -72,19 +73,21 @@ func TestReceiptState(t *testing.T) {
 	if got.readID != "" || got.sentID != "1" || len(got.readBy) != 0 {
 		t.Fatalf("%+v", got)
 	}
-	// Off: the receipts are not looked at, but the last message is still sent:
-	// that says nothing of anyone else.
+	// Off: no reader is shown, but the last message is still sent: that says
+	// nothing of anyone else.
 	got = state(false, ev("1", me, "@kai"))
 	if got.sentID != "1" || len(got.readBy) != 0 {
 		t.Fatalf("off: %+v", got)
 	}
-	// Someone answered: they have read it, setting or not (their answer is
-	// there for all to see). Their picture, not a lone "sent".
-	for _, on := range []bool{false, true} {
-		got = state(on, ev("1", me), ev("2", "@kai"))
-		if got.sentID != "" || readers(got, "1") != "@kai" {
-			t.Fatalf("answered (receipts %v): %+v", on, got)
-		}
+	// Someone answered: they have read it, receipt or not. On, their picture;
+	// off, nothing at all (not a "sent" that never moves).
+	got = state(true, ev("1", me), ev("2", "@kai"))
+	if got.sentID != "" || readers(got, "1") != "@kai" {
+		t.Fatalf("answered: %+v", got)
+	}
+	got = state(false, ev("1", me), ev("2", "@kai"))
+	if got.sentID != "" || got.readID != "" || len(got.readBy) != 0 {
+		t.Fatalf("answered, off: %+v", got)
 	}
 	if got = state(false); got.sentID != "" || got.readID != "" || len(got.readBy) != 0 {
 		t.Fatalf("off, no messages: %+v", got)
@@ -163,12 +166,23 @@ func TestGroupReadersRender(t *testing.T) {
 	}
 }
 
-// Read receipts are off until the user turns them on: a receipt alone shows
-// nothing, and the receipts the app sends are private.
-func TestReceiptsOffByDefault(t *testing.T) {
+// Read receipts are on until the user turns them off, also for a state saved
+// while they were off by default; off, a receipt shows nothing.
+func TestReceiptsDefaultAndOff(t *testing.T) {
 	a := testApp()
-	if a.prefs.receipts {
-		t.Fatal("read receipts default on")
+	if !a.prefs.receipts {
+		t.Fatal("read receipts default off")
+	}
+	var old prefsState
+	if err := json.Unmarshal([]byte(`{"Receipts":false}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !old.prefs().receipts {
+		t.Fatal("an old state file kept read receipts off")
+	}
+	a.prefs.receipts = false
+	if a.prefs.state().prefs().receipts {
+		t.Fatal("turning read receipts off is not kept")
 	}
 	me := a.src.Me().ID
 	a.src = timeline{a.src, []model.Event{{ID: "1", Sender: me, Kind: model.EventText, ReadBy: []string{"@kai"}}}}

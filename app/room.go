@@ -759,8 +759,8 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 		CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID)}
 	// On the bubble's side, as on desktop: the hollow circle on your last
 	// message while nobody has read it (it says only that the server has it, so
-	// it shows with Read receipts off too), and the circles of whoever has read
-	// up to a message (only with Read receipts on).
+	// it shows with Read receipts off too, until somebody answers), and the
+	// circles of whoever has read up to a message (only with Read receipts on).
 	b.Sent = b.Out && a.rs.sentID != "" && ev.ID == a.rs.sentID
 	b.ReadBy = a.readers(ev)
 	if ev.Kind != model.EventUndecryptable {

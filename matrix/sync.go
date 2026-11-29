@@ -1094,8 +1094,9 @@ func (s *Source) MarkRead(room string) {
 }
 
 // SetPublicReceipts chooses whether the read receipts the user sends are
-// seen by others (off by default: private receipts keep the unread counts
-// right on their devices and show nothing to anyone).
+// seen by others. Private until the app says otherwise (it does, from the
+// setting, which is on by default): private receipts keep the unread counts
+// right on their devices and show nothing to anyone.
 func (s *Source) SetPublicReceipts(public bool) { s.publicReceipts = public }
 
 var _ model.ReceiptPrivacy = (*Source)(nil)

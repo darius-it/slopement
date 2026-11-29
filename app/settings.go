@@ -77,7 +77,7 @@ var uiSizes = []struct {
 }{{"Default", 1}, {"Small", 0.9}, {"Large", 1.12}, {"Larger", 1.25}}
 
 func defaultPrefs() settingsPrefs {
-	return settingsPrefs{notifyDesktop: true, notifySound: true, notifyMentions: true, typing: true,
+	return settingsPrefs{notifyDesktop: true, notifySound: true, notifyMentions: true, receipts: true, typing: true,
 		gifAutoplay: true, linkPreviews: true, videoPreviews: true, gifPreviews: true, myColor: -1, glass: glassTinted}
 }
 

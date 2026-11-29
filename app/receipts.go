@@ -7,10 +7,10 @@ import (
 	"slopement/model"
 )
 
-// Read receipts are one privacy setting, off until the user turns it on:
-// off, nothing is shown of who has read what, and the receipts the user
-// sends are private (the server and the user's own devices keep the unread
-// counts right; nobody else learns anything). On, both ways are open.
+// Read receipts are one privacy setting, on unless the user turns it off:
+// on, both ways are open. Off, nothing is shown of who has read what, and the
+// receipts the user sends are private (the server and the user's own devices
+// keep the unread counts right; nobody else learns anything).
 
 // receiptsSync tells the source what the setting is, when it changes (and
 // once at the start).
@@ -41,13 +41,12 @@ func delivered(ev model.Event) bool { return !ev.Pending && !ev.Failed }
 
 // receiptStateOf reads it off a room's timeline (one pass, once a frame).
 //
-// With the setting off the receipts are not looked at, but the user's last
-// message is still "sent": that says only that the server has it, nothing
-// about anyone else.
+// Someone who wrote after a message has read it, whether or not their client
+// sent a receipt for it.
 //
-// Someone who wrote after a message has read it, setting or not (their
-// message is there for all to see): their picture fills the check then,
-// rather than a lone "sent" staying under a message that was answered.
+// With the setting off no reader is ever shown. The user's last message still
+// says "sent" (the server has it, nothing about anyone else) until somebody
+// writes after it: a lone "sent" under an answered message would look stuck.
 func (a *App) receiptStateOf(room string) (st receiptState) {
 	me := a.src.Me().ID
 	evs := a.src.Timeline(room)
@@ -102,6 +101,9 @@ func (a *App) receiptStateOf(room string) (st receiptState) {
 	}
 	if lastOwn >= 0 && lastOwn > furthest {
 		st.sentID = evs[lastOwn].ID
+	}
+	if !a.prefs.receipts {
+		st.readID, st.readBy = "", nil
 	}
 	return
 }
