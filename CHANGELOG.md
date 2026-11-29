@@ -9,6 +9,10 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- The picture viewer opens out of the picture you pressed and closes back into
+  it. On phones you can swipe between pictures. Double-tapping zooms smoothly,
+  and a zoomed picture gives at its edges and carries on when you fling it.
+- Fixed: a zoomed picture could not be panned all the way to its edges.
 - More things answer when you press them: the phone's tab bar and room header,
   People, community rows and cards, Settings' pages and other lists.
 - Menus and popovers now open from the button or point you pressed.

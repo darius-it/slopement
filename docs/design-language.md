@@ -182,7 +182,13 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   top-right corner adds them to the picker's favorite GIFs (filled in the
   Warning yellow once starred, as in the picker).
 - The media viewer closes on Escape, its ✕, or a click anywhere around the
-  picture.
+  picture. It grows out of the tile pressed and goes back into it (a 300 ms
+  spring, no bounce; `kit/viewermotion.go`). A picture reached by swiping or
+  the arrow keys, or a viewer not opened from a tile, fades instead.
+  - On touch, a swipe moves between pictures 1:1, past halfway counting the
+    throw; the first and last resist.
+  - Zoom by double-click or the buttons springs; pinch, wheel and keys act at
+    once. A zoomed pan rubber-bands at its edges and carries a fling.
 - Window glass (Settings → Appearance): **Tinted** (default) lays the
   sidebar colour at 78% (dark) / 66% (light) over the system material, so
   contrast stays steady over any wallpaper; **Clear** shows the material as

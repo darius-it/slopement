@@ -177,6 +177,9 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 			}
 		}
 	})
+	if b.Clicked() && !hidden {
+		viewPressed = tileOrigin{ID: m.ID, Rect: b.Bounds()} // the viewer grows from here
+	}
 	if b.Clicked() && hidden && rv != nil {
 		rv["media:"+m.ID] = true
 		// The picture's veil dissolves into dust across it as the blur
@@ -452,7 +455,13 @@ var viewZoom struct {
 	Scale    float32
 	X, Y     float32
 	dragging bool
-	lx, ly   float32
+	// lx, ly is where the drag has pulled it, which X and Y show less of
+	// past an edge.
+	lx, ly float32
+	// glide moves what is shown (shownX, shownY) to Scale, X and Y on a
+	// spring instead of at once.
+	glide          bool
+	shownX, shownY float32
 }
 
 const (
@@ -533,8 +542,9 @@ func flickAway(c *ui.Context, pic ui.Element, open *bool) float32 {
 
 // MediaViewer shows attachments full screen over a dark backdrop: the
 // picture fitted at full resolution, zoomed with the wheel, a pinch,
-// double-click or +/−, and dragged when zoomed; arrows (and keys) between
-// items, a counter, download and close. *index is the item shown.
+// double-click or +/−, and dragged when zoomed; arrow keys, or a finger's
+// swipe, between items; a counter, download and close. It grows out of the
+// tile that was pressed and goes back into it. *index is the item shown.
 func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 	if len(items) == 0 {
 		return
@@ -542,18 +552,59 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 	*index = min(max(*index, 0), len(items)-1)
 	if *open && !viewWasOpen {
 		viewAway = 0 // it opens with its bar shown
+		viewerOpened(items[*index].ID)
 	}
 	viewWasOpen = *open
 	p := Of(c)
 	white := ui.Hex("#FFFFFF")
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(8, 6, 14, 0.94)).Transition(ui.ElementTransition{Duration: DurBase, ExitDuration: DurExit, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+	// Escape and the dialog ask through keep, so the picture can fly back
+	// before the viewer is gone.
+	keep := *open
+	closing := false
+	ui.DialogBase(c, &keep, func(backdrop, panel ui.Element) {
 		w, h := c.Size()
-		panel.Size(w, h).Transition(FadeIn()).Label("Media viewer")
+		panel.Size(w, h).Label("Media viewer")
 		m := items[*index]
 		if viewZoom.ID != m.ID || viewZoom.Scale == 0 {
 			viewZoom.ID, viewZoom.Scale, viewZoom.X, viewZoom.Y, viewZoom.dragging = m.ID, 1, 0, 0, false
-			viewDismiss = ui.Point{}
+			viewZoom.glide, viewZoom.shownX, viewZoom.shownY = false, 0, 0
+			viewDismiss, viewPage = ui.Point{}, ui.Point{}
+		}
+		// grown is the way from the tile pressed to full screen, 0 to 1: only
+		// for the picture that came from it.
+		grows := viewFrom.ID == m.ID
+		grown := float32(1)
+		if viewFrom.ID != "" {
+			if viewFresh {
+				panel.Jump("grow", 0)
+				viewFresh = false
+			}
+			to := float32(1)
+			if viewClosing {
+				to = 0
+			}
+			t := panel.Spring("grow", to, viewerSpring)
+			if grows {
+				grown = min(max(t, 0), 1)
+			}
+		}
+		if !grows {
+			backdrop.Transition(ui.ElementTransition{Duration: DurBase, ExitDuration: DurExit, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+			panel.Transition(FadeIn())
+		}
+		backdrop.Background(ui.RGBA(8, 6, 14, 0.94*grown))
+		if viewClosing && grown <= 0.01 {
+			closing = true // it is back in its tile
+		}
+		// dismiss closes the viewer: by way of the tile, where it has one.
+		dismiss := func() {
+			if !grows {
+				*open = false
+				return
+			}
+			viewClosing = true
+			viewZoom.Scale, viewZoom.X, viewZoom.Y, viewZoom.glide = 1, 0, 0, true
+			c.Invalidate()
 		}
 		// The panel is the whole window, bars included: on a phone the header
 		// keeps below the status bar (clock, battery) and the picture above the
@@ -565,7 +616,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 		bar := c.TitleBar()
 		// The bar goes with the backdrop as a finger takes the picture away
 		// (as of the frame before: the picture is built after it).
-		ui.Row(c).Opacity(1-viewAway).Height(max(52, bar.Height)+safeTop).Padding(safeTop, bar.Right+S3, 0, bar.Left+S3).Gap(S2).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Row(c).Opacity((1-viewAway)*grown).Height(max(52, bar.Height)+safeTop).Padding(safeTop, bar.Right+S3, 0, bar.Left+S3).Gap(S2).AlignItems(ui.Center).DragWindow().Children(func() {
 			ui.Text(c, m.Label).FontSize(SizeBody).FontWeight(WeightMedium).TextColor(white).Grow(1).SingleLine().MinWidth(0)
 			ui.Text(c, strconv.Itoa(*index+1)+" / "+strconv.Itoa(len(items))).FontSize(SizeSmall).FontFeatures("tnum").TextColor(white.Alpha(0.7))
 			type viewAction struct {
@@ -614,10 +665,12 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					case "Download":
 						m.Save()
 					case "Close":
-						*open = false
+						dismiss()
 					case "Zoom in":
+						viewZoom.glide = true
 						zoomAt(viewZoom.Scale*1.5, 0, 0)
 					case "Zoom out":
+						viewZoom.glide = true
 						zoomAt(viewZoom.Scale/1.5, 0, 0)
 					}
 				}
@@ -625,35 +678,75 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 		})
 		// A click around the picture (not on it) closes the viewer.
 		var picBox ui.Rect // the picture, last frame, in window DIPs
-		area := ui.Row(c.Key("area")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).PaddingX(S4).Clip()
+		area := ui.Row(c.Key("area")).Grow(1).AlignItems(ui.Stretch)
+		if grown >= 1 {
+			area.Clip() // not in flight: the tile may be under the bar
+		}
 		var mw, mh float32
 		var away float32 // 0..1: how far a finger has taken the picture off, to close it
+		headerH := max(52, bar.Height) + safeTop
+		picture := func(it MediaSpec, full ui.ImageSource) {
+			switch {
+			case it.Player != nil:
+				ui.Video(c, it.Player).Fill().Fit(ui.Contain)
+			case full != nil:
+				ui.Image(c, full).Fill().Fit(ui.Contain)
+			case it.Still != nil:
+				ui.Image(c, it.Still).Fill().Fit(ui.Contain)
+			case it.URL != "":
+				netimage.Image(c, it.URL).Fill().Fit(ui.Contain)
+			}
+		}
 		area.Children(func() {
 			mw, mh = fit(m.W, m.H, areaW, areaH)
-			s := viewZoom.Scale
-			pic := ui.Box(c.Key(m.ID)).Size(mw, mh).Radius(RadiusSm).Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Scale: 0.98}})
-			if s != 1 {
-				pic.Scale(s, s).Translate(viewZoom.X/s, viewZoom.Y/s)
-			} else if Touch(c) {
-				away = flickAway(c, pic, open)
+			// The page holds the picture shown, with its neighbours a window's
+			// width to either side for a finger to pull in.
+			track := ui.Row(c.Key("page:" + m.ID)).Grow(1).AlignItems(ui.Center).Justify(ui.Center)
+			swipes := Touch(c) && len(items) > 1 && viewZoom.Scale == 1 && !viewClosing
+			step := 0
+			if swipes {
+				step = pageSwipe(track, w, *index > 0, *index < len(items)-1)
 			}
-			picBox = pic.Bounds()
-			var full ui.ImageSource
-			if m.Full != nil {
-				full = m.Full()
-			}
-			pic.Children(func() {
-				switch {
-				case m.Player != nil:
-					ui.Video(c, m.Player).Fill().Fit(ui.Contain)
-				case full != nil:
-					ui.Image(c, full).Fill().Fit(ui.Contain)
-				case m.Still != nil:
-					ui.Image(c, m.Still).Fill().Fit(ui.Contain)
-				case m.URL != "":
-					netimage.Image(c, m.URL).Fill().Fit(ui.Contain)
+			track.Children(func() {
+				fly := ui.Box(c).Size(mw, mh)
+				if grows && grown < 1 {
+					flight(fly, viewFrom.Rect, mw, mh, w/2, headerH+(h-headerH)/2, grown)
+				}
+				fly.Children(func() {
+					pic := ui.Box(c.Key(m.ID)).Size(mw, mh).Radius(RadiusSm)
+					if !grows && viewSwiped != m.ID {
+						pic.Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Scale: 0.98}})
+					}
+					if s := zoomed(pic); s == 1 && viewZoom.Scale == 1 && Touch(c) && !viewClosing {
+						away = flickAway(c, pic, open)
+					}
+					picBox = pic.Bounds()
+					var full ui.ImageSource
+					if m.Full != nil {
+						full = m.Full()
+					}
+					pic.Children(func() { picture(m, full) })
+				})
+				if !swipes {
+					return
+				}
+				for _, side := range []int{-1, 1} {
+					i := *index + side
+					if i < 0 || i >= len(items) {
+						continue
+					}
+					it := items[i]
+					nw, nh := fit(it.W, it.H, areaW, areaH)
+					ui.Box(c.Key("beside:"+it.ID)).Absolute().Size(nw, nh).
+						Left(float32(side)*w + (w-nw)/2).Top((h - headerH - nh) / 2).
+						Children(func() { picture(it, nil) })
 				}
 			})
+			if step != 0 {
+				*index += step
+				viewSwiped, viewPage = items[*index].ID, ui.Point{}
+				c.Invalidate()
+			}
 		})
 		viewAway = away
 		if away > 0 {
@@ -661,12 +754,17 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 			backdrop.Background(ui.RGBA(8, 6, 14, 0.94*(1-away)))
 		}
 		ab := area.Bounds() // as of the last frame: the callback outlives this element
+		if viewZoom.Scale > 1 {
+			panZoomed(area, mw, mh, ab.W, ab.H)
+		}
 		area.HandleInput(func(ev ui.InputEvent) bool {
 			px, py := ev.X-ab.W/2, ev.Y-ab.H/2 // from the area's center
 			switch ev.Kind {
 			case ui.InputZoom:
+				viewZoom.glide = false
 				zoomAt(viewZoom.Scale*ev.Scale, px, py)
 			case ui.InputScroll:
+				viewZoom.glide = false
 				switch {
 				case ev.Mods&ui.Ctrl != 0 || !ev.Precise:
 					// A wheel's notches (or Ctrl held) zoom, around the pointer.
@@ -678,30 +776,15 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					return false
 				}
 			case ui.InputPointerDown:
-				if ev.Button != 0 {
-					return false
+				if ev.Button != 0 || ev.Clicks != 2 {
+					return false // a plain click or drag goes on to the area
 				}
-				if ev.Clicks == 2 {
-					if viewZoom.Scale > 1 {
-						zoomAt(1, px, py)
-					} else {
-						zoomAt(2.5, px, py)
-					}
-					clampPan(mw, mh, ab.W, ab.H)
-					return true
+				viewZoom.glide = true
+				if viewZoom.Scale > 1 {
+					zoomAt(1, px, py)
+				} else {
+					zoomAt(2.5, px, py)
 				}
-				viewZoom.dragging, viewZoom.lx, viewZoom.ly = viewZoom.Scale > 1, ev.X, ev.Y
-				return false // a plain click still reaches Clicked below
-			case ui.InputPointerMove:
-				if !viewZoom.dragging {
-					return false
-				}
-				viewZoom.X += ev.X - viewZoom.lx
-				viewZoom.Y += ev.Y - viewZoom.ly
-				viewZoom.lx, viewZoom.ly = ev.X, ev.Y
-			case ui.InputPointerUp:
-				viewZoom.dragging = false
-				return false
 			default:
 				return false
 			}
@@ -712,9 +795,10 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 			x, y, _ := area.PointerPosition()
 			px, py := ab.X+x, ab.Y+y
 			if px < picBox.X || px > picBox.X+picBox.W || py < picBox.Y || py > picBox.Y+picBox.H {
-				*open = false
+				dismiss()
 			}
 		}
+		// Keys act at once, with no motion.
 		if c.Shortcut(0, ui.KeyRight) && *index < len(items)-1 {
 			*index++
 		}
@@ -722,13 +806,23 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 			*index--
 		}
 		if c.Shortcut(0, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
+			viewZoom.glide = false
 			zoomAt(viewZoom.Scale*1.5, 0, 0)
 		}
 		if c.Shortcut(0, ui.KeyMinus) {
+			viewZoom.glide = false
 			zoomAt(viewZoom.Scale/1.5, 0, 0)
 		}
 		if c.Shortcut(0, ui.Key0) {
+			viewZoom.glide = false
 			zoomAt(1, 0, 0)
 		}
+		if *open && !keep {
+			dismiss() // Escape, or the dialog asked
+		}
 	})
+	if closing {
+		*open, viewClosing = false, false
+		c.Invalidate()
+	}
 }
