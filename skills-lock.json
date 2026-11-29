@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "product-launch-video": {
+      "source": "memex-lab/product-launch-video-skill",
+      "commit": "9de027d1947ce8f8b60ccf70aa89e482bf80ecea",
+      "sourceType": "github",
+      "skillPath": "skills/product-launch-video/SKILL.md",
+      "computedHash": "e188528c9ef5df0c6385ee9c1ce50f773cbccc30bb9a41001eccedeb7a4ead0f"
+    }
+  }
+}
