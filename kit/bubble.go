@@ -218,6 +218,13 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 					}
 				})
 			}
+			// Under the bubble, at its end: the circles of who has read up to
+			// it, or the hollow circle of a message that is sent (a clock
+			// while it is still going), as in Element X.
+			if b.Out && !b.Failed {
+				ReadStackOn(c, b.ReadBy, Of(c).Wallpaper)
+				statusMark(c, b)
+			}
 		})
 		if !b.Out && bubbleMeta(c, b) {
 			a.Retry = true
@@ -334,11 +341,6 @@ func bubbleMeta(c *ui.Context, b BubbleData) (retry bool) {
 			}
 			return
 		}
-		// On the bubble's side, over the time: the circles of who has read up
-		// to it, or the hollow circle of a message that is sent (a clock while
-		// it is still going), as on desktop and in Element X.
-		ReadStackOn(c, b.ReadBy, Of(c).Wallpaper)
-		statusMark(c, b)
 		if b.Last || len(b.Media) > 0 {
 			t := b.Time
 			if b.Edited {

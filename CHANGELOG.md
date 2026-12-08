@@ -9,6 +9,10 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- Coming back to the window puts the cursor in the open chat's message box, so
+  pasting or typing works without a click.
+- On phones, who has read your message (and the "sent" circle) now sits under
+  the bubble, at its right edge, instead of beside it.
 - A custom status no longer needs an emoji: the editor starts without one, and
   the emoji can be taken off again.
 - Phones give a short tap of vibration when you pick a community up to move it,
