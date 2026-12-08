@@ -13,6 +13,8 @@ would notice; when you tag a release, rename that heading to the tag
   chat when you leave the chat right after sending it.
 
 ### Changed
+- Chats with unread messages stand out more in the lists: their last message
+  is in full-strength text and the time takes the accent color.
 - Coming back to the window puts the cursor in the open chat's message box, so
   pasting or typing works without a click.
 - On phones, who has read your message (and the "sent" circle) now sits under

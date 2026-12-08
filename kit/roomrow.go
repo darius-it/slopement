@@ -55,8 +55,10 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 	unread := r.Unread > 0 || r.Mention > 0
 	name, meta := p.Text, p.TextMuted
 	weight := WeightMedium
-	if unread && !r.Muted {
+	hot := unread && !r.Muted && !s.Selected // news in a room that notifies
+	if hot {
 		weight = WeightSemibold
+		meta = p.AccentStrong // the time takes the accent, so unread rows read at a glance
 	}
 	if r.Muted && !s.Selected {
 		name = p.TextMuted
@@ -88,12 +90,15 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 			ui.Text(c, r.Time).FontSize(SizeCaption).FontFeatures("tnum").TextColor(meta).SingleLine().Shrink(0)
 		})
 		ui.Row(c).Gap(S15).AlignItems(ui.Center).Children(func() {
-			preview, pc := r.Preview, p.TextMuted
+			preview, pc, pw := r.Preview, p.TextMuted, WeightRegular
+			if hot {
+				pc, pw = p.Text, WeightMedium // what was said is the news: full strength
+			}
 			switch {
 			case r.Typing != "":
 				preview, pc = r.Typing, p.AccentStrong
 			}
-			ui.Text(c.Key("preview"), preview).FontSize(SizeSmall).TextColor(pc).SingleLine().Grow(1).MinWidth(0)
+			ui.Text(c.Key("preview"), preview).FontSize(SizeSmall).FontWeight(pw).TextColor(pc).SingleLine().Grow(1).MinWidth(0)
 			// One mark at most: a mention beats a mute beats a count.
 			switch {
 			case r.Mention > 0:
