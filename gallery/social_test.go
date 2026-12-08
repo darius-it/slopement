@@ -143,8 +143,8 @@ func TestSetStatus(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	// The default emoji, cleared at midnight ("Today").
-	if a.myStatus.Text != "Lunch" || a.myStatus.Emoji != "💬" || a.myStatus.Until.IsZero() {
+	// No emoji unless one is chosen, cleared at midnight ("Today").
+	if a.myStatus.Text != "Lunch" || a.myStatus.Emoji != "" || a.myStatus.Until.IsZero() {
 		t.Fatalf("status = %+v", a.myStatus)
 	}
 	if a.statusDraft.Open {
