@@ -462,7 +462,9 @@ func (s *Source) onEncrypted(ctx context.Context, evt *event.Event) {
 		if evt.Mautrix.EventSource&sourceHistory != 0 {
 			r.insertOlder(e)
 		} else {
-			r.appendEvent(e, s.nameOf(evt.Sender.String()), false)
+			// The user's own message (from another device, or an echo that
+			// did not decrypt yet) is never unread to them.
+			r.appendEvent(e, s.nameOf(evt.Sender.String()), evt.Sender.String() == s.me.ID)
 		}
 		if age := time.Since(e.Time); age < unreadableGrace && s.update != nil {
 			// Hidden for now (Timeline): show it, as waiting, if its key

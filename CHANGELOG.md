@@ -8,6 +8,10 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Fixed
+- A message you sent yourself no longer shows up as unread in an encrypted
+  chat when you leave the chat right after sending it.
+
 ### Changed
 - Coming back to the window puts the cursor in the open chat's message box, so
   pasting or typing works without a click.
