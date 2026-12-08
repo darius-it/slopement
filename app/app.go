@@ -327,7 +327,16 @@ func (a *App) Attach(w *mygo.Window) {
 	// Coming back to the window is a frame: the room open there is read
 	// (readStep), whatever arrived while the user was away.
 	a.focused = true // opened in front
-	w.OnFocus(func() { w.Update(func() { a.focused = true }) })
+	// Coming back also gives the open room's composer the keyboard, so a paste
+	// or typing lands in it without a click (room.go ignores this on phones).
+	w.OnFocus(func() {
+		w.Update(func() {
+			a.focused = true
+			if a.room != "" && a.view == viewRoom {
+				a.focusRoom = a.room
+			}
+		})
+	})
 	w.OnBlur(func() { w.Update(func() { a.focused = false }) })
 	w.OnMinimize(func() { w.Update(a.minimizedToTray) }) // "Minimize to tray", when it is on
 	w.OnClose(a.windowClosing)                           // "When the window is closed" (tray.go)
