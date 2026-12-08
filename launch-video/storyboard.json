@@ -1,0 +1,226 @@
+{
+  "meta": {
+    "title": "slopement: 30 s alpha launch (Night Desk, GIF picker first)",
+    "durationSec": 30,
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "narrativeStructure": "problem-solution",
+    "fonts": {
+      "display": { "family": "Satoshi (Fontshare)", "weights": ["700", "900"] },
+      "body": { "family": "Satoshi (Fontshare)", "weights": ["400", "500"] },
+      "mono": { "family": "JetBrains Mono (Google Fonts)", "weights": ["400", "500"] }
+    },
+    "colors": {
+      "background": "#121116",
+      "surface": "#1F1E25",
+      "primary": "#ECEBF1",
+      "muted": "#9D9BA9",
+      "accent": "#BEA8F9",
+      "highlight": "#28223A"
+    }
+  },
+  "voice": { "enabled": false, "music": false },
+  "rules": {
+    "brand": "The app's own dark theme: flat surfaces, hairlines #2A2931, one soft shadow on floating layers only. No gradients, no glows, no particles. Accent only on the send button, selection, the caret and one word per headline.",
+    "content": "All chats, names and GIF art are invented for this video and drawn in Remotion. No real accounts, no third-party GIFs, no other product named.",
+    "readout": "Bottom-left, 64 px in, JetBrains Mono 22 px muted: a persistent status line that retypes (45 chars/s) at each scene change. It states only facts listed in this file.",
+    "motion": "Springs with no overshoot (damping 200, stiffness 220) for UI. GIF tiles only: damping 14, stiffness 180 (a small bounce). Entrances combine opacity, translate and blur. Exits are faster than entrances: opacity, scale 0.97, blur 6.",
+    "ambient": "Every scene: the camera pushes in from scale 1.00 to 1.03 over the scene; a 1 px dot grid (#2A2931, 48 px) drifts 24 px diagonally across the whole video; the composer caret blinks at 1 Hz.",
+    "light": "One soft top-left key light drawn as a 6% lighter radial falloff behind the focal element, rising to 10% on a send and on the close."
+  },
+  "facts": [
+    "Native, drawn on the GPU, no web view",
+    "Installers 8-12 MB (release v0.3.0-alpha.2 assets)",
+    "macOS, Windows, Linux",
+    "GIF picker with search, favorites, folders, Discord favorites import; stickers",
+    "GIF search needs the user's own KLIPY API key",
+    "Alpha"
+  ],
+  "scenes": [
+    {
+      "id": "hook-missing-button",
+      "act": "hook",
+      "startSec": 0,
+      "durationSec": 3.5,
+      "purpose": "Name the frustration, with the product on screen from frame one.",
+      "emotionalBeat": "Recognition",
+      "voiceover": null,
+      "layout": "A real-size slopement composer scaled to 1280 px wide, centred at 62% height. Headline above on the upper third, left-aligned to the composer's left edge. Readout bottom-left.",
+      "elements": [
+        "Composer: surface #1F1E25, radius 20, plus button left, placeholder 'Message #weekend', smiley and GIF button right",
+        "Typed text in the composer: 'ok but imagine a gif here'",
+        "Headline, 88 px Satoshi 900: 'Still pasting GIF links?' with 'GIF' in accent",
+        "Readout: 'slopement  alpha'"
+      ],
+      "animation": [
+        "0.0s composer is already visible; it settles from scale 1.04, blur 6 to 1.00, 0 over 0.5s",
+        "0.2-1.1s the text types at 30 chars/s",
+        "0.7s headline words rise 32 px with blur 10 to 0, 90 ms stagger",
+        "2.3s the typed text is deleted right to left in 0.4s",
+        "2.8s an accent ring (2 px) draws around the GIF button over 0.35s, then the button presses to 0.92"
+      ],
+      "camera": "Slow push 1.00 to 1.03, anchored on the GIF button",
+      "lighting": "Falloff behind the composer; the GIF button is the brightest point at 2.8s",
+      "transitionOut": "The picker panel grows out of the pressed GIF button (match cut on the button's position)"
+    },
+    {
+      "id": "reveal-picker",
+      "act": "reveal",
+      "startSec": 3.5,
+      "durationSec": 4.5,
+      "purpose": "The hero moment: a GIF picker, built in, search to sent.",
+      "emotionalBeat": "Relief and delight",
+      "voiceover": null,
+      "layout": "Picker panel 760x720 anchored bottom-right of the composer, its transform origin on the GIF button. Headline in the left third, vertically centred.",
+      "elements": [
+        "Picker with tabs 'GIFs  Stickers  Emoji', search field, 3-column grid of 9 invented looping tiles (flat geometric characters in the app's username colours)",
+        "Headline 96 px: 'A GIF picker.' then second line 'Built in.' with 'Built in' in accent",
+        "Footnote 24 px muted under headline: 'GIF search uses your own KLIPY API key'",
+        "A pointer cursor",
+        "Readout: 'gifs  stickers  emoji'"
+      ],
+      "animation": [
+        "0.0s panel scales 0.97 to 1 and rises 12 px from the button, 0.25s",
+        "0.1s tiles cascade by diagonal, 45 ms apart, scale 0.9 to 1, blur 6 to 0, small bounce",
+        "0.3s headline line 1 in; 0.55s line 2 in; 1.0s footnote fades up",
+        "1.4-2.1s search types 'party'; tiles shrink out and a new set cascades in at 2.2s",
+        "3.0s cursor glides to the centre tile; hover scale 1.04; 3.5s press 0.97",
+        "3.7s the chosen tile flies along an arc from the grid into the chat above the composer and becomes a message (360x270); panel closes into the GIF button in 0.15s"
+      ],
+      "camera": "Pull back from 1.08 to 1.00 as the panel opens",
+      "lighting": "Falloff moves from the picker to the sent GIF at 3.7s and peaks at 10%",
+      "transitionOut": "The sent GIF keeps moving up and left, carrying the eye into the favorites lanes"
+    },
+    {
+      "id": "showcase-favorites",
+      "act": "showcase",
+      "startSec": 8,
+      "durationSec": 5,
+      "purpose": "Why this picker beats a basic one: favorites, folders, bring your Discord ones.",
+      "emotionalBeat": "Abundance, 'they thought of this'",
+      "voiceover": null,
+      "layout": "Three horizontal lanes of tiles, full bleed, tilted -6 degrees, filling the frame. A solid #121116 card centred holds the headline.",
+      "elements": [
+        "Three lanes of 240x180 invented tiles",
+        "Folder chips under the headline: 'Reactions', 'Cats', 'Friday'",
+        "Headline 80 px: 'Keep your favorites.' swapping at 2.6s to 'Bring them from Discord.'",
+        "A file chip 'discord-favorites.json'",
+        "Star badge in warning yellow #E4AC59",
+        "Readout: 'favorites  folders  discord import'"
+      ],
+      "animation": [
+        "0.0s lanes enter from the right (continuing the previous motion), then counter-scroll: 90, -70, 110 px/s",
+        "0.5s card scales 0.95 to 1 with blur 8 to 0",
+        "1.0s a star pops onto one tile; that tile lifts and drops into the 'Reactions' chip along a curve, 0.5s; chip bumps 1.06",
+        "2.6s headline swaps: old slides up and blurs out, new rises in",
+        "3.0s the file chip drops into the card; 3.3-4.3s it bursts into 12 tiles that join the lanes, 60 ms apart"
+      ],
+      "camera": "Lateral pan 40 px to the right over the scene",
+      "lighting": "Lanes at 55% opacity; the card and the moving tile at 100%",
+      "transitionOut": "All lanes accelerate left and blur out; hard cut on the fastest frame"
+    },
+    {
+      "id": "showcase-light",
+      "act": "showcase",
+      "startSec": 13,
+      "durationSec": 4.5,
+      "purpose": "Performance: small and native.",
+      "emotionalBeat": "Surprise at how little there is",
+      "voiceover": null,
+      "layout": "Black space. One enormous number on the left two thirds; three short lines stacked on the right third. No UI.",
+      "elements": [
+        "Number in JetBrains Mono 320 px: '8-12 MB'",
+        "Label 40 px muted under it: 'installer, all of it'",
+        "Lines 52 px: 'Native.', 'Drawn on your GPU.', 'No web view.' (accent on 'No web view')",
+        "A thin 2 px bar under the number",
+        "Readout: 'v0.3.0-alpha.2 release assets'"
+      ],
+      "animation": [
+        "0.0-0.8s the digits roll up like an odometer and lock with a 1.05 to 1 settle",
+        "0.2-0.9s the bar draws left to right and stops short, at about a third of the frame",
+        "1.1s, 1.6s, 2.1s the three lines slam in from the right 40 px, one at a time; each earlier line dims to 50%",
+        "3.0s all three return to 100% together; hold, with the push-in still moving"
+      ],
+      "camera": "Push 1.00 to 1.04, centred on the number",
+      "lighting": "Hard, narrow falloff on the number only",
+      "transitionOut": "The bar stretches to full width and becomes the top edge of the app window (match cut)"
+    },
+    {
+      "id": "showcase-design",
+      "act": "showcase",
+      "startSec": 17.5,
+      "durationSec": 5,
+      "purpose": "Clean design: the whole app, calm and legible.",
+      "emotionalBeat": "Calm",
+      "voiceover": null,
+      "layout": "Full desktop window 1560x880 in slight perspective (rotateY -8 degrees) filling the right 80%; headline top-left, outside the window.",
+      "elements": [
+        "Window redrawn from the app: space rail, chat list, timeline, composer, invented data",
+        "Headline 80 px: 'Quiet by design.'",
+        "Three small callouts with hairline leaders: 'Chats and communities', 'Replies, reactions, polls', 'Light and dark'",
+        "Readout: 'macOS  windows  linux'"
+      ],
+      "animation": [
+        "0.0s the window unfolds downward from its top edge; rail, list, timeline fade up 120 ms apart",
+        "0.9s, 1.4s callouts draw their leader line (0.3s) then fade their label in",
+        "1.8s a new message rises 8 px into the timeline; 2.4s a reaction pill pops on it",
+        "3.2s the theme wipes from dark to light diagonally over 0.6s, third callout appears; 4.2s wipes back"
+      ],
+      "camera": "Rotate from -8 to -3 degrees and drift 30 px left",
+      "lighting": "Falloff from top-left; the window carries the one soft shadow",
+      "transitionOut": "The camera dives toward the GIF button in the window's composer"
+    },
+    {
+      "id": "climax-wall",
+      "act": "climax",
+      "startSec": 22.5,
+      "durationSec": 3.5,
+      "purpose": "Tie it together: the picker's tiles become the whole app's energy, then stop.",
+      "emotionalBeat": "Payoff",
+      "voiceover": null,
+      "layout": "From the composer's GIF button outward: a full-frame grid of 6x4 tiles. Headline on a solid plate in the centre.",
+      "elements": [
+        "24 invented looping tiles",
+        "Headline 120 px: 'Chat like it's now.'",
+        "Readout: 'one small app'"
+      ],
+      "animation": [
+        "0.0-0.9s tiles burst radially from the button's position into the grid, 25 ms apart, small bounce",
+        "0.9s headline plate slams in from scale 1.15",
+        "2.2s everything holds for 0.4s of stillness",
+        "2.7-3.2s tiles collapse inward to one point at centre"
+      ],
+      "camera": "Pull back 1.15 to 1.00",
+      "lighting": "Falloff rises to 10% at the burst, falls to 4% in the stillness",
+      "transitionOut": "The collapsing tiles converge into the logo mark"
+    },
+    {
+      "id": "close-alpha",
+      "act": "close",
+      "startSec": 26,
+      "durationSec": 4,
+      "purpose": "Name, ask, address.",
+      "emotionalBeat": "Invitation",
+      "voiceover": null,
+      "layout": "Centred column on the upper-golden line: logo (160 px), wordmark, call to action button, repository address, platform line.",
+      "elements": [
+        "Logo from icons/logo-dark.svg",
+        "Wordmark 'slopement' 120 px",
+        "Accent button 'Try the alpha' (dark text #17141F)",
+        "'github.com/darius-it/slopement' 36 px JetBrains Mono",
+        "'A Matrix client for macOS, Windows and Linux' 28 px muted",
+        "Readout: 'early alpha  expect rough edges'"
+      ],
+      "animation": [
+        "0.0s logo forms from the converged tiles, scale 0.9 to 1, blur 8 to 0",
+        "0.35s wordmark rises; 0.7s button scales in; 1.0s address types at 45 chars/s",
+        "2.2s the button presses to 0.97 and releases once",
+        "Hold to the end with the push-in and dot-grid drift"
+      ],
+      "camera": "Push 1.00 to 1.02",
+      "lighting": "Falloff behind logo and button at 10%",
+      "transitionOut": "None: end on the held frame"
+    }
+  ]
+}
