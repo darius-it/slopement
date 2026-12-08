@@ -61,10 +61,8 @@ type StatusDraft struct {
 
 // Edit loads s into the draft and opens it.
 func (d *StatusDraft) Edit(s Status) {
+	// No emoji is a status too: it stays empty until one is chosen.
 	d.Emoji, d.Text, d.Clear, d.Open = s.Emoji, s.Text, 3, true
-	if s.Emoji == "" {
-		d.Emoji = "💬"
-	}
 }
 
 // Status returns the draft as a status set at now.
@@ -97,7 +95,11 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 					if hasText(d.Text) {
 						StatusLine(c, d.Status(now), now, true)
 					} else {
-						ui.RichText(c, ui.Span{Text: d.Emoji + " "}, ui.Span{Text: "What's happening?", Color: p.TextFaint}).
+						lead := ""
+						if d.Emoji != "" {
+							lead = d.Emoji + " "
+						}
+						ui.RichText(c, ui.Span{Text: lead}, ui.Span{Text: "What's happening?", Color: p.TextFaint}).
 							FontSize(SizeSmall).SingleLine()
 					}
 				})
@@ -111,12 +113,29 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 			if e.Hovered() || d.emoji.Open {
 				e.Background(p.Hover)
 			}
-			e.Children(func() { ui.Text(c, d.Emoji).FontSize(18) })
+			e.Children(func() {
+				if d.Emoji == "" {
+					ui.Icon(c, IconSmile).Size(18, 18).TextColor(p.TextMuted)
+				} else {
+					ui.Text(c, d.Emoji).FontSize(18)
+				}
+			})
 			if e.Clicked() {
 				d.emoji.Open = !d.emoji.Open
 			}
 			if em := EmojiPopover(c, e, &d.emoji, nil); em != "" {
 				d.Emoji = em
+			}
+			if d.Emoji != "" {
+				rm := ui.ButtonBase(c.Key("noemoji")).Size(20, 20).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).
+					Label("Remove emoji").Tooltip("Remove emoji")
+				if rm.Hovered() {
+					rm.Background(p.Hover)
+				}
+				rm.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
+				if rm.Clicked() {
+					d.Emoji = ""
+				}
 			}
 			in := ui.TextInputBase(c.Key("text"), &d.Text).Grow(1).MaxLength(StatusMaxLen).
 				Placeholder("What's happening?").PlaceholderColor(p.TextMuted).FontSize(fieldSize(c)).Label("Status").AutoFocus()

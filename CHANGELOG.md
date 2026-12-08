@@ -9,6 +9,8 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
+- A custom status no longer needs an emoji: the editor starts without one, and
+  the emoji can be taken off again.
 - Phones give a short tap of vibration when you pick a community up to move it,
   when a voice recording starts or you bin it, and when a message fails to send.
 - The picture viewer opens out of the picture you pressed and closes back into
