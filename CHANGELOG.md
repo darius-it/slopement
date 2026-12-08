@@ -13,6 +13,9 @@ would notice; when you tag a release, rename that heading to the tag
   chat when you leave the chat right after sending it.
 
 ### Changed
+- Reordering communities by drag now shows a line where it will land, on the
+  edge of the community under the pointer, instead of outlining that
+  community.
 - Chats with unread messages stand out more in the lists: their last message
   is in full-strength text and the time takes the accent color.
 - Coming back to the window puts the cursor in the open chat's message box, so

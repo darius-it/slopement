@@ -31,7 +31,26 @@ func (a *App) reorderable(c *ui.Context, item ui.Element, cm model.Community) {
 		}
 	}
 	if d, over := ui.DragOver[railDrag](item); over && d.ID != cm.ID {
-		item.Border(2, kit.Of(c).Accent)
+		// Where it would land, as an accent line on that edge of the target
+		// (the bottom when it comes from above, the top from below) — not an
+		// outline round the whole target, which reads as "drop onto it".
+		fromAbove := false
+		for _, id := range a.communityIDs() {
+			if id == d.ID {
+				fromAbove = true // met first: the one dragged is above the target
+				break
+			}
+			if id == cm.ID {
+				break
+			}
+		}
+		item.Radius(0)
+		if fromAbove {
+			item.BorderWidth(0, 0, 2, 0)
+		} else {
+			item.BorderWidth(2, 0, 0, 0)
+		}
+		item.BorderColor(kit.Of(c).Accent)
 	}
 	if d, ok := ui.Drop[railDrag](item); ok && d.ID != cm.ID {
 		a.moveCommunity(d.ID, cm.ID)
