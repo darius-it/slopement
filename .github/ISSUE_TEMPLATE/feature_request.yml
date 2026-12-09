@@ -1,0 +1,26 @@
+name: Feature or improvement
+description: Something new, or something that should work better
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New features are built only after the owner approves them on this issue.
+        Describing the problem well helps more than describing a solution.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you imagine it working. A sketch or a screenshot of another client helps (say which).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways to solve it
+      description: Anything you tried or considered.

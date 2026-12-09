@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: Numbered steps, as short as you can get them.
+      placeholder: |
+        1. Open a room
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About, e.g. 0.3.0-alpha.2
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - iOS
+        - Android
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Settings → Advanced → export logs (IDs are hashed). Drag screenshots in here. Remove anything private.
