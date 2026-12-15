@@ -97,6 +97,9 @@ type Room struct {
 	// ReadOnly: the room's power levels do not let the user write in it (an
 	// announcements room): the app shows a bar in place of the composer.
 	ReadOnly bool
+	// PostingRestricted is true when ordinary members cannot post, even for a
+	// moderator who can. Unknown power levels do not count as restricted.
+	PostingRestricted bool
 }
 
 // Community is a space: a home and its rooms.
@@ -509,6 +512,13 @@ type Pins interface {
 	RefreshPins(room string)
 	// PinnedEvents are the room's pinned messages, in the order pinned.
 	PinnedEvents(room string) []Event
+}
+
+// ConfirmedPins is separate from the ordinary pin panel, which can use cached
+// messages. ConfirmedPin only returns the sole pin of the current server list
+// after verifying the event itself. It may start a guarded lookup. UI thread.
+type ConfirmedPins interface {
+	ConfirmedPin(room string) (Event, bool)
 }
 
 // File is something the user sends: its name, its media type ("" to

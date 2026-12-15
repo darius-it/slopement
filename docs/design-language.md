@@ -204,6 +204,23 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   title as a link and the description; the thumbnail sits at the side, or
   below the words when it's large.
 
+## External room links
+
+- A posting-restricted Matrix room can pin a single ordinary message with
+  `Jitsi: https://meet.example.org/room`.
+  The shortcut appears only when the homeserver confirms both the message and
+  that it is still the room's only pin. Multiple pins still appear in the
+  ordinary pin panel.
+  Other clients can open that same message link; there is no special Matrix
+  event or embedded browser. Use invite-only rooms for shared access links.
+  To change the destination, unpin the old message and pin a new one rather
+  than editing it. These declarations do not generate automatic link previews.
+- A quiet band below the header pairs a speaker icon and the
+  destination host with an explicit browser button. Show the warnings before
+  the action, with a finger-sized button on phones. References for keeping the warning
+  beside its action: [Fibery on web](https://mobbin.com/explore/screens/fc6ef7fe-9a8e-4e4b-9cbd-c078290dbddd)
+  and [Withings on iOS](https://mobbin.com/explore/screens/70792e08-1fae-45d4-986f-1ac9d544b89a).
+
 ## Navigation layouts
 
 - Words: **Chats**, **Communities**, **rooms**. People are never listed

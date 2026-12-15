@@ -31,6 +31,7 @@ func textEvent(me string, evt *event.Event) model.Event {
 		Sender: evt.Sender.String(),
 		Time:   eventTime(evt),
 		Body:   c.Body,
+		Edited: evt.Unsigned.Relations.GetLatestEdit() != nil,
 	}
 	e.Formatted, e.Plain = formattedOf(c)
 	if c.RelatesTo != nil && c.RelatesTo.GetNonFallbackReplyTo() != "" {

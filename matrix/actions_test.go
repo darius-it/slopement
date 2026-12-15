@@ -78,18 +78,26 @@ func actionSource(t *testing.T, fake *recordServer) (*Source, *room, func()) {
 	return s, r, srv.Close
 }
 
+func queuedActionSource(t *testing.T, fake *recordServer) (*Source, *room, <-chan func()) {
+	t.Helper()
+	s, r, closeServer := actionSource(t, fake)
+	t.Cleanup(closeServer)
+	updates := make(chan func(), 8)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	return s, r, updates
+}
+
 // Edit shows at once and goes as a replacement of the message; Delete takes
 // the message out at once; Pin writes the room's pinned list.
 func TestMessageActions(t *testing.T) {
 	fake := &recordServer{}
-	s, r, done := actionSource(t, fake)
-	defer done()
+	s, r, updates := queuedActionSource(t, fake)
 
 	s.Edit("!a", "$mine", "typo")
-	if r.events[0].Body != "typo" || !r.events[0].Edited {
-		t.Fatalf("not edited at once: %+v", r.events[0])
+	if e := s.Timeline("!a")[0]; e.Body != "typo" || !e.Edited {
+		t.Fatalf("not edited at once: %+v", e)
 	}
-	waitFor(t, "the edit to be sent", func() bool { _, ok := fake.find("/send/m.room.message/"); return ok })
+	applyPowerUpdate(t, updates) // edit accepted
 	body, _ := fake.find("/send/m.room.message/")
 	var edit map[string]any
 	_ = json.Unmarshal([]byte(body), &edit)
@@ -103,7 +111,8 @@ func TestMessageActions(t *testing.T) {
 	if !s.IsPinned("!a", "$other") || len(s.Pinned("!a")) != 1 {
 		t.Fatal("not pinned at once")
 	}
-	waitFor(t, "the pin", func() bool { _, ok := fake.findPut("m.room.pinned_events"); return ok })
+	applyPowerUpdate(t, updates) // first pin write completed
+	applyPowerUpdate(t, updates) // ordinary pin worker found the held message
 	pin, _ := fake.findPut("m.room.pinned_events")
 	if !strings.Contains(pin, `"$other"`) {
 		t.Fatalf("pinned content = %s", pin)
@@ -114,28 +123,34 @@ func TestMessageActions(t *testing.T) {
 	}
 
 	s.Redact("!a", "$other")
-	if r.indexOf("$other") >= 0 {
+	if es := s.Timeline("!a"); len(es) != 1 || es[0].ID != "$mine" {
 		t.Fatal("the deleted message is still shown")
 	}
-	waitFor(t, "the redaction", func() bool { _, ok := fake.find("/redact/"); return ok })
+	applyPowerUpdate(t, updates) // unpin and redaction completed, in either order
+	applyPowerUpdate(t, updates)
+	if r.indexOf("$other") >= 0 {
+		t.Fatal("accepted redaction did not drop the message")
+	}
 }
 
 // A refused action says so in the room, quietly, in a line that is never
 // stored.
 func TestActionFailureIsSaidInTheRoom(t *testing.T) {
 	fake := &recordServer{refuse: true}
-	s, r, done := actionSource(t, fake)
-	defer done()
+	s, r, updates := queuedActionSource(t, fake)
 
 	s.Pin("!a", "$other", true)
-	waitFor(t, "the notice", func() bool {
-		for _, e := range r.events {
-			if e.Kind == model.EventSystem && strings.Contains(e.Body, "Could not change the pins") {
-				return true
-			}
+	applyPowerUpdate(t, updates) // failed pin write
+	applyPowerUpdate(t, updates) // its notice
+	found := false
+	for _, e := range r.events {
+		if e.Kind == model.EventSystem && strings.Contains(e.Body, "Could not change the pins") {
+			found = true
 		}
-		return false
-	})
+	}
+	if !found {
+		t.Fatal("pin failure was not shown")
+	}
 	for _, e := range r.record().Events {
 		if e.Kind == model.EventSystem {
 			t.Fatal("a notice was stored")

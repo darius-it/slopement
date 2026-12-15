@@ -292,7 +292,10 @@ func (a *App) doc(ev model.Event) *format.Node {
 	case ev.Formatted != "":
 		n = format.ParseHTML(ev.Formatted)
 	case ev.Plain:
-		n = format.ParsePlain(ev.Body)
+		n = format.ParseRoomLink(ev.Body)
+		if n == nil {
+			n = format.ParsePlain(ev.Body)
+		}
 	default:
 		n = format.Parse(ev.Body)
 	}
@@ -348,6 +351,9 @@ func uploadProgress(ev model.Event) float32 {
 // only a GIF link shows as the GIF; a YouTube link gets its card.
 func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, yt *kit.YouTubeSpec) {
 	doc = a.doc(ev)
+	if potentialExternalLink(ev, doc) {
+		return doc, nil, nil // do not fetch previews or media for a possible access link
+	}
 	if ev.Kind == model.EventMedia && len(ev.Media) > 0 && strings.TrimSpace(ev.Body) == ev.Media[0].Name {
 		doc = nil // the body of a picture or file is its file name: the card or picture says it
 	}

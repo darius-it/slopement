@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix"
 
@@ -35,11 +36,23 @@ func TestRefreshPinsFetchesWhatIsNotHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.cli = cli
+	// Drive updates on the reader's thread, as the native window does.
+	// Running an update inline in its worker races with PinnedEvents.
+	updates := make(chan func(), 8)
+	s.SetUpdate(func(fn func()) { updates <- fn })
 	r := s.roomOf("!a")
 	r.appendEvent(model.Event{ID: "$held", Sender: "@kai:example.org", Kind: model.EventText, Body: "in the timeline", Time: at(2)}, "kai", false)
 
 	s.RefreshPins("!a")
-	waitFor(t, "both pins", func() bool { return len(s.PinnedEvents("!a")) == 2 })
+	deadline := time.After(2 * time.Second)
+	for len(s.PinnedEvents("!a")) < 2 {
+		select {
+		case fn := <-updates:
+			fn()
+		case <-deadline:
+			t.Fatal("timed out waiting for both pins")
+		}
+	}
 	pins := s.PinnedEvents("!a")
 	if pins[0].ID != "$old" || pins[0].Body != "the wifi password" || pins[1].ID != "$held" {
 		t.Fatalf("pins = %+v", pins)

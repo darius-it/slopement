@@ -1,11 +1,13 @@
 package matrix
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/format"
 	"slopement/model"
@@ -43,12 +45,16 @@ type room struct {
 	// (an announcements room). powerAsked: they were asked for from the
 	// server once (power.go). Unknown counts as able: the server decides.
 	cannotPost, powerAsked bool
+	postingRestricted      bool
+	power                  *event.PowerLevelsEventContent
+	create                 *event.Event // v12+ creator power, if seen in this run
+	powerRevision          uint64
 	// polls are the votes and ends of the room's polls, by poll event
 	// (polls.go): kept apart from the events, which show the tally.
-	polls map[string]*pollState
-	last  time.Time
-	preview                       string
-	typing                        []string
+	polls   map[string]*pollState
+	last    time.Time
+	preview string
+	typing  []string
 
 	// events holds the timeline, newest last, capped. reactions indexes
 	// the reaction events by the event they decorate; raw keeps the
@@ -60,7 +66,7 @@ type room struct {
 	reactions map[string]map[string]reactionRec // event ID → reaction event ID → who and which key
 	reactSeq  int                               // orders the reactions as they were made
 	reactTxn  map[string]string                 // transaction ID → local ID, of reactions the user is sending
-	raw       map[string]*rawEvent         // event ID → still encrypted
+	raw       map[string]*rawEvent              // event ID → still encrypted
 	children  []spaceChild
 	parent    string // a m.space.parent claim, canonical ones alone
 	// reads is where each other person's public read receipt is: the
@@ -69,15 +75,26 @@ type room struct {
 	reads map[string]readMark
 	// edits is each edited event's latest edit, kept until the event is
 	// there to take it.
-	edits map[string]editMark
+	edits            map[string]editMark
+	pendingMutations map[string][]*pendingMutation
 
 	// pinned are the room's pinned events (m.room.pinned_events).
 	pinned []string
 	// pinEvents are pinned messages the room's timeline does not hold,
 	// fetched (not kept in the cache: asked for again each run), and
 	// pinsAsked says this run has asked.
-	pinEvents map[string]model.Event
-	pinsAsked bool
+	pinEvents              map[string]model.Event
+	pinsAsked, pinsCurrent bool
+	pinListRetryAt         time.Time
+	pinEventsRetryAt       time.Time
+	pinCheckRetryAt        time.Time
+	pinRevision            uint64 // invalidate older lookups when the pin list changes
+	pinStateID             id.EventID
+	redactedPinState       id.EventID
+	pinCheckRedactions     map[id.EventID]struct{} // redactions observed while learning the state ID
+	confirmedPin           model.Event
+	pinConfirmation        context.CancelFunc // also guards one lookup per revision
+	pinWriteTail           <-chan struct{}    // latest submitted local pin mutation
 
 	// History: back is the token to page older events from ("" until the
 	// first page is asked for), backDone says there are no older ones,
@@ -313,6 +330,7 @@ func previewText(e model.Event) string {
 // edit when it is — an edit that finds nothing and is forgotten leaves the
 // message as it first was.
 func (r *room) editEvent(target, body, formatted string, ts int64) {
+	r.rejectPinConfirmation(target)
 	if old, ok := r.edits[target]; ok && old.TS > ts {
 		return // an older edit arriving late
 	}
@@ -537,7 +555,7 @@ func (r *room) timeline(me string) []model.Event {
 	// period it shows as what it is.
 	shown := out[:0]
 	for _, e := range out {
-		if !lockedForNow(e) {
+		if !lockedForNow(e) && r.displayMutation(&e) {
 			shown = append(shown, e)
 		}
 	}

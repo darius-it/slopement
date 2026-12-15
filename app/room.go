@@ -117,6 +117,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 	col := ui.Column(c.Key("room:" + r.ID)).Grow(1).MinWidth(0)
 	col.Children(func() {
 		a.roomHeader(c, r, back)
+		a.externalRoomBar(c, r)
 		a.findBar(c) // ⌘F, under the header
 		a.callReturnBar(c, r)
 		if r.Call {
@@ -620,6 +621,11 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 func (a *App) phoneRoom(c *ui.Context) {
 	p := kit.Of(c)
 	r, _ := a.roomByID(a.room)
+	if r.PostingRestricted && r.Kind != model.KindDM {
+		if pins, ok := a.src.(model.Pins); ok {
+			pins.RefreshPins(r.ID)
+		}
+	}
 	col := ui.Column(c).Grow(1).MinHeight(0).Background(p.Wallpaper)
 	// Where the page is (its bounds, a frame behind), for a swipe back that is
 	// let go: the app slides it out from there (phonenav.go). Not while it is
@@ -672,6 +678,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		case h.More:
 			a.roomSheet.Open, a.roomSheetID = true, r.ID
 		}
+		a.externalRoomBar(c, r)
 		if a.find.Open && a.find.Room == r.ID {
 			a.findBar(c) // the same bar as wide windows, under the header
 		}

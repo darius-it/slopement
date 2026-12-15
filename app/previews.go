@@ -39,6 +39,9 @@ func (a *App) linkCard(ev model.Event, doc *format.Node) *kit.LinkCard {
 	if !a.prefs.linkPreviews || doc == nil || a.noPreview[ev.ID] {
 		return nil
 	}
+	if potentialExternalLink(ev, doc) {
+		return nil // a shared integration link may be an access link; never fetch its preview
+	}
 	if r, ok := a.src.Room(ev.Room); ok && r.Encrypted && !a.prefs.previewsE2EE {
 		return nil
 	}

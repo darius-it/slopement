@@ -296,8 +296,9 @@ func TestSpaces(t *testing.T) {
 
 	// The space room, and its children: two added in the order Element
 	// would show them, one without an order coming last.
+	empty := ""
 	create := &event.Event{
-		RoomID: id.RoomID("!space"), Type: event.StateCreate,
+		RoomID: id.RoomID("!space"), Type: event.StateCreate, StateKey: &empty,
 		Content: event.Content{Parsed: &event.CreateEventContent{Type: event.RoomTypeSpace}},
 	}
 	s.onCreate(nil, create)

@@ -259,6 +259,15 @@ func (r *room) modelRoom() model.Room {
 		Typing:       r.typing,
 		ReadOnly:     r.cannotPost,
 	}
+	m.PostingRestricted = r.postingRestricted
+	if len(r.pendingMutations) > 0 && len(r.events) > 0 {
+		last := r.events[len(r.events)-1]
+		if len(r.pendingMutations[last.ID]) != 0 && r.displayMutation(&last) && last.Edited {
+			if who, _, ok := strings.Cut(m.Preview, ": "); ok {
+				m.Preview = who + ": " + previewText(last)
+			}
+		}
+	}
 	if n := r.callPeople(); n > 0 {
 		m.Call, m.CallCount = true, n
 	}

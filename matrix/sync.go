@@ -303,6 +303,9 @@ func (s *Source) onSync(resp *mautrix.RespSync) {
 		for roomID, joined := range resp.Rooms.Join {
 			s.gapStart(roomID.String(), joined.Timeline.Limited, joined.Timeline.PrevBatch)
 			r := s.roomOf(roomID.String())
+			if joined.Timeline.Limited {
+				r.invalidatePins()
+			}
 			if joined.UnreadNotifications != nil {
 				r.unread = joined.UnreadNotifications.NotificationCount
 				r.mentions = joined.UnreadNotifications.HighlightCount
@@ -324,6 +327,9 @@ const sourceHistory event.Source = 1 << 30
 // onMessage is a room message: text, media, a reply, an edit — what the
 // timeline is made of.
 func (s *Source) onMessage(ctx context.Context, evt *event.Event) {
+	if s.takeRedactedMessage(evt) {
+		return
+	}
 	c := evt.Content.AsMessage()
 	if c == nil {
 		return
@@ -337,7 +343,16 @@ func (s *Source) onMessage(ctx context.Context, evt *event.Event) {
 		id, ts := evt.ID.String(), evt.Timestamp
 		s.post(func() {
 			r := s.roomOf(evt.RoomID.String())
-			r.editEvent(target, body, formatted, ts)
+			sender := r.pinEvents[target].Sender
+			if i := r.indexOf(target); i >= 0 {
+				sender = r.events[i].Sender
+			}
+			if r.confirmedPin.ID == target {
+				sender = r.confirmedPin.Sender
+			}
+			if sender == "" || evt.Sender.String() == sender {
+				r.editEvent(target, body, formatted, ts)
+			}
 			s.clearLock(r, id) // the edit itself may have shown as waiting for keys
 		})
 		return
@@ -347,6 +362,9 @@ func (s *Source) onMessage(ctx context.Context, evt *event.Event) {
 	sender := evt.Sender.String()
 	s.post(func() {
 		r := s.roomOf(evt.RoomID.String())
+		if e.Edited {
+			r.rejectPinConfirmation(e.ID)
+		}
 		name := s.nameOf(sender)
 		if txn := evt.Unsigned.TransactionID; sender == s.me.ID && txn != "" {
 			r.adoptEcho(txn, e.ID) // the message the user sent: same place, server's ID
@@ -405,20 +423,35 @@ func (s *Source) onRedaction(ctx context.Context, evt *event.Event) {
 	if target == "" {
 		return
 	}
-	id := target.String()
-	s.post(func() {
-		r := s.roomOf(evt.RoomID.String())
-		if i := r.indexOf(id); i >= 0 {
-			r.removeAt(i)
-		}
-		if _, raw := r.raw[id]; raw {
-			delete(r.raw, id)
-			s.encrypted--
-		}
-		delete(r.reactions, id) // the reactions on the event that went
-		r.unreact(id)           // or the event was a reaction, taken back
-		delete(r.edits, id)
-	})
+	s.removeRedacted(evt.RoomID.String(), target.String())
+}
+
+func (s *Source) takeRedactedMessage(evt *event.Event) bool {
+	if evt.Unsigned.RedactedBecause == nil {
+		return false
+	}
+	s.removeRedacted(evt.RoomID.String(), evt.ID.String())
+	return true
+}
+
+func (s *Source) removeRedacted(room, target string) {
+	s.post(func() { s.applyRedaction(s.roomOf(room), target) })
+}
+
+func (s *Source) applyRedaction(r *room, target string) {
+	r.hideRedactedPin(target)
+	s.redactPinState(r, id.EventID(target))
+	if i := r.indexOf(target); i >= 0 {
+		r.removeAt(i)
+	}
+	if _, raw := r.raw[target]; raw {
+		delete(r.raw, target)
+		s.encrypted--
+	}
+	delete(r.reactions, target) // the reactions on the event that went
+	r.unreact(target)           // or the event was a reaction, taken back
+	delete(r.edits, target)
+	s.markDirty(r.id)
 }
 
 // clearLock removes what a room kept of an event that was waiting for its
@@ -439,6 +472,9 @@ func (s *Source) clearLock(r *room, id string) {
 // event is kept for the retry once verification or the key backup
 // brings the session.
 func (s *Source) onEncrypted(ctx context.Context, evt *event.Event) {
+	if s.takeRedactedMessage(evt) {
+		return
+	}
 	if evt.Content.AsEncrypted() == nil {
 		return // it decrypted and was dispatched as m.room.message
 	}
@@ -515,7 +551,7 @@ func (s *Source) onMember(ctx context.Context, evt *event.Event) {
 		}
 		r := s.roomOf(evt.RoomID.String())
 		r.membersAsked = false // the member list is fetched again when it is next shown
-		if !r.hasSummary { // with the server's count, the events only repeat it
+		if !r.hasSummary {     // with the server's count, the events only repeat it
 			switch c.Membership {
 			case event.MembershipJoin:
 				r.members++
@@ -564,17 +600,32 @@ func (s *Source) onAlias(ctx context.Context, evt *event.Event) {
 }
 
 func (s *Source) onEncryption(ctx context.Context, evt *event.Event) {
-	s.post(func() { s.roomOf(evt.RoomID.String()).encrypted = true })
-}
-
-// onCreate carries a room's birth: a space (a community) is a room of
-// type m.space.
-func (s *Source) onCreate(ctx context.Context, evt *event.Event) {
-	c := evt.Content.AsCreate()
-	if c == nil || c.Type != event.RoomTypeSpace {
+	if evt.StateKey == nil || *evt.StateKey != "" {
 		return
 	}
-	s.post(func() { s.roomOf(evt.RoomID.String()).space = true })
+	s.post(func() {
+		r := s.roomOf(evt.RoomID.String())
+		r.encrypted = true
+		s.updatePosting(r)
+	})
+}
+
+// onCreate carries a room's kind and, in v12+, implicit creator permissions.
+func (s *Source) onCreate(ctx context.Context, evt *event.Event) {
+	c, ok := evt.Content.Parsed.(*event.CreateEventContent)
+	if evt.StateKey == nil || *evt.StateKey != "" || !ok || c == nil {
+		return
+	}
+	s.post(func() {
+		r := s.roomOf(evt.RoomID.String())
+		if c.Type == event.RoomTypeSpace {
+			r.space = true
+		}
+		if c.SupportsCreatorPower() {
+			r.create = evt
+			s.updatePosting(r)
+		}
+	})
 }
 
 // onSpaceChild is a room listed in a space. A repeat updates the entry —
@@ -1110,6 +1161,9 @@ var _ model.ReceiptPrivacy = (*Source)(nil)
 // chosen from the suggestions reduced to its name. A message with nothing to
 // format has the plain text as its body, and no formatted one.
 func contentOf(markdown string) *event.MessageEventContent {
+	if doc := format.ParseRoomLink(markdown); doc != nil {
+		return &event.MessageEventContent{MsgType: event.MsgText, Body: markdown, Format: event.FormatHTML, FormattedBody: format.HTML(doc)}
+	}
 	doc := format.Parse(markdown)
 	content := event.MessageEventContent{MsgType: event.MsgText, Body: format.Plain(doc)}
 	if format.NeedsHTML(doc) {
