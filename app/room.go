@@ -129,6 +129,8 @@ func (a *App) roomView(c *ui.Context, back bool) {
 		// page bigger or smaller.
 		body := func() {
 			rows := a.rows(r.ID)
+			draft := a.draft(r.ID)
+			escapeReserved := a.edit != nil || draft.Editing != "" || draft.Reply != nil || a.find.Open
 			a.rs = a.receiptStateOf(r.ID)
 			ls := a.listState(r.ID)
 			ls.Key = func(i int) any { return rows[i].key }
@@ -171,6 +173,14 @@ func (a *App) roomView(c *ui.Context, back bool) {
 				a.verifyBanner(c)
 			}
 			a.composer(c, r)
+			// Let the composer, inline editor and overlays handle Escape first.
+			if !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
+				c.OnWindowShortcut(0, ui.KeyEscape, func() {
+					if !c.ShortcutRepeated() {
+						ls.ScrollToEnd()
+					}
+				})
+			}
 		}
 		if a.inCall == r.ID {
 			// The page in a box of its own height, as it was when clicks reached
