@@ -100,6 +100,7 @@ type App struct {
 	membersRoom      string                              // whose it is
 	inboxLS          ui.ListState                        // One inbox's scroll
 	chatsLS          ui.ListState                        // the Chats list's scroll (lists.go)
+	railLS           ui.ListState                        // communities between the fixed rail controls
 	noteEd           noteEditor                          // a person's private nickname and note (notes.go)
 	roomNickEd       roomNickEditor                      // a room's private name (roomnick.go)
 	shareIn          Share                               // what other apps handed over, collected (shareto.go)

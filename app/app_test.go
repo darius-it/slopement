@@ -80,6 +80,25 @@ func TestLayouts(t *testing.T) {
 	}
 }
 
+func TestShortDesktopRailKeepsAccountMenuVisible(t *testing.T) {
+	a := testApp()
+	a.nav = kit.NavRail
+	a.src.(*mock.Source).AddBulk(0, 16, 0, 0)
+	tt := ui.NewTester(a.View, 800, 480)
+	settle(tt)
+	menu, ok := tt.Find("Account menu")
+	if !ok || menu.H < 32 || menu.Y+menu.H > 480 {
+		t.Fatalf("account menu is compressed or off-screen: %+v", menu)
+	}
+	snap(t, "short-desktop-rail", tt)
+	a.railLS.ScrollToEnd()
+	settle(tt)
+	add, ok := tt.Find("Add a space")
+	if !ok || add.H < 44 || add.Y+add.H > menu.Y {
+		t.Fatalf("add button is unreachable at the end of the rail: %+v", add)
+	}
+}
+
 // TestRoomInfo shows the room info panel, then mutes from its Mute menu:
 // how long it's muted shows under the name, and Mute becomes Unmute.
 func TestRoomInfo(t *testing.T) {

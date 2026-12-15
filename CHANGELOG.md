@@ -11,6 +11,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Fixed
 - Arch packages use versioned icon filenames so cached icons from older releases do not fail checksum checks.
 - On phones, invite people directly from the room's More menu.
+- The desktop space rail scrolls in short windows instead of squeezing its controls.
 - A message you sent yourself no longer shows up as unread in an encrypted
   chat when you leave the chat right after sending it.
 

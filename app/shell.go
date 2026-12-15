@@ -215,7 +215,18 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette) {
 		}
 		kit.RailDivider(c)
 		comms := a.communities()
-		for i, cm := range comms {
+		a.railLS.Key = func(i int) any {
+			if i < len(comms) {
+				return comms[i].ID
+			}
+			return "add-space"
+		}
+		ui.List(c.Key("rail-communities"), &a.railLS, len(comms)+1, func(i int) {
+			if i == len(comms) {
+				a.railAdd(c)
+				return
+			}
+			cm := comms[i]
 			if i > 0 && comms[i-1].Favourite && !cm.Favourite {
 				kit.RailDivider(c) // favourites above the rest
 			}
@@ -229,19 +240,8 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette) {
 				a.community = cm.ID
 				a.view = viewRoom
 			}
-		}
-		var add kit.RailAddAction
-		kit.RailAdd(c, &add)
-		switch add {
-		case kit.RailAddCreate: // a community
-			a.openRooms(1, 2)
-		case kit.RailAddJoin:
-			a.openRooms(0, 0)
-		case kit.RailAddExplore:
-			a.openRooms(2, 0)
-		}
-		ui.Spacer(c)
-		ui.Column(c).AlignItems(ui.Center).Gap(kit.S2).Children(func() {
+		}).Grow(1).MinHeight(0).Gap(kit.S2).Scrollbars(false)
+		ui.Column(c).Shrink(0).AlignItems(ui.Center).Gap(kit.S2).Children(func() {
 			// Settings toggles: a second click goes back.
 			set := kit.IconButtonSide(c, kit.Ghost, kit.IconSettings, "Settings").AccessSelected(a.view == viewSettings)
 			if a.view == viewSettings {
@@ -257,6 +257,19 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette) {
 			a.meButton(c, 32, true)
 		})
 	})
+}
+
+func (a *App) railAdd(c *ui.Context) {
+	var add kit.RailAddAction
+	kit.RailAdd(c, &add)
+	switch add {
+	case kit.RailAddCreate:
+		a.openRooms(1, 2)
+	case kit.RailAddJoin:
+		a.openRooms(0, 0)
+	case kit.RailAddExplore:
+		a.openRooms(2, 0)
+	}
 }
 
 // meButton is the user's avatar: it opens the account menu. With emoji, their
