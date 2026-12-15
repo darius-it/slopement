@@ -87,7 +87,9 @@ and whether it was drawn on the GPU or the CPU.
   system warn you once (see the release notes for how to open them).
 - Arch Linux: each release has a `PKGBUILD` (x86-64) and `PKGBUILD-aarch64` that
   fetch that release's files: `curl -LO <release>/PKGBUILD && makepkg -si`. It
-  installs the unsigned alpha build, not from the AUR.
+  installs the unsigned alpha build, not from the AUR. If an older recipe
+  reports an icon checksum mismatch, try it in a fresh directory with a fresh
+  `SRCDEST`; previous releases reused icon filenames. Do not skip checksums.
 - Updates are opt-in and never automatic. Settings → About → "Check for
   updates at startup" (off by default) asks GitHub once when the app starts,
   and "Check for updates now" is beside it. A newer version is offered
