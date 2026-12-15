@@ -2,6 +2,8 @@ package matrix
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -217,6 +219,24 @@ func TestOwnReceiptKeepsServerCountsAcrossTimelineGap(t *testing.T) {
 	s.onReceipt(nil, &event.Event{RoomID: "!gap", Content: event.Content{Parsed: &receipts}})
 	if r.unread != 7 || r.mentions != 2 {
 		t.Fatalf("incomplete timeline overrode server counts: %d unread, %d mentions", r.unread, r.mentions)
+	}
+}
+
+func TestMarkReadPublishesClearedCountImmediately(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{}`)
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, id.UserID(s.me.ID), "token")
+	s.onMessage(nil, msgEvent("$new", "!dm", "@ada:example.org", 2000,
+		&event.MessageEventContent{MsgType: event.MsgText, Body: "hello"}))
+	unread := s.Rooms()[0].Unread
+	s.OnChange(func() { unread = s.Rooms()[0].Unread })
+	s.MarkRead("!dm")
+	if unread != 0 {
+		t.Fatalf("cached unread count still %d after opening the chat", unread)
 	}
 }
 

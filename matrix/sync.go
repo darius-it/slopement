@@ -1093,12 +1093,16 @@ func (s *Source) MarkRead(room string) {
 	if last == "" {
 		return
 	}
+	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread
 	r.unread, r.mentions = 0, 0
 	if r.markedUnread {
 		r.markedUnread = false
 		go s.setMarkedUnread(room, false) // read: the mark goes, on every device
 	}
 	s.markDirty(room)
+	if countsChanged {
+		s.changed() // invalidate the room list and tray badge before the next sync
+	}
 	receipt := event.ReceiptTypeReadPrivate // nobody sees it, unless the user chose so
 	if s.publicReceipts {
 		receipt = event.ReceiptTypeRead

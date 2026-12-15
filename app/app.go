@@ -404,7 +404,6 @@ func (a *App) View(c *ui.Context) {
 	a.narrow = kit.Compact(c)
 	a.receiptsSync()
 	a.traySync()
-	a.badgeSync()
 	a.voiceGuard()
 	a.syncColors()
 	a.pendingStep()
@@ -453,6 +452,7 @@ func (a *App) View(c *ui.Context) {
 		}
 	})
 	a.overlays(c)
+	a.badgeSync()
 	kit.Toasts(c)
 	if a.toast != "" {
 		c.AddToast(ui.Toast{Title: a.toast})
