@@ -324,6 +324,12 @@ type Notifier interface {
 	OnNotify(fn func(Notice))
 }
 
+// NotificationThumbnailer fetches a small encoded avatar for a desktop notice.
+// It calls done once, on any goroutine, with nil if unavailable.
+type NotificationThumbnailer interface {
+	NotificationThumbnail(url string, done func([]byte))
+}
+
 // RoomSpec is a room (or community) to make.
 type RoomSpec struct {
 	Name, Topic string

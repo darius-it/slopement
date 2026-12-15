@@ -57,6 +57,25 @@ func (s *Source) LoadMedia(m model.Media, done func([]byte, error)) {
 	}()
 }
 
+// NotificationThumbnail never falls back to downloading the original: a
+// slow or missing avatar should not hold up a notification.
+func (s *Source) NotificationThumbnail(url string, done func([]byte)) {
+	cli := s.cli
+	uri, err := id.ParseContentURI(url)
+	if err != nil || cli == nil {
+		done(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		data := thumbnailBytes(ctx, cli, uri, 96)
+		done(data)
+	}()
+}
+
+var _ model.NotificationThumbnailer = (*Source)(nil)
+
 // thumbnailBytes is a square, cropped thumbnail from the media repo, or
 // nil when it cannot be had.
 func thumbnailBytes(ctx context.Context, cli *mautrix.Client, uri id.ContentURI, side int) []byte {

@@ -9,6 +9,7 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Fixed
+- Linux message notifications include a profile, room, or community picture when available.
 - Arch packages use versioned icon filenames so cached icons from older releases do not fail checksum checks.
 - On phones, invite people directly from the room's More menu.
 - The tray unread count updates as soon as you read a chat.

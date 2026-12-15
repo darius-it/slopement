@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 
@@ -24,15 +25,13 @@ var systemSound = runtime.GOOS == "darwin"
 // thread (the first asks the user for permission and waits for the answer).
 // One that should have sounded and was refused chimes instead.
 // A variable, so tests see what would be shown.
-var showNotification = func(n model.Notice, silent bool) {
+var showNotification = func(opts mygo.NotificationOptions) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
 	go func() {
-		err := mygo.NewNotification(mygo.NotificationOptions{
-			ID: n.Room, Group: n.Room, Title: n.Title, Body: n.Body, Silent: silent,
-		}).Show()
-		if err != nil && !silent {
+		err := mygo.NewNotification(opts).Show()
+		if err != nil && !opts.Silent {
 			playChime()
 		}
 	}()
@@ -58,11 +57,61 @@ func (a *App) notice(n model.Notice) {
 	// "Sound" is its own switch: with or without the banner.
 	bannerSounds := systemSound && a.prefs.notifyDesktop && a.prefs.notifySound
 	if a.prefs.notifyDesktop {
-		showNotification(n, !bannerSounds)
+		a.desktopNotice(n, !bannerSounds, runtime.GOOS == "linux")
 	}
 	if a.prefs.notifySound && !bannerSounds {
 		playChime()
 	}
+}
+
+// desktopNotice waits briefly for the Linux notification thumbnail. All
+// pending lookups are decided on the UI thread so a late result cannot
+// replace a newer notification for that room.
+func (a *App) desktopNotice(n model.Notice, silent, images bool) {
+	opts := mygo.NotificationOptions{ID: n.Room, Group: n.Room, Title: n.Title, Body: n.Body, Silent: silent}
+	delete(a.noticeImages, n.Room)
+	loader, ok := a.src.(model.NotificationThumbnailer)
+	if !images || !ok || a.runUI == nil {
+		showNotification(opts)
+		return
+	}
+	url := ""
+	if n.DM {
+		if p, ok := a.src.Person(n.Sender); ok {
+			url = p.Avatar
+		}
+	} else if r, ok := a.src.Room(n.Room); ok {
+		url = r.Avatar
+		if url == "" {
+			if cm, ok := a.communityOf(r.Community); ok {
+				url = cm.Avatar
+			}
+		}
+	}
+	if !strings.HasPrefix(url, "mxc://") {
+		showNotification(opts)
+		return
+	}
+	if a.noticeImages == nil {
+		a.noticeImages = make(map[string]uint64)
+	}
+	a.noticeImageID++
+	id := a.noticeImageID
+	a.noticeImages[n.Room] = id
+	run := a.runUI
+	loader.NotificationThumbnail(url, func(data []byte) {
+		run(func() {
+			if a.noticeImages[n.Room] != id {
+				return
+			}
+			delete(a.noticeImages, n.Room)
+			if !a.detached && a.prefs.notifyDesktop {
+				banner := opts
+				banner.Image = data
+				showNotification(banner)
+			}
+		})
+	})
 }
 
 // OpenFromNotification opens the room a notification was about (its ID):

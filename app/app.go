@@ -253,6 +253,9 @@ type App struct {
 	roomSheetID   string
 	prefs         settingsPrefs
 
+	noticeImages  map[string]uint64 // pending notification thumbnails by room
+	noticeImageID uint64
+
 	win *mygo.Window
 	// MenuChanged, set by main, rebuilds the menu bar when what it checks
 	// changes; OpenGallery opens the design kit's gallery (Debug menu).

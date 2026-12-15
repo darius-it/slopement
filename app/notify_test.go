@@ -3,6 +3,8 @@ package app
 import (
 	"testing"
 
+	"github.com/egoist/mygo"
+
 	"slopement/model"
 )
 
@@ -13,10 +15,10 @@ var chimes int
 // screen in a window in front, not for a mention when mentions are off —
 // and a chat message, or a mention, otherwise, quietly if sound is off.
 func TestWhichNoticesShow(t *testing.T) {
-	var shown []model.Notice
+	var shown []mygo.NotificationOptions
 	var silent []bool
 	old := showNotification
-	showNotification = func(n model.Notice, s bool) { shown, silent = append(shown, n), append(silent, s) }
+	showNotification = func(n mygo.NotificationOptions) { shown, silent = append(shown, n), append(silent, n.Silent) }
 	oldChime := playChime
 	playChime = func() { chimes++ }
 	oldSystem := systemSound
@@ -94,7 +96,7 @@ func TestSystemSoundOnTheBanner(t *testing.T) {
 	var silent []bool
 	played := 0
 	old, oldChime, oldSystem := showNotification, playChime, systemSound
-	showNotification = func(_ model.Notice, s bool) { silent = append(silent, s) }
+	showNotification = func(n mygo.NotificationOptions) { silent = append(silent, n.Silent) }
 	playChime = func() { played++ }
 	systemSound = true
 	defer func() { showNotification, playChime, systemSound = old, oldChime, oldSystem }()
@@ -116,6 +118,51 @@ func TestSystemSoundOnTheBanner(t *testing.T) {
 	if len(silent) != 2 || played != 1 {
 		t.Fatalf("banners off: silent=%v, %d chimes", silent, played)
 	}
+}
+
+func TestNotificationImagesDoNotReplaceNewerBanners(t *testing.T) {
+	a := testApp()
+	src := &noticeImageSource{avatarSource: avatarSource{Source: a.src}}
+	a.src = src
+	a.runUI = func(f func()) { f() }
+	a.focused = false
+	a.prefs.notifySound = false
+	old := showNotification
+	defer func() { showNotification = old }()
+	var shown []mygo.NotificationOptions
+	showNotification = func(n mygo.NotificationOptions) { shown = append(shown, n) }
+	sender, _ := a.src.Room("!dm-alex")
+	n := model.Notice{Room: "!dm-alex", Sender: sender.Partner, DM: true, Body: "old"}
+	a.desktopNotice(n, true, true)
+	n.Body = "new"
+	a.desktopNotice(n, true, true)
+	if len(src.done) != 2 || len(shown) != 0 {
+		t.Fatalf("thumbnail requests=%d, notifications=%d", len(src.done), len(shown))
+	}
+	src.done[1]([]byte("thumbnail"))
+	src.done[0]([]byte("stale"))
+	if len(shown) != 1 || shown[0].Body != "new" || string(shown[0].Image) != "thumbnail" || !shown[0].Silent {
+		t.Fatalf("notifications: %+v", shown)
+	}
+	if got := src.url; got != "mxc://example.org/"+sender.Partner {
+		t.Fatalf("thumbnail URL %q", got)
+	}
+	a.desktopNotice(n, true, true)
+	src.done[2](nil)
+	if len(shown) != 2 || len(shown[1].Image) != 0 {
+		t.Fatal("a missing thumbnail should still show the notification")
+	}
+}
+
+type noticeImageSource struct {
+	avatarSource
+	url  string
+	done []func([]byte)
+}
+
+func (s *noticeImageSource) NotificationThumbnail(url string, done func([]byte)) {
+	s.url = url
+	s.done = append(s.done, done)
 }
 
 // The chime is a real, short WAV that the audio package decodes.
