@@ -86,6 +86,7 @@ type room struct {
 	back     string
 	backDone bool
 	backBusy bool
+	gapOpen  bool // cached and live history are not contiguous
 	keep     int
 
 	// callMembers are the call memberships of the room (state key → who), kept

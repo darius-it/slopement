@@ -169,6 +169,7 @@ func TestOnMemberStateVsTimeline(t *testing.T) {
 
 func TestOnReceiptMine(t *testing.T) {
 	s, _ := testSynced()
+	s.roomOf("!a").events = []model.Event{{ID: "$1"}}
 	s.onSync(&mautrix.RespSync{Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{
 		"!a": {UnreadNotifications: &mautrix.UnreadNotificationCounts{NotificationCount: 7, HighlightCount: 2}},
 	}}})
@@ -183,6 +184,39 @@ func TestOnReceiptMine(t *testing.T) {
 	m, _ := s.Room("!a")
 	if m.Unread != 0 || m.Mentions != 0 {
 		t.Fatalf("after my receipt: %+v", m)
+	}
+}
+
+func TestOlderOwnReceiptDoesNotClearNewDM(t *testing.T) {
+	s, _ := testSynced()
+	s.roomOf("!dm")
+	direct := event.DirectChatsEventContent{"@ada:example.org": []id.RoomID{"!dm"}}
+	s.onDirect(nil, &event.Event{Content: event.Content{Parsed: &direct}})
+	c := &event.MessageEventContent{MsgType: event.MsgText, Body: "hello"}
+	s.onMessage(nil, msgEvent("$old", "!dm", s.me.ID, 1000, c))
+	s.onMessage(nil, msgEvent("$new", "!dm", "@ada:example.org", 2000, c))
+	for _, target := range []id.EventID{"$old", "$unshown"} {
+		receipts := event.ReceiptEventContent{}
+		receipts.Set(target, event.ReceiptTypeReadPrivate, id.UserID(s.me.ID), event.ReadReceipt{})
+		s.onReceipt(nil, &event.Event{RoomID: "!dm", Content: event.Content{Parsed: &receipts}})
+		r, _ := s.Room("!dm")
+		if r.Kind != model.KindDM || r.Unread != 1 {
+			t.Fatalf("receipt for %s cleared newer DM: kind=%v unread=%d", target, r.Kind, r.Unread)
+		}
+	}
+}
+
+func TestOwnReceiptKeepsServerCountsAcrossTimelineGap(t *testing.T) {
+	s, _ := testSynced()
+	r := s.roomOf("!gap")
+	r.events = []model.Event{{ID: "$old"}, {ID: "$latest", Kind: model.EventText}}
+	r.gapOpen = true
+	r.unread, r.mentions = 7, 2
+	receipts := event.ReceiptEventContent{}
+	receipts.Set("$old", event.ReceiptTypeReadPrivate, id.UserID(s.me.ID), event.ReadReceipt{})
+	s.onReceipt(nil, &event.Event{RoomID: "!gap", Content: event.Content{Parsed: &receipts}})
+	if r.unread != 7 || r.mentions != 2 {
+		t.Fatalf("incomplete timeline overrode server counts: %d unread, %d mentions", r.unread, r.mentions)
 	}
 }
 

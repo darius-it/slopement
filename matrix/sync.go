@@ -670,7 +670,7 @@ func (s *Source) onTyping(ctx context.Context, evt *event.Event) {
 	})
 }
 
-// onReceipt is a read marker: the user's own clears the room, and
+// onReceipt is a read marker: the user's own updates its unread counts, and
 // everyone else's public one says how far they have read.
 func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 	receipts := evt.Content.AsReceipt()
@@ -682,7 +682,7 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 		at   readMark
 	}
 	var others []mark
-	mine := false
+	var mine []string
 	for eventID, byType := range *receipts {
 		for typ, users := range byType {
 			for user, rr := range users {
@@ -693,14 +693,16 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 				case user.String() == s.me.ID:
 					// The user's own, public or private (from here or
 					// another device): the room is read.
-					mine = mine || typ == event.ReceiptTypeRead || typ == event.ReceiptTypeReadPrivate
+					if typ == event.ReceiptTypeRead || typ == event.ReceiptTypeReadPrivate {
+						mine = append(mine, eventID.String())
+					}
 				case typ == event.ReceiptTypeRead: // others' private ones never reach us
 					others = append(others, mark{user.String(), readMark{Event: eventID.String(), TS: rr.Timestamp.UnixMilli()}})
 				}
 			}
 		}
 	}
-	if !mine && len(others) == 0 {
+	if len(mine) == 0 && len(others) == 0 {
 		return
 	}
 	room := evt.RoomID.String()
@@ -709,8 +711,25 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 		if !ok {
 			return
 		}
-		if mine {
-			r.unread, r.mentions = 0, 0
+		if len(mine) > 0 && !r.gapOpen {
+			last := -1
+			for _, target := range mine {
+				last = max(last, r.indexOf(target))
+			}
+			if last >= 0 {
+				// A delayed receipt only reads up to its target, not past
+				// messages received while the user was in another chat.
+				unread, mentions := 0, 0
+				for _, e := range r.events[last+1:] {
+					if e.Sender != s.me.ID && e.Kind != model.EventSystem && !strings.HasPrefix(e.ID, localPrefix) {
+						unread++
+						if e.Mentions {
+							mentions++
+						}
+					}
+				}
+				r.unread, r.mentions = min(r.unread, unread), min(r.mentions, mentions)
+			}
 		}
 		for _, m := range others {
 			if old, had := r.reads[m.user]; had && old.TS > m.at.TS {

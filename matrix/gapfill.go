@@ -45,6 +45,7 @@ func (s *Source) gapStart(room string, limited bool, prevBatch string) {
 		return // nothing held: no hole, only the first page of history
 	}
 	r.backBusy = true // paging back waits for the hole: it must not start above it
+	r.gapOpen = true
 	go s.fillGap(room, prevBatch, heldID, heldTS)
 }
 
@@ -89,6 +90,7 @@ func (s *Source) fillGap(room, token, heldID string, heldTS int64) {
 			return
 		}
 		r.backBusy = false
+		r.gapOpen = !reached && oldest == 0
 		if reached || oldest == 0 {
 			return // whole again (or nothing came: the next scroll up asks again)
 		}
