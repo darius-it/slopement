@@ -318,6 +318,13 @@ func (a *App) phoneSheets(c *ui.Context) {
 					a.roomSheet.Open = false
 				}
 			}
+			if _, ok := a.roomManager(); ok && r.Kind != model.KindDM {
+				if kit.ChoiceRow(c, kit.IconUser, "Invite people", "").Clicked() {
+					a.roomSheet.Open = false
+					a.openInvite(r.ID)
+					c.Invalidate()
+				}
+			}
 			row(kit.IconStar, fav, kit.RoomAction{ToggleFav: true})
 			for i, name := range kit.NotifyLevelNames {
 				if st.Level != i {

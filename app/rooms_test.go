@@ -233,3 +233,22 @@ func TestInviteAndAddPerson(t *testing.T) {
 		t.Fatal("Add person is not a chat starter")
 	}
 }
+
+func TestPhoneRoomOptionsOpensInvite(t *testing.T) {
+	a, _ := rmApp(t)
+	a.open("!crit")
+	tt := ui.NewTester(a.View, 390, 844)
+	settle(tt)
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Invite people"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !a.inv.Sheet.Open || a.inv.Room != "!crit" || a.roomSheet.Open {
+		t.Fatalf("room options did not open the invite sheet for the room: %+v", a.inv)
+	}
+	snap(t, "phone-room-invite", tt)
+}
