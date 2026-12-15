@@ -55,8 +55,14 @@ func (a *App) externalRoomBar(c *ui.Context, r model.Room) {
 	if link.raw == "" {
 		return
 	}
+	icon, action := kit.IconSpeaker, "Join Jitsi"
+	var dataWarning string
+	if link.service == "Etherpad" {
+		icon, action = kit.IconNotebook, "Open Etherpad"
+		dataWarning = "Etherpad stores this pad. Matrix encryption does not protect it."
+	}
 	key := [4]string{"external-room", r.ID, link.service, link.raw}
-	if kit.ExternalRoomBar(c.Key(key), kit.IconSpeaker, "Join Jitsi", link.host, "") {
+	if kit.ExternalRoomBar(c.Key(key), icon, action, link.host, dataWarning) {
 		// Dispatch in the click frame; a URL queued alone could outlive its pin.
 		c.Services().OpenURL(link.raw)
 	}

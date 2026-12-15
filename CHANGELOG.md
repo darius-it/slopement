@@ -10,9 +10,10 @@ would notice; when you tag a release, rename that heading to the tag
 
 ### Added
 - Open a shared Jitsi meeting from its read-only Matrix room when the meeting link is the room's only pin.
+- Open a shared Etherpad from its read-only Matrix room when the pad link is the room's only pin, with a reminder that Matrix encryption does not protect the pad.
 
 ### Fixed
-- The Pins panel now reflects the homeserver's list when it checks a Jitsi shortcut, so a removed pin doesn't linger there.
+- The Pins panel now reflects the homeserver's list when it checks a Jitsi or Etherpad shortcut, so a removed pin doesn't linger there.
 - If the server refuses a message edit or deletion, the original message is shown again unless it changed on the server.
 - A message you sent yourself no longer shows up as unread in an encrypted
   chat when you leave the chat right after sending it.

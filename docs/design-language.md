@@ -207,7 +207,7 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 ## External room links
 
 - A posting-restricted Matrix room can pin a single ordinary message with
-  `Jitsi: https://meet.example.org/room`.
+  `Jitsi: https://meet.example.org/room` or `Etherpad: https://pads.example.org/p/notes`.
   The shortcut appears only when the homeserver confirms both the message and
   that it is still the room's only pin. Multiple pins still appear in the
   ordinary pin panel.
@@ -215,7 +215,7 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   event or embedded browser. Use invite-only rooms for shared access links.
   To change the destination, unpin the old message and pin a new one rather
   than editing it. These declarations do not generate automatic link previews.
-- A quiet band below the header pairs a speaker icon and the
+- A quiet band below the header pairs a speaker or notebook icon and the
   destination host with an explicit browser button. Show the warnings before
   the action, with a finger-sized button on phones. References for keeping the warning
   beside its action: [Fibery on web](https://mobbin.com/explore/screens/fc6ef7fe-9a8e-4e4b-9cbd-c078290dbddd)

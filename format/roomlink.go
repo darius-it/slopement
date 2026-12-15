@@ -10,7 +10,7 @@ import (
 // its URL. Even malformed declarations should not get automatic previews.
 func RoomLinkLabel(body string) (service, rest string) {
 	label, rest, ok := strings.Cut(strings.TrimSpace(body), ":")
-	if ok && label == "Jitsi" {
+	if ok && (label == "Jitsi" || label == "Etherpad") {
 		return label, strings.TrimSpace(rest)
 	}
 	return "", ""

@@ -184,8 +184,8 @@ func TestExternalRoomLinkDoesNotRequestAPreview(t *testing.T) {
 	for _, message := range []string{
 		"Jitsi: " + jitsiFixture,
 		"Jitsi: " + jitsiFixture + ").",
-		"Jitsi: http://meet.example.org/not-https",
-		"Jitsi: https://www.youtube.com/watch?v=jNQXAC9IVRw extra words",
+		"Etherpad: http://pads.example.org/not-https",
+		"Etherpad: https://www.youtube.com/watch?v=jNQXAC9IVRw extra words",
 	} {
 		a, src := externalFixture(t, message)
 		a.prefs.linkPreviews = true
@@ -199,10 +199,10 @@ func TestExternalRoomLinkDoesNotRequestAPreview(t *testing.T) {
 }
 
 func TestExternalRoomMalformedDeclarationDoesNotLoadMedia(t *testing.T) {
-	a, src := externalFixture(t, "Jitsi: https://meet.example.org/room extra words")
+	a, src := externalFixture(t, "Etherpad: https://pads.example.org/notes extra words")
 	ev := src.pins[0]
 	ev.Kind = model.EventMedia
-	ev.Media = []model.Media{{Kind: model.MediaImage, URL: "https://meet.example.org/room.png"}}
+	ev.Media = []model.Media{{Kind: model.MediaImage, URL: "https://pads.example.org/notes.png"}}
 	if _, media, _ := a.content(ev); len(media) != 0 {
 		t.Fatal("a malformed declaration became a media preview")
 	}
