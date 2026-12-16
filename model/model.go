@@ -311,6 +311,7 @@ type Typist interface {
 // it (its setting, the window's focus, the room being open).
 type Notice struct {
 	Room, Event string
+	ThreadRoot  string // empty for a main-timeline event
 	Title       string // who or where: the person, or the room
 	Body        string // what it said (a group's: "Name: …")
 	Sender      string // the MXID

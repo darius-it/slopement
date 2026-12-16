@@ -79,3 +79,16 @@ func TestWhatNotifies(t *testing.T) {
 		t.Fatal("a history page notified")
 	}
 }
+
+func TestNoticeCarriesTheReplyThread(t *testing.T) {
+	s, _ := testSynced()
+	s.roomOf("!dm").dm = true
+	var got []model.Notice
+	s.OnNotify(func(n model.Notice) { got = append(got, n) })
+	s.onMessage(context.Background(), liveMessage("!dm", "$reply", "@kai:example.org", "a reply", 0, func(c *event.MessageEventContent) {
+		c.RelatesTo = (&event.RelatesTo{}).SetThread("$root", "$root")
+	}))
+	if len(got) != 1 || got[0].Event != "$reply" || got[0].ThreadRoot != "$root" {
+		t.Fatalf("the notice did not identify its thread: %+v", got)
+	}
+}

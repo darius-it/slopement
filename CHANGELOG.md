@@ -9,6 +9,8 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Fixed
+- A new message can notify you when the chat is hidden behind the chat list,
+  the full-screen media viewer, or another thread.
 - A message you sent yourself no longer shows up as unread in an encrypted
   chat when you leave the chat right after sending it.
 

@@ -3,8 +3,202 @@ package app
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"slopement/model"
 )
+
+type noticeOutput struct{ banners, chimes int }
+
+// captureNoticeOutput replaces the native notification and audio boundaries.
+func captureNoticeOutput(t *testing.T) *noticeOutput {
+	t.Helper()
+	out := new(noticeOutput)
+	oldShow, oldChime, oldSystem := showNotification, playChime, systemSound
+	showNotification = func(model.Notice, bool) { out.banners++ }
+	playChime = func() { out.chimes++ }
+	systemSound = false
+	t.Cleanup(func() { showNotification, playChime, systemSound = oldShow, oldChime, oldSystem })
+	return out
+}
+
+func (out *noticeOutput) check(t *testing.T, a *App, n model.Notice, want noticeOutput) {
+	t.Helper()
+	*out = noticeOutput{}
+	a.notice(n)
+	if *out != want {
+		t.Errorf("notice for %q: got %+v, want %+v", n.Event, *out, want)
+	}
+}
+
+func TestCompactRoomNoticeAfterBackToChats(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	out := captureNoticeOutput(t)
+	a := testApp()
+	room, events := longTimeline(a, 2)
+	body := events[len(events)-1].Body
+	a.src = timeline{a.src, events}
+	a.open(room.ID)
+	a.focused = true
+	a.prefs.notifyDesktop, a.prefs.notifySound = true, true
+	dm := model.Notice{Room: room.ID, Event: "$new", Sender: room.Partner, DM: true, Title: room.Name, Body: "New message"}
+
+	tt := ui.NewTester(a.View, 390, 780)
+	settle(tt)
+	if !tt.HasText(body) {
+		t.Fatal("expected the room's timeline before Back")
+	}
+	out.check(t, a, dm, noticeOutput{})
+
+	if err := tt.Click("Back"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Chats") || tt.HasText(body) || a.room != room.ID || a.view != viewRoom || !a.focused {
+		t.Fatal("Back must show Chats while retaining the selected room and window focus")
+	}
+	out.check(t, a, dm, noticeOutput{banners: 1, chimes: 1})
+	a.prefs.notifyDesktop = false
+	out.check(t, a, dm, noticeOutput{chimes: 1})
+	a.prefs.notifySound = false
+	out.check(t, a, dm, noticeOutput{})
+	a.prefs.notifyDesktop = true
+	out.check(t, a, dm, noticeOutput{banners: 1})
+	a.prefs.notifySound = true
+
+	// Widening shows the same room again even though it isn't pushed.
+	tt.SetSize(1100, 780)
+	settle(tt)
+	if !tt.HasText(body) || a.pushed {
+		t.Fatal("the wide view should show the retained room without a push")
+	}
+	out.check(t, a, dm, noticeOutput{})
+	tt.SetSize(390, 780)
+	settle(tt)
+
+	if err := tt.Click(room.Name); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(body) || !a.focused {
+		t.Fatal("expected to reopen the same timeline without losing window focus")
+	}
+	out.check(t, a, dm, noticeOutput{})
+	a.focused = false
+	out.check(t, a, dm, noticeOutput{banners: 1, chimes: 1})
+}
+
+func TestRoomNoticeWithMediaViewerOpen(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	out := captureNoticeOutput(t)
+	a := testApp()
+	room, events := longTimeline(a, 2)
+	const photo = "fixture-photo.png"
+	events[0].Kind, events[0].Body = model.EventMedia, ""
+	events[0].Media = []model.Media{{Kind: model.MediaImage, URL: "mxc://example.org/fixture", Name: photo, W: 160, H: 100}}
+	a.src = timeline{a.src, events} // no media loader or network
+	a.open(room.ID)
+	a.focused = true
+	a.prefs.notifyDesktop, a.prefs.notifySound = true, true
+	dm := model.Notice{Room: room.ID, Event: "$during-viewer", Sender: room.Partner, DM: true, Title: room.Name, Body: "New message"}
+
+	tt := ui.NewTester(a.View, 390, 780)
+	settle(tt)
+	if err := tt.Click(photo); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	viewer, ok := tt.Find("Media viewer")
+	if !ok || viewer.W != 390 || viewer.H != 780 || !a.focused {
+		t.Fatalf("expected the viewer to cover the foreground window, got %+v", viewer)
+	}
+	out.check(t, a, dm, noticeOutput{banners: 1, chimes: 1})
+
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.viewer || !tt.HasText(events[1].Body) {
+		t.Fatal("the viewer did not return to the room")
+	}
+	out.check(t, a, dm, noticeOutput{})
+}
+
+func TestRoomNoticeForASeparateThread(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	out := captureNoticeOutput(t)
+	a, src, room := thrApp(t)
+	a.focused = true
+	a.prefs.notifyDesktop, a.prefs.notifySound = true, true
+	const otherBody = "reply in the other thread"
+	other := model.Event{ID: "$other-thread-reply", Room: room.ID, Sender: room.Partner,
+		Kind: model.EventText, Body: otherBody, ThreadRoot: src.tl[3].ID, Time: a.now}
+	src.tl[3].Thread = &model.Thread{Replies: 1, Last: other.Time, LastSender: other.Sender, Participants: []string{other.Sender}}
+	src.tl = append(src.tl, other)
+
+	tt := ui.NewTester(a.View, 1280, 800)
+	settle(tt)
+	n := model.Notice{Room: room.ID, Event: "$r1", ThreadRoot: src.tl[2].ID, Sender: room.Partner, DM: true, Body: "first threaded reply"}
+	if tt.HasText(n.Body) || tt.HasText(otherBody) {
+		t.Fatal("thread replies must be hidden when there is no thread panel")
+	}
+	out.check(t, a, n, noticeOutput{banners: 1, chimes: 1})
+
+	if err := tt.Click("Open the thread: 2 replies"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(n.Body) || tt.HasText(otherBody) || !a.focused {
+		t.Fatal("expected only the open thread's replies in the foreground room")
+	}
+	out.check(t, a, n, noticeOutput{})
+	n.Event, n.Body, n.ThreadRoot = other.ID, other.Body, other.ThreadRoot
+	out.check(t, a, n, noticeOutput{banners: 1, chimes: 1})
+	n.Event, n.Body, n.ThreadRoot = src.tl[3].ID, src.tl[3].Body, ""
+	out.check(t, a, n, noticeOutput{}) // a thread root still shows in the room
+
+	if err := tt.Click("Close the panel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetSize(390, 780)
+	settle(tt)
+	if !tt.HasText(otherBody) {
+		t.Fatal("expected the reply inline in the compact timeline")
+	}
+	n.Event, n.Body, n.ThreadRoot = other.ID, other.Body, other.ThreadRoot
+	out.check(t, a, n, noticeOutput{})
+}
+
+type noticeTimelineSpy struct {
+	*thrSource
+	reads int
+}
+
+func (s *noticeTimelineSpy) Timeline(room string) []model.Event {
+	s.reads++
+	return s.thrSource.Timeline(room)
+}
+
+func TestRoomNoticeDoesNotBuildATimeline(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	out := captureNoticeOutput(t)
+	a, src, room := thrApp(t)
+	a.focused = true
+	a.prefs.notifyDesktop, a.prefs.notifySound = true, true
+	tt := ui.NewTester(a.View, 1280, 800)
+	settle(tt)
+	spy := &noticeTimelineSpy{thrSource: src}
+	a.src = spy
+	n := model.Notice{Room: room.ID, Event: src.tl[3].ID, DM: true}
+	out.check(t, a, n, noticeOutput{})
+	if spy.reads != 0 {
+		t.Errorf("receiving a notice built %d timelines on the UI thread", spy.reads)
+	}
+}
 
 // chimes counts the sounds a test would have heard.
 var chimes int
