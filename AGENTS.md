@@ -7,12 +7,10 @@ package** (Go, GPU-drawn, no webview). Full requirements + design language:
 
 ## Working rules
 
-Contributing (what to pick up, branch/commit/PR conventions, what needs the
-owner's approval first, how to report): [`CONTRIBUTING.md`](CONTRIBUTING.md).
-New features are built only after the owner approves them on the issue; bugs
-and improvements of what exists can be taken. One commit per issue, with
-`Fixes #N`, and a line under Unreleased in `CHANGELOG.md` for anything a user
-would notice. If unsure, ask the owner with a short list of options.
+Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) for what to pick up, who can approve
+new features, and how to submit changes. Make one commit per issue with
+`Fixes #N`, and add a line under Unreleased in `CHANGELOG.md` for anything a user
+would notice. If unsure, ask a maintainer with a short list of options.
 
 ### Sandbox / environment
 - The sandbox blocks shell file operations such as `mkdir`, `cp`, `mv`, `rm`.

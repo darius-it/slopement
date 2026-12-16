@@ -7,11 +7,11 @@ agents alike. [`AGENTS.md`](AGENTS.md) is the technical guide to the code
 
 ## What to work on
 
-- **Bugs** (label `bug`) and **improvements** to something that exists: go
-  ahead. Pick one, say so on the issue so two people don't do the same one.
-- **New features** (label `enhancement`, or anything that adds a capability
-  the app does not have) need the owner's approval on the issue first. Open
-  the issue, describe the idea, and wait for a yes before building it.
+- **Bug fixes and improvements to existing features** don't need advance
+  approval. Say what you're taking on in the issue so nobody duplicates the work.
+- **New features:** describe the scope and record approval in an issue comment
+  before building. Anyone with Write, Maintain, or Admin access to this repository
+  can approve a proposal, including their own. No separate owner sign-off is needed.
 - If an issue is unclear, or you cannot reproduce it, ask on the issue. Do not
   guess a fix and present it as the fix.
 - Anything about Matrix itself (what the protocol can or cannot carry) is a
@@ -80,10 +80,10 @@ touches.
 - Follow the sandbox notes in `AGENTS.md` ("Working rules"): edit files with
   your file tools, use the shell only for read-only commands and the Go
   toolchain, and never work around a delete or move restriction.
-- If you are unsure what to do, ask the owner with a short list of the options
+- If you are unsure what to do, ask a maintainer with a short list of the options
   you are considering, instead of picking one silently.
-- Work through issues one at a time, one commit each. Do not start on a
-  feature request that has not been approved.
+- Work through issues one at a time, one commit each. Follow the same feature
+  approval rule as everyone else.
 - Report honestly: say what you verified, what you could not, and what you
   left alone. A fix you could not reproduce is "unconfirmed", not "fixed".
 - Do not push, tag, publish a release or close issues unless asked to.

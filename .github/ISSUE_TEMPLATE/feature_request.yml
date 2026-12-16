@@ -5,7 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        New features are built only after the owner approves them on this issue.
+        For a new feature, record approval in a comment here before building.
+        Anyone with Write access or higher can approve a proposal, including their own.
+        See the [contributing guide](https://github.com/darius-it/slopement/blob/main/CONTRIBUTING.md).
         Describing the problem well helps more than describing a solution.
   - type: textarea
     id: problem
