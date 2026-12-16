@@ -205,12 +205,13 @@ type Threads interface {
 	SendInThread(room, root, markdown string)
 }
 
-// Preview is what a page says about itself (OpenGraph), as the
-// homeserver's URL preview gives it.
+// Preview is what a page says about itself (OpenGraph), from the homeserver
+// or this device, according to the user's settings.
 type Preview struct {
 	URL, Site, Title, Description string
-	Image                         string // an mxc:// URL on the homeserver
+	Image                         string // a homeserver mxc:// or local preview's web URL
 	W, H                          int
+	GIF                           string // a Tenor share page's GIF rendition, if known
 }
 
 // Previewer is what a Source may offer: asking the homeserver what a link
@@ -218,6 +219,18 @@ type Preview struct {
 // shown to the site; done gets the answer on any goroutine.
 type Previewer interface {
 	LinkPreview(url string, done func(Preview, error))
+}
+
+// PreviewGIFLoader downloads a preview's cached MXC GIF without following
+// redirects off the homeserver. It never falls back to a direct fetch.
+type PreviewGIFLoader interface {
+	LoadPreviewGIF(mxc string, done func([]byte, error))
+}
+
+// PreviewImageLoader downloads a preview's cached MXC thumbnail without
+// following redirects off the homeserver or using the attachment downloader.
+type PreviewImageLoader interface {
+	LoadPreviewImage(mxc string, done func([]byte, error))
 }
 
 // Actions is what a Source may offer on messages: editing one of the

@@ -13,6 +13,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Open a shared Etherpad from its read-only Matrix room when the pad link is the room's only pin, with a reminder that Matrix encryption does not protect the pad.
 
 ### Fixed
+- Tenor share links sent on their own play inline when the preview can safely load the GIF. They animate only on screen and respect Animate GIFs; other Tenor links keep their website cards and available still thumbnails.
 - The Pins panel now reflects the homeserver's list when it checks a Jitsi or Etherpad shortcut, so a removed pin doesn't linger there.
 - If the server refuses a message edit or deletion, the original message is shown again unless it changed on the server.
 - A message you sent yourself no longer shows up as unread in an encrypted

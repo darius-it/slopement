@@ -49,8 +49,26 @@ type MediaSpec struct {
 	// Paused shows a GIF's first frame without playing it (the app's
 	// "Animate GIFs" setting).
 	Paused bool
+	// VisibleGIF opts a preview into clip-aware playback. A virtual list can
+	// build this tile without showing it; use Still then, not ui.Video.
+	VisibleGIF bool
 	// Sticker shows at its own size, never enlarged, as a GIF does.
 	Sticker bool
+}
+
+func visibleGIF(c *ui.Context, box ui.Element, m MediaSpec) ui.Element {
+	// InView uses committed clipping and requests one follow-up build when
+	// the geometry changes. Avoid building Video at all while clipped; it
+	// advances and schedules frames during build, before layout and paint.
+	if m.Player != nil {
+		if m.Paused {
+			m.Player.Pause()
+		} else if !c.Preferences().ReduceMotion && box.InView() {
+			m.Player.Play()
+			return ui.Video(c.Key("playing"), m.Player).Fill().Fit(ui.Contain)
+		}
+	}
+	return ui.Image(c.Key("still"), m.Still).Fill().Fit(ui.Contain)
 }
 
 // fit returns w×h scaled into maxW×maxH, keeping the aspect ratio, never
@@ -94,6 +112,8 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 	b.Children(func() {
 		var pic ui.Element
 		switch {
+		case m.VisibleGIF:
+			pic = visibleGIF(c, b, m)
 		case m.Player != nil && m.Kind == MediaGIF:
 			pic = ui.Video(c, m.Player).Fill().Fit(ui.Contain) // never cropped
 			// Paused (the "Animate GIFs" setting off) holds the first
@@ -685,8 +705,10 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 		var mw, mh float32
 		var away float32 // 0..1: how far a finger has taken the picture off, to close it
 		headerH := max(52, bar.Height) + safeTop
-		picture := func(it MediaSpec, full ui.ImageSource) {
+		picture := func(box ui.Element, it MediaSpec, full ui.ImageSource) {
 			switch {
+			case it.VisibleGIF:
+				visibleGIF(c, box, it)
 			case it.Player != nil:
 				ui.Video(c, it.Player).Fill().Fit(ui.Contain)
 			case full != nil:
@@ -725,7 +747,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					if m.Full != nil {
 						full = m.Full()
 					}
-					pic.Children(func() { picture(m, full) })
+					pic.Children(func() { picture(pic, m, full) })
 				})
 				if !swipes {
 					return
@@ -737,9 +759,9 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					}
 					it := items[i]
 					nw, nh := fit(it.W, it.H, areaW, areaH)
-					ui.Box(c.Key("beside:"+it.ID)).Absolute().Size(nw, nh).
-						Left(float32(side)*w + (w-nw)/2).Top((h - headerH - nh) / 2).
-						Children(func() { picture(it, nil) })
+					box := ui.Box(c.Key("beside:"+it.ID)).Absolute().Size(nw, nh).
+						Left(float32(side)*w + (w-nw)/2).Top((h - headerH - nh) / 2)
+					box.Children(func() { picture(box, it, nil) })
 				}
 			})
 			if step != 0 {

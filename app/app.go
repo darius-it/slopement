@@ -147,9 +147,10 @@ type App struct {
 
 	// Attachments: decoded pictures by mxc URL (bounded, oldest out),
 	// and the ones being fetched.
-	stills     map[string]ui.ImageSource
-	stillOrder []string
-	stillBusy  map[string]bool
+	stills       map[string]ui.ImageSource
+	stillOrder   []string
+	stillBusy    map[string]bool
+	tenorPosters map[string]*ui.Bitmap // first frames for cached Tenor players; evicted with them
 	// Maps of shared places, by place and size (maps.go): drawn from OpenStreetMap's
 	// tiles when the user allowed it, bounded, oldest out.
 	maps      map[string]*ui.Bitmap

@@ -92,6 +92,7 @@ func (a *App) keepPlayer(key string, pl *ui.VideoPlayer) {
 	if len(a.gifOrder) > gifMax {
 		delete(a.gifs, a.gifOrder[0])
 		delete(a.gifBusy, a.gifOrder[0])
+		delete(a.tenorPosters, a.gifOrder[0])
 		a.gifOrder = a.gifOrder[1:]
 	}
 }
@@ -138,13 +139,7 @@ func (a *App) gifPlayer(m model.Media) *ui.VideoPlayer {
 				return
 			}
 			pl.SetLoop(true).SetMuted(true)
-			a.gifs[key] = pl
-			a.gifOrder = append(a.gifOrder, key)
-			if len(a.gifOrder) > gifMax {
-				delete(a.gifs, a.gifOrder[0])
-				delete(a.gifBusy, a.gifOrder[0])
-				a.gifOrder = a.gifOrder[1:]
-			}
+			a.keepPlayer(key, pl)
 		})
 	}
 	if len(m.Local) > 0 {
@@ -296,14 +291,18 @@ func (a *App) still(m model.Media) ui.ImageSource {
 			if player != nil {
 				a.keepPlayer(url, player)
 			}
-			delete(a.stillBusy, url)
-			a.stills[url] = bmp
-			a.stillOrder = append(a.stillOrder, url)
-			if len(a.stillOrder) > stillMax {
-				delete(a.stills, a.stillOrder[0])
-				a.stillOrder = a.stillOrder[1:]
-			}
+			a.keepStill(url, bmp)
 		})
 	})
 	return nil
+}
+
+func (a *App) keepStill(key string, bmp *ui.Bitmap) {
+	delete(a.stillBusy, key)
+	a.stills[key] = bmp
+	a.stillOrder = append(a.stillOrder, key)
+	if len(a.stillOrder) > stillMax {
+		delete(a.stills, a.stillOrder[0])
+		a.stillOrder = a.stillOrder[1:]
+	}
 }

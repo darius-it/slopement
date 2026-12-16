@@ -364,7 +364,10 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
 			m.Audio = a.audioData(ev, am) // it plays; the file card stays for saving it
 		}
 		if m.YouTube == nil && len(m.Media) == 0 {
-			m.Embed = a.linkCard(ev, m.Doc)
+			m.Embed, m.Media = a.timelinePreview(ev, m.Doc)
+			if len(m.Media) != 0 {
+				m.Doc = nil // a sole Tenor link resolved to a native GIF
+			}
 		}
 	}
 	m.Menu = a.msgMenu(ev)
@@ -783,7 +786,10 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 			b.Doc = nil // the card says what the message does
 		}
 		if yt == nil && len(b.Media) == 0 {
-			b.Embed = a.linkCard(ev, b.Doc)
+			b.Embed, b.Media = a.timelinePreview(ev, b.Doc)
+			if len(b.Media) != 0 {
+				b.Doc = nil
+			}
 		}
 	}
 	b.Menu = a.msgMenu(ev)

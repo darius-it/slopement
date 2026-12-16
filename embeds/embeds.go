@@ -207,8 +207,17 @@ func Links(n *format.Node, max int) []string {
 // GIF, an image or a video, as people paste from KLIPY, Tenor, Giphy or
 // Imgur): it then shows as that media alone, without the link's text.
 func SoleMedia(n *format.Node) (Embed, bool) {
-	if n == nil || len(n.Children) != 1 || n.Children[0].Kind != format.Paragraph {
+	e := Classify(SoleLink(n))
+	if e.MediaURL == "" || e.Album {
 		return Embed{}, false
+	}
+	return e, true
+}
+
+// SoleLink returns the href of a message containing only a link, or "".
+func SoleLink(n *format.Node) string {
+	if n == nil || len(n.Children) != 1 || n.Children[0].Kind != format.Paragraph {
+		return ""
 	}
 	var link *format.Node
 	for _, ch := range n.Children[0].Children {
@@ -217,17 +226,13 @@ func SoleMedia(n *format.Node) (Embed, bool) {
 			link = ch
 		case ch.Kind == format.Text && strings.TrimSpace(ch.Text) == "":
 		default:
-			return Embed{}, false // other words: a message with a link
+			return "" // other words: a message with a link
 		}
 	}
-	if link == nil {
-		return Embed{}, false
+	if link != nil {
+		return link.Href
 	}
-	e := Classify(link.Href)
-	if e.MediaURL == "" || e.Album {
-		return Embed{}, false
-	}
-	return e, true
+	return ""
 }
 
 // IsGIF reports whether a media URL is an animated GIF.

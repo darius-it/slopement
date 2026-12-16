@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,6 +29,7 @@ import (
 	"golang.org/x/net/html/atom"
 	"golang.org/x/net/html/charset"
 
+	"slopement/embeds"
 	"slopement/model"
 )
 
@@ -110,7 +112,7 @@ func checkScheme(u *url.URL) error {
 	return nil
 }
 
-func (c *Client) get(ctx context.Context, raw, accept string, limit int64) (body []byte, final *url.URL, ctype string, err error) {
+func (c *Client) get(ctx context.Context, raw, accept string, limit int64, allow func(*url.URL) bool) (body []byte, final *url.URL, ctype string, err error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, nil, "", err
@@ -118,13 +120,37 @@ func (c *Client) get(ctx context.Context, raw, accept string, limit int64) (body
 	if err := checkScheme(u); err != nil {
 		return nil, nil, "", err
 	}
+	client := c.client()
+	if allow != nil {
+		unexpected := errors.New("linkpreview: unexpected media address")
+		if !allow(u) {
+			return nil, nil, "", unexpected
+		}
+		// Keep the private-address check, and confine redirects to the same
+		// set of allowed addresses as the initial request.
+		restricted := *client
+		check := client.CheckRedirect
+		restricted.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !allow(req.URL) {
+				return unexpected
+			}
+			if check != nil {
+				return check(req, via)
+			}
+			if len(via) >= maxRedirs {
+				return errors.New("too many redirects")
+			}
+			return nil
+		}
+		client = &restricted
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, nil, "", err
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Slopement link preview)")
-	resp, err := c.client().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -132,10 +158,18 @@ func (c *Client) get(ctx context.Context, raw, accept string, limit int64) (body
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, "", fmt.Errorf("linkpreview: %s", resp.Status)
 	}
-	if resp.ContentLength > limit && resp.ContentLength > 0 && limit == maxImage {
+	if resp.ContentLength > limit && limit == maxImage {
 		return nil, nil, "", errors.New("linkpreview: the picture is too big")
 	}
-	body, err = io.ReadAll(io.LimitReader(resp.Body, limit))
+	readLimit := limit
+	if allow != nil {
+		// For the restricted rendition, also detect oversized chunked bodies.
+		readLimit++
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, readLimit))
+	if int64(len(body)) > limit {
+		return nil, nil, "", errors.New("linkpreview: the picture is too big")
+	}
 	return body, resp.Request.URL, resp.Header.Get("Content-Type"), err
 }
 
@@ -143,19 +177,20 @@ func (c *Client) get(ctx context.Context, raw, accept string, limit int64) (body
 // picture's address. A page with nothing to say returns an empty Preview and
 // no error; a page that is not HTML is an error.
 func (c *Client) Fetch(ctx context.Context, link string) (model.Preview, error) {
-	body, final, ctype, err := c.get(ctx, link, "text/html,application/xhtml+xml;q=0.9", maxPage)
+	body, final, ctype, err := c.get(ctx, link, "text/html,application/xhtml+xml;q=0.9", maxPage, nil)
 	if err != nil {
 		return model.Preview{}, err
 	}
 	if mt := strings.ToLower(strings.SplitN(ctype, ";", 2)[0]); mt != "" && mt != "text/html" && mt != "application/xhtml+xml" {
 		return model.Preview{}, fmt.Errorf("linkpreview: not a web page (%s)", mt)
 	}
-	return parse(body, ctype, final), nil
+	start, _ := url.Parse(link) // get already parsed it
+	return parse(body, ctype, final, embeds.IsTenorShare(start) && embeds.IsTenorShare(final)), nil
 }
 
 // Image fetches a preview's picture (at most 4 MB).
 func (c *Client) Image(ctx context.Context, link string) ([]byte, error) {
-	body, _, ctype, err := c.get(ctx, link, "image/*", maxImage)
+	body, _, ctype, err := c.get(ctx, link, "image/*", maxImage, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +200,42 @@ func (c *Client) Image(ctx context.Context, link string) ([]byte, error) {
 	return body, nil
 }
 
+// TenorImage fetches a card's still, not a second copy of a known GIF.
+// Apply the same check on redirects, in addition to the public-address check.
+func (c *Client) TenorImage(ctx context.Context, link string) ([]byte, error) {
+	body, _, ctype, err := c.get(ctx, link, "image/*", maxImage, tenorStillURL)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(strings.ToLower(ctype), "image/") || isGIFType(ctype) {
+		return nil, errors.New("linkpreview: not a still picture")
+	}
+	return body, nil
+}
+
+func tenorStillURL(u *url.URL) bool {
+	return checkScheme(u) == nil && u.User == nil && !strings.EqualFold(path.Ext(u.Path), ".gif")
+}
+
+func isGIFType(ctype string) bool {
+	return strings.EqualFold(strings.TrimSpace(strings.SplitN(ctype, ";", 2)[0]), "image/gif")
+}
+
+// TenorGIF fetches a validated GIF rendition with the preview client's
+// address, size and time restrictions, never the picker's HTTP client.
+func (c *Client) TenorGIF(ctx context.Context, link string) ([]byte, error) {
+	body, _, ctype, err := c.get(ctx, link, "image/gif", maxImage, embeds.IsTenorGIF)
+	if err != nil {
+		return nil, err
+	}
+	if !isGIFType(ctype) {
+		return nil, errors.New("linkpreview: not a GIF")
+	}
+	return body, nil
+}
+
 // parse reads the tags of a page's head. Pure, for the tests.
-func parse(body []byte, ctype string, base *url.URL) model.Preview {
+func parse(body []byte, ctype string, base *url.URL, tenor bool) model.Preview {
 	r, err := charset.NewReader(strings.NewReader(string(body)), ctype)
 	if err != nil {
 		r = strings.NewReader(string(body))
@@ -224,12 +293,36 @@ func parse(body []byte, ctype string, base *url.URL) model.Preview {
 	if p.Site == "" {
 		p.Site = strings.TrimPrefix(base.Hostname(), "www.")
 	}
-	if img := first("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"); img != "" {
-		if ref, err := url.Parse(img); err == nil {
-			if abs := base.ResolveReference(ref); abs.Scheme == "https" || abs.Scheme == "http" {
-				p.Image = abs.String()
+	imageKeys := []string{"og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"}
+	for _, key := range imageKeys {
+		if meta[key] == "" {
+			continue
+		}
+		ref, err := url.Parse(meta[key])
+		if err != nil {
+			continue
+		}
+		abs := base.ResolveReference(ref)
+		og := strings.HasPrefix(key, "og:")
+		if tenor && (!tenorStillURL(abs) || (og && isGIFType(meta["og:image:type"]))) {
+			continue
+		}
+		if checkScheme(abs) == nil {
+			p.Image = abs.String()
+			if og {
 				p.W, _ = strconv.Atoi(meta["og:image:width"])
 				p.H, _ = strconv.Atoi(meta["og:image:height"])
+			}
+			break
+		}
+	}
+	if tenor {
+		// The share page advertises a GIF in its image metadata even when it
+		// plays a video itself. No guessed rendition or extra service is needed.
+		for _, key := range imageKeys {
+			if u, err := url.Parse(meta[key]); err == nil && embeds.IsTenorGIF(u) {
+				p.GIF = u.String()
+				break
 			}
 		}
 	}
