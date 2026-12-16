@@ -259,6 +259,12 @@ func (r *room) modelRoom() model.Room {
 		Typing:       r.typing,
 		ReadOnly:     r.cannotPost,
 	}
+	if mentions := r.megolmMentions(); mentions > 0 {
+		m.Mentions += mentions
+		if m.Unread == 0 {
+			m.Unread = 1 // keep a tray indication without adding to a server total
+		}
+	}
 	if n := r.callPeople(); n > 0 {
 		m.Call, m.CallCount = true, n
 	}

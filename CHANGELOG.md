@@ -9,6 +9,8 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Fixed
+- Already-read messages no longer add to unread badges when a room or DM syncs.
+- New mentions in encrypted chats still show a badge when the server can't see them.
 - A message you sent yourself no longer shows up as unread in an encrypted
   chat when you leave the chat right after sending it.
 

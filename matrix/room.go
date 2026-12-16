@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/format"
 	"slopement/model"
@@ -34,6 +35,11 @@ type room struct {
 
 	unread, mentions              int
 	favourite, lowPriority, muted bool
+	// Evidence for mentions the server cannot see, ordered by /sync, not
+	// by the rendered timeline. Neither is persisted across a restart.
+	megolmOrder  []id.EventID
+	megolmUnread map[id.EventID]megolmUnread
+	synced       bool // seen in joined /sync, not just a local join/create placeholder
 	// mutedUntil is when a timed mute ends (zero while muted for good);
 	// markedUnread is m.marked_unread: unread by the user's own choice.
 	mutedUntil   time.Time
@@ -137,13 +143,24 @@ type rawEvent struct {
 // fromMe says whether the sender is the user: their own messages don't
 // count unread.
 func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
+	if r.putEvent(e, senderName, fromMe) && e.Kind != model.EventSystem && !fromMe {
+		r.unread++
+		if e.Mentions {
+			r.mentions++
+		}
+	}
+}
+
+// putEvent updates the timeline and preview without touching any badge.
+// It reports whether it added a row rather than replacing one.
+func (r *room) putEvent(e model.Event, senderName string, fromMe bool) bool {
 	if mark, ok := r.edits[e.ID]; ok && e.Kind != model.EventUndecryptable && e.Kind != model.EventSystem {
 		mark.apply(&e) // an edit that came before the event could take it
 	}
 	for i := range r.events {
 		if r.events[i].ID == e.ID {
 			if e.Kind == model.EventUndecryptable && r.events[i].Kind != model.EventUndecryptable {
-				return // a lock tile never replaces what is already readable
+				return false // a lock tile never replaces what is already readable
 			}
 			e.Reactions = r.events[i].Reactions // what the room collected stays
 			r.events[i] = e
@@ -155,7 +172,7 @@ func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
 				}
 				r.preview = who + ": " + previewText(e)
 			}
-			return
+			return false
 		}
 	}
 	r.events = append(r.events, e)
@@ -171,13 +188,8 @@ func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
 		if !lockedForNow(e) { // a lock that may open in a second is not a preview
 			r.preview = who + ": " + previewText(e)
 		}
-		if !fromMe {
-			r.unread++
-			if e.Mentions {
-				r.mentions++
-			}
-		}
 	}
+	return true
 }
 
 // insertOlder puts an event loaded from the room's history in its place by

@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -28,13 +29,69 @@ func testSynced() (*Source, *feed) {
 
 func TestOnSyncRooms(t *testing.T) {
 	s, _ := testSynced()
-	s.onSync(&mautrix.RespSync{Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{
+	resp := &mautrix.RespSync{Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{
 		"!a": {UnreadNotifications: &mautrix.UnreadNotificationCounts{NotificationCount: 3, HighlightCount: 1}},
-	}}})
+	}}}
+	s.onSync(resp)
+	s.applyUnreadCounts(resp)
 
 	rooms := s.Rooms()
 	if len(rooms) != 1 || rooms[0].Unread != 3 || rooms[0].Mentions != 1 {
 		t.Fatalf("rooms = %+v", rooms)
+	}
+}
+
+func TestSyncUnreadCountsAreNotAddedToTheTimeline(t *testing.T) {
+	for _, tc := range []struct {
+		name, since string
+		counts      *mautrix.UnreadNotificationCounts
+		ownReceipt  bool
+		wantUnread  int
+		wantMention int
+	}{
+		{name: "already read history on startup", counts: &mautrix.UnreadNotificationCounts{}},
+		{name: "already read after reconnect", since: "before", counts: &mautrix.UnreadNotificationCounts{}},
+		{name: "new message already counted by server", since: "before", counts: &mautrix.UnreadNotificationCounts{
+			NotificationCount: 1, HighlightCount: 1,
+		}, wantUnread: 1, wantMention: 1},
+		{name: "older receipt and newer unread message", since: "before", counts: &mautrix.UnreadNotificationCounts{
+			NotificationCount: 1, HighlightCount: 1,
+		}, ownReceipt: true, wantUnread: 1, wantMention: 1},
+		{name: "server omits counts", since: "before", wantUnread: 2, wantMention: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := testSynced()
+			b := &batchSyncer{DefaultSyncer: mautrix.NewDefaultSyncer(), src: s}
+			b.OnSync(func(_ context.Context, resp *mautrix.RespSync, _ string) bool {
+				s.onSync(resp)
+				return true
+			})
+			b.OnEventType(event.EventMessage, s.onMessage)
+			b.OnEventType(event.EphemeralEventReceipt, s.onReceipt)
+			room := &mautrix.SyncJoinedRoom{UnreadNotifications: tc.counts}
+			room.Timeline.Events = []*event.Event{
+				msgEvent("$1", "!a", "@ada:example.org", 1000, &event.MessageEventContent{MsgType: event.MsgText, Body: "First"}),
+				msgEvent("$2", "!a", "@ada:example.org", 2000, &event.MessageEventContent{
+					MsgType: event.MsgText, Body: "Second", Mentions: &event.Mentions{UserIDs: []id.UserID{"@me:example.org"}},
+				}),
+			}
+			if tc.ownReceipt {
+				content := event.ReceiptEventContent{}
+				content.Set("$1", event.ReceiptTypeReadPrivate, "@me:example.org", event.ReadReceipt{})
+				room.Ephemeral.Events = []*event.Event{{Type: event.EphemeralEventReceipt, Content: event.Content{Parsed: &content}}}
+			}
+			resp := &mautrix.RespSync{NextBatch: "next", Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{"!a": room}}}
+			if err := b.ProcessResponse(context.Background(), resp, tc.since); err != nil {
+				t.Fatal(err)
+			}
+			m, ok := s.Room("!a")
+			if !ok || m.Unread != tc.wantUnread || m.Mentions != tc.wantMention {
+				t.Fatalf("got %d unread, %d mentions; want %d, %d", m.Unread, m.Mentions, tc.wantUnread, tc.wantMention)
+			}
+			if len(s.Timeline("!a")) != 2 || m.Preview != "ada: Second" {
+				t.Fatalf("sync lost the actual messages: %+v", m)
+			}
+		})
 	}
 }
 
@@ -169,9 +226,8 @@ func TestOnMemberStateVsTimeline(t *testing.T) {
 
 func TestOnReceiptMine(t *testing.T) {
 	s, _ := testSynced()
-	s.onSync(&mautrix.RespSync{Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{
-		"!a": {UnreadNotifications: &mautrix.UnreadNotificationCounts{NotificationCount: 7, HighlightCount: 2}},
-	}}})
+	r := s.roomOf("!a")
+	r.unread, r.mentions = 7, 2
 
 	receipts := event.ReceiptEventContent{}
 	receipts.Set(id.EventID("$1"), event.ReceiptTypeRead, id.UserID("@me:example.org"), event.ReadReceipt{})
@@ -192,10 +248,8 @@ func TestOnReceiptMine(t *testing.T) {
 // own private one clears the room too.
 func TestOnReceiptOthers(t *testing.T) {
 	s, _ := testSynced()
-	s.onSync(&mautrix.RespSync{Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{
-		"!a": {UnreadNotifications: &mautrix.UnreadNotificationCounts{NotificationCount: 4}},
-	}}})
-	r := s.rooms["!a"]
+	r := s.roomOf("!a")
+	r.unread = 4
 	t0 := time.UnixMilli(1_000_000)
 	for i, idv := range []string{"$1", "$2", "$3"} {
 		r.appendEvent(model.Event{ID: idv, Sender: "@me:example.org", Body: idv, Kind: model.EventText,
