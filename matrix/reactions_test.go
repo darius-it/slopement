@@ -72,7 +72,9 @@ func TestMyReactionShowsAtOnceAndToggles(t *testing.T) {
 	s, r, done := actionSource(t, fake)
 	defer done()
 
-	s.React("!a", "$other", "🔥")
+	if !s.React("!a", "$other", "🔥") {
+		t.Fatal("the source did not report the new reaction")
+	}
 	if got := reactionsOf(s, "$other"); got["🔥"].Count != 1 || !got["🔥"].Mine {
 		t.Fatalf("not shown at once: %+v", got)
 	}
@@ -92,7 +94,9 @@ func TestMyReactionShowsAtOnceAndToggles(t *testing.T) {
 		t.Fatalf("the echo doubled it: %+v", got)
 	}
 
-	s.React("!a", "$other", "🔥") // again: take it back
+	if s.React("!a", "$other", "🔥") { // again: take it back
+		t.Fatal("taking back the reaction was reported as another addition")
+	}
 	if got := reactionsOf(s, "$other"); got["🔥"].Count != 0 {
 		t.Fatalf("not taken back at once: %+v", got)
 	}

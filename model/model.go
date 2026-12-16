@@ -768,7 +768,9 @@ type Source interface {
 	Sessions() []Session
 
 	Send(room, markdown, replyTo string)
-	React(room, event, key string)
+	// React toggles the user's reaction and reports whether it added one
+	// locally. The server can still refuse the send.
+	React(room, event, key string) (added bool)
 	Vote(room, event string, answer int)
 	EndPoll(room, event string)
 	CreatePoll(room string, p Poll)

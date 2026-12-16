@@ -202,7 +202,10 @@ func replyTo1(msg string) string {
 	return []string{"haha", "sounds good 👍", "ok!", "on it", "nice"}[len(msg)%5]
 }
 
-func (s *Source) React(room, event, key string) {
+func (s *Source) React(room, event, key string) bool {
+	if key == "" || event == "" {
+		return false
+	}
 	tl := s.timeline[room]
 	for i := range tl {
 		if tl[i].ID != event {
@@ -211,23 +214,26 @@ func (s *Source) React(room, event, key string) {
 		rs := tl[i].Reactions
 		for j := range rs {
 			if rs[j].Key == key {
-				if rs[j].Mine {
-					rs[j].Count--
-				} else {
+				added := !rs[j].Mine
+				if added {
 					rs[j].Count++
+				} else {
+					rs[j].Count--
 				}
-				rs[j].Mine = !rs[j].Mine
+				rs[j].Mine = added
 				if rs[j].Count == 0 {
 					rs = append(rs[:j], rs[j+1:]...)
 				}
 				tl[i].Reactions = rs
 				s.emit()
-				return
+				return added
 			}
 		}
 		tl[i].Reactions = append(rs, model.Reaction{Key: key, Count: 1, Mine: true})
+		s.emit()
+		return true
 	}
-	s.emit()
+	return false
 }
 
 func (s *Source) poll(room, event string) *model.Poll {

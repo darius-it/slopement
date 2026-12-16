@@ -1016,13 +1016,10 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	}()
 }
 
-// React puts a reaction on an event, or takes it back with an empty key.
-//
-// It toggles: the user's own reaction with that key is taken back (the
-// reaction event is redacted), otherwise it is made. Each shows at once; the
-// server's answer settles it, and a refusal undoes it with a quiet line in
-// the room.
-func (s *Source) React(room, eventID, key string) { s.react(room, eventID, key, "") }
+// React toggles the user's reaction and reports whether it was added.
+// Each change shows at once; the server's answer settles it, and a refusal
+// is reported in the room.
+func (s *Source) React(room, eventID, key string) bool { return s.react(room, eventID, key, "") }
 
 // ReactCustom reacts with a custom emoji: the key is its mxc:// URI, and the
 // shortcode goes with it (MSC4027), so clients that cannot show the picture
@@ -1036,13 +1033,13 @@ func (s *Source) ReactCustom(room, eventID, url, shortcode string) {
 
 var _ model.CustomReactor = (*Source)(nil)
 
-func (s *Source) react(room, eventID, key, shortcode string) {
+func (s *Source) react(room, eventID, key, shortcode string) bool {
 	if s.cli == nil || key == "" || eventID == "" {
-		return
+		return false
 	}
 	r, ok := s.rooms[room]
 	if !ok {
-		return
+		return false
 	}
 	me := s.me.ID
 	if mine := r.myReaction(eventID, me, key); mine != "" {
@@ -1059,7 +1056,7 @@ func (s *Source) react(room, eventID, key, shortcode string) {
 				}
 			}()
 		}
-		return
+		return false
 	}
 
 	txn := s.cli.TxnID()
@@ -1103,6 +1100,7 @@ func (s *Source) react(room, eventID, key, shortcode string) {
 			}
 		})
 	}()
+	return true
 }
 
 // MarkRead reads a room to its end: the marker goes to the server, the

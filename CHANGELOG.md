@@ -19,6 +19,7 @@ would notice; when you tag a release, rename that heading to the tag
   chat when you leave the chat right after sending it.
 
 ### Changed
+- Quick reactions show the emoji you use most often, with more recent ones first when tied.
 - Reordering communities by drag now shows a line where it will land, on the
   edge of the community under the pointer, instead of outlining that
   community.

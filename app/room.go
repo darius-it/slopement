@@ -394,8 +394,7 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 			rt.Retry(room, ev.ID)
 		}
 	case act.React != "":
-		a.src.React(room, ev.ID, act.React)
-		a.noteReaction(ev, act.React)
+		a.react(room, ev.ID, act.React)
 	case act.OpenEmoji:
 		a.reactTo = ev.ID
 		a.picker.Open, a.picker.Tab = true, kit.TabEmoji
@@ -571,8 +570,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		ch := a.pick.Handle(&a.picker, pr)
 		switch {
 		case ch.Emoji != "" && a.reactTo != "":
-			a.src.React(r.ID, a.reactTo, ch.Emoji)
-			a.pick.UsedReaction(ch.Emoji)
+			a.react(r.ID, a.reactTo, ch.Emoji)
 			a.reactTo, a.picker.Open = "", false
 		case ch.Emoji != "":
 			st.Text += ch.Emoji
