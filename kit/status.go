@@ -138,7 +138,8 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 
 // StatusFields is the status form without the surrounding dialog or preview.
 // Its parent owns the surface, the input's initial focus, and the chosen action.
-func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, compactExpiry bool) (a StatusAction, input ui.Element) {
+// The inline version places Clear inside the field and Save beside expiry.
+func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, inline bool) (a StatusAction, input ui.Element) {
 	p := Of(c)
 	// Emoji and text: the emoji opens the whole emoji picker.
 	box := ui.Row(c)
@@ -177,7 +178,14 @@ func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, compactExpiry bo
 		if input.Submitted() && d.hasStatus() {
 			a.Save = true
 		}
-		if d.Text != "" {
+		if inline {
+			x := ui.ButtonBase(c.Key("clear-status")).Size(24, 24).Shrink(0).Radius(RadiusSm).
+				AlignItems(ui.Center).Justify(ui.Center).Label("Clear status").Tooltip("Clear status").
+				KeepFocus().FocusRing(true).FocusRingOffset(-2)
+			RowFill(c, x, false)
+			x.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted).AccessHidden(true) })
+			a.Clear = x.Clicked()
+		} else if d.Text != "" {
 			x := ui.ButtonBase(c.Key("x")).Size(20, 20).Shrink(0).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Label("Clear text")
 			if x.Hovered() {
 				x.Background(p.Hover)
@@ -189,11 +197,14 @@ func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, compactExpiry bo
 		}
 	})
 	field(c, box)
-	if compactExpiry {
-		statusExpirySelect(c.Key("status-expiry"), d, now)
-	} else {
-		statusExpiryChips(c, d, now)
+	if inline {
+		ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
+			statusExpirySelect(c.Key("status-expiry"), d, now)
+			a.Save = Button(c.Key("save"), Primary, "Save", nil).Disabled(!d.hasStatus()).Clicked() || a.Save
+		})
+		return a, input
 	}
+	statusExpiryChips(c, d, now)
 	ui.Row(c).Gap(S2).Children(func() {
 		if Button(c, Ghost, "Clear status", nil).Clicked() {
 			a.Clear = true
@@ -231,20 +242,19 @@ func statusExpiryChips(c *ui.Context, d *StatusDraft, now time.Time) {
 
 func statusExpirySelect(c *ui.Context, d *StatusDraft, now time.Time) {
 	p := Of(c)
-	ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Grow(1).MinWidth(0).Gap(S2).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
-		ui.Spacer(c)
 		sel := ui.SelectBase(c.Key("when"), &d.Clear)
-		sel.Trigger.Height(controlHeight(c)).MinWidth(142).PaddingX(S2).Gap(S2).AlignItems(ui.Center).
+		sel.Trigger.Height(controlHeight(c)).Grow(1).MinWidth(0).PaddingX(S2).Gap(S2).AlignItems(ui.Center).
 			Radius(RadiusSm).Border(1, p.Border).Label("Status expiry").FocusRing(true)
 		RowFill(c, sel.Trigger, false)
 		sel.Trigger.Children(func() {
 			statusExpiryOptions(d, now, func(i int, label string) {
 				if d.Clear == i {
-					ui.Text(c, label).FontSize(SizeSmall).Grow(1).AccessHidden(true)
+					ui.Text(c, label).FontSize(SizeSmall).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").AccessHidden(true)
 				}
 			})
-			ui.Icon(c, IconChevronD).Size(14, 14).TextColor(p.TextMuted).AccessHidden(true)
+			ui.Icon(c, IconChevronD).Size(14, 14).Shrink(0).TextColor(p.TextMuted).AccessHidden(true)
 		})
 		sel.Popup(func(panel ui.Element) {
 			panel.Width(sel.Trigger.Bounds().W).Margin(S1, 0, 0, 0).Radius(RadiusMd).

@@ -35,7 +35,7 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 		t.Run(theme.name, func(t *testing.T) {
 			src := &railSyncPresenceSource{Source: mock.New(time.Now()), mode: model.SyncPresenceIdle}
 			if src.Me().Presence == model.Away {
-				t.Fatal("fixture must distinguish requested Idle from observed presence")
+				t.Fatal("fixture must distinguish requested Unavailable from observed presence")
 			}
 			observed, status := src.Me().Presence, src.Me().Status
 			a := New(src, nil)
@@ -47,7 +47,7 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 				t.Fatal("opening the profile should focus Status")
 			}
 			tt.Type("Unsaved draft")
-			assertRailSyncPresenceChoice(t, tt, "Idle")
+			assertRailSyncPresenceChoice(t, tt, "Unavailable")
 			panel, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
 			if !ok {
 				t.Fatal("profile popup is missing")
@@ -58,7 +58,7 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 			for i, item := range []struct {
 				label string
 				mode  model.SyncPresence
-			}{{"Active", model.SyncPresenceActive}, {"Idle", model.SyncPresenceIdle}, {"Passive", model.SyncPresencePassive}} {
+			}{{"Active", model.SyncPresenceActive}, {"Unavailable", model.SyncPresenceIdle}, {"Passive", model.SyncPresencePassive}} {
 				b, _ := tt.AccessByRole(ui.RoleToggleButton, item.label)
 				r := b.Bounds
 				if r.W <= 0 || r.H <= 0 || r.X < p.X || r.Y < p.Y || r.X+r.W > p.X+p.W || r.Y+r.H > p.Y+p.H {
@@ -77,10 +77,37 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 					t.Fatalf("%s changed observed presence or saved status", item.label)
 				}
 			}
-			if !tt.HasText("Passive stops sync polls from advertising presence. You stay connected. It doesn't set you offline or make you invisible. Other devices and actions like sending messages can still affect what others see.") {
-				t.Fatal("passive-mode limits are not explained in the popup")
+			if tt.HasText("Passive doesn't advertise presence through sync") {
+				t.Fatal("presence help should not be visible by default")
 			}
 			snap(t, "rail-sync-presence-short-"+theme.name, tt)
+			h, ok := tt.AccessByRole(ui.RoleButton, "About presence")
+			if !ok || !h.Focusable || h.Description == "" {
+				t.Fatal("presence help is missing its accessible explanation")
+			}
+			r := h.Bounds
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			settle(tt)
+			if !tt.HasText("Passive doesn't advertise presence through sync") || !tt.Focused("Status") {
+				t.Fatal("hover should explain Passive without taking focus")
+			}
+			clickRail(t, tt, "About presence")
+			if !tt.HasText("Passive doesn't advertise presence through sync") {
+				t.Fatal("clicking About presence did not explain Passive")
+			}
+			help, open := tt.AccessByRole(ui.RolePopup, "Presence help")
+			if !open {
+				t.Fatal("click should open persistent presence help, not just leave the tooltip visible")
+			}
+			if help.Bounds.X < p.X+p.W {
+				t.Fatalf("presence help covers the profile controls: %v beside %v", help.Bounds, p)
+			}
+			snap(t, "rail-sync-presence-help-short-"+theme.name, tt)
+			tt.Key(0, ui.KeyEscape)
+			settle(tt)
+			if _, open := tt.AccessByRole(ui.RolePopup, "Presence help"); open || !tt.HasText("Presence from this session") {
+				t.Fatal("Escape should dismiss only presence help")
+			}
 		})
 	}
 }
@@ -93,6 +120,23 @@ func TestRailSyncPresenceKeyboard(t *testing.T) {
 	settle(tt)
 	clickRail(t, tt, "Account menu")
 	assertRailSyncPresenceChoice(t, tt, "Active")
+	for i := 0; i < 20 && !tt.Focused("About presence"); i++ {
+		tt.Key(0, ui.KeyTab)
+		settle(tt)
+	}
+	if !tt.Focused("About presence") || !tt.HasText("Passive doesn't advertise presence through sync") {
+		t.Fatal("keyboard focus should reveal the presence explanation")
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if _, open := tt.AccessByRole(ui.RolePopup, "Presence help"); !open {
+		t.Fatal("Enter should open presence help")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if !tt.Focused("About presence") {
+		t.Fatal("Escape should dismiss presence help without disturbing keyboard focus")
+	}
 	for i := 0; i < 20 && !tt.Focused("Passive"); i++ {
 		tt.Key(0, ui.KeyTab)
 		settle(tt)
@@ -131,7 +175,7 @@ func TestRailSyncPresenceRequiresCapability(t *testing.T) {
 
 func assertRailSyncPresenceChoice(t *testing.T, tt *ui.Tester, want string) {
 	t.Helper()
-	for _, label := range []string{"Active", "Idle", "Passive"} {
+	for _, label := range []string{"Active", "Unavailable", "Passive"} {
 		count := 0
 		for _, n := range tt.AccessAll() {
 			if n.Role == ui.RoleToggleButton && n.Name == label {

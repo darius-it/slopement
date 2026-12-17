@@ -61,11 +61,10 @@ func (a *App) desktop(c *ui.Context) {
 		case kit.NavInbox:
 			listWidth = 340
 		default:
-			if a.view != viewSettings {
-				listWidth = 288
-			}
+			// Keep the chat list and its controls in place when the main pane changes.
+			listWidth = min(288, max(216, w-desktopRoomWidth))
 		}
-		if listWidth > 0 && (a.view == viewRoom || nav == kit.NavRail && a.view == viewPeople) {
+		if nav != kit.NavRail && a.view == viewRoom {
 			listWidth = min(listWidth, max(216, w-desktopRoomWidth))
 		}
 	}
@@ -235,7 +234,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 			}
 		}
 		if kit.RailItem(c, kit.RailItemData{ID: "chats", Name: "Chats", Icon: kit.IconMessage, Mention: mentions},
-			a.community == "" && a.view != viewSettings).Clicked() {
+			a.community == "").Clicked() {
 			a.community = ""
 			a.view = viewRoom
 		}
@@ -261,7 +260,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 			}
 			unread, ment := a.communityCounts(cm)
 			item := kit.RailItem(c, kit.RailItemData{ID: cm.ID, Name: cm.Name, Unread: unread, Mention: ment, Avatar: kit.AvatarSpec{Image: a.avatarPic(cm.Avatar)}},
-				a.community == cm.ID && a.view != viewSettings)
+				a.community == cm.ID)
 			kit.ContextMenu(c, item, func(m *ui.Menu) { a.communityMenu(cm, m) })
 			// Drag a community to where it should be on the rail.
 			a.reorderable(c, item, cm)

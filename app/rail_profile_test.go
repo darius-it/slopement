@@ -413,6 +413,19 @@ func TestRailPopupClearStatusKeepsEditorOpen(t *testing.T) {
 		t.Fatal("missing Clear status")
 	}
 	r := clear.Bounds
+	fieldBefore, _ := tt.AccessByRole(ui.RoleTextField, "Status")
+	expiry, _ := tt.Find("Status expiry")
+	saveBefore, _ := tt.AccessByRole(ui.RoleButton, "Save")
+	f, e, s := fieldBefore.Bounds, expiry, saveBefore.Bounds
+	if r.X < f.X+f.W || r.Y+r.H/2 < f.Y || r.Y+r.H/2 > f.Y+f.H {
+		t.Fatalf("Clear status must be at the right edge of the field: %v beside %v", r, f)
+	}
+	if _, found := tt.AccessByRole(ui.RoleButton, "Clear text"); found {
+		t.Fatal("status field offers two conflicting clear actions")
+	}
+	if e.W == 0 || s.X < e.X+e.W || s.Y != e.Y {
+		t.Fatalf("Save should sit beside Clear after: %v beside %v", s, e)
+	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	settle(tt)
 	if got := src.Me().Status; got != (model.Status{}) {

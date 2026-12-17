@@ -24,7 +24,7 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 	button := func(name string) ui.AccessInfo {
 		t.Helper()
 		item, ok := tt.AccessByRole(ui.RoleButton, name)
-		if !ok || !item.Focusable {
+		if !ok || !item.Focusable || !railBoundsInside(item, 800, 300) {
 			t.Fatalf("missing focusable %q", name)
 		}
 		return item
@@ -59,8 +59,8 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 				hits = append(hits, el)
 			}
 		}
-		if len(hits) != 1 {
-			t.Fatalf("found %d Inbox buttons", len(hits))
+		if len(hits) != 1 || !railBoundsInside(hits[0], 800, 300) {
+			t.Fatalf("expected one visible Inbox button, got %+v", hits)
 		}
 		return hits[0]
 	}
@@ -76,23 +76,116 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 	}
 	snap(t, "rail-compact-account-strip", tt)
 
-	if err := tt.Click(second.Name); err != nil || !a.unreadPopup.open || a.view != viewRoom {
-		t.Fatalf("Inbox did not open: %v", err)
+	clickRailBounds(tt, second.Bounds)
+	if !a.unreadPopup.open || a.view != viewRoom {
+		t.Fatal("Inbox did not open")
 	}
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
-	if err := tt.Click("Settings"); err != nil || a.view != viewSettings {
-		t.Fatalf("Settings did not open: %v", err)
+	clickRailBounds(tt, gear.Bounds)
+	if a.view != viewSettings {
+		t.Fatal("Settings did not open")
 	}
 	settle(tt)
 	if tt.HasText("Edit profile") || a.statusDraft.Open || a.prefs.classicRailAccount {
 		t.Fatal("the gear opened the profile popup or changed Classic Rail")
 	}
-	if button("Settings").Bounds.X >= kit.RailWidth {
-		t.Fatal("Settings did not fall back to the rail when the list was hidden")
+	for _, stage := range []string{"during Settings", "after Settings"} {
+		if got := button("Settings").Bounds; got != gear.Bounds {
+			t.Errorf("gear moved %s: %v to %v", stage, gear.Bounds, got)
+		}
+		if got := button("Account menu").Bounds; got != identity.Bounds {
+			t.Errorf("account menu moved %s: %v to %v", stage, identity.Bounds, got)
+		}
+		if got := inbox().Bounds; got != second.Bounds {
+			t.Errorf("Inbox moved %s: %v to %v", stage, second.Bounds, got)
+		}
+		if stage == "during Settings" {
+			snap(t, "rail-settings-short", tt)
+			appearance := button("Appearance").Bounds
+			tt.Scroll(appearance.X+appearance.W/2, appearance.Y+appearance.H/2, 0, 500)
+			settle(tt)
+			clickRailBounds(tt, button("About").Bounds)
+			if a.settings != "About" {
+				t.Fatal("About must be reachable by scrolling categories in a short window")
+			}
+			clickRailBounds(tt, second.Bounds)
+			if !a.unreadPopup.open || a.view != viewSettings {
+				t.Fatal("Inbox at its original coordinates did not open over Settings")
+			}
+			tt.Key(0, ui.KeyEscape)
+			settle(tt)
+			clickRailBounds(tt, gear.Bounds)
+			if a.view != viewRoom {
+				t.Fatal("the original gear coordinates did not close Settings")
+			}
+		}
 	}
-	if err := tt.Click("Settings"); err != nil || a.view != viewRoom {
-		t.Fatalf("Settings did not close: %v", err)
+}
+
+func railBoundsInside(item ui.AccessInfo, width, height float32) bool {
+	r := item.Bounds
+	return !item.Offscreen && r.X >= 0 && r.Y >= 0 && r.W > 0 && r.H > 0 && r.X+r.W <= width && r.Y+r.H <= height
+}
+
+func clickRailBounds(tt *ui.Tester, r ui.Rect) {
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+}
+
+func TestRailFallbackControlsStayPutInSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		hidden bool
+	}{{"Classic", false}, {"hidden sidebar", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			const width, height = kit.CompactWidth, 300
+			a := New(mock.New(time.Now()), nil)
+			a.nav, a.prefs.classicRailAccount = kit.NavRail, !tc.hidden
+			me := a.src.Me().ID
+			var added bool
+			a.SetAccounts(&Accounts{
+				List:   func() []AccountEntry { return []AccountEntry{{User: me, Current: true}} },
+				Add:    func() { added = true },
+				Remove: func(string) { t.Fatal("unexpected logout") },
+			})
+			if tc.hidden {
+				a.Actions().ToggleSidebar() // native View menu command
+			}
+			tt := ui.NewTester(a.View, width, height)
+			settle(tt)
+			bounds := func(name string) ui.Rect {
+				t.Helper()
+				for _, item := range tt.AccessAll() {
+					if (item.Name == name || name == "Inbox" && strings.HasPrefix(item.Name, "Inbox, ")) && railBoundsInside(item, width, height) {
+						return item.Bounds
+					}
+				}
+				t.Fatalf("%s is not reachable", name)
+				return ui.Rect{}
+			}
+			gear, identity, inbox := bounds("Settings"), bounds("Account menu"), bounds("Inbox")
+			if gear.X+gear.W > kit.RailWidth || identity.X+identity.W > kit.RailWidth || (inbox.X < kit.RailWidth) != tc.hidden {
+				t.Fatalf("fallback controls are misplaced: gear %v, identity %v, Inbox %v", gear, identity, inbox)
+			}
+			clickRailBounds(tt, gear)
+			if a.view != viewSettings || bounds("Settings") != gear || bounds("Account menu") != identity || bounds("Inbox") != inbox {
+				t.Fatal("opening Settings moved the fallback controls")
+			}
+			clickRailBounds(tt, identity)
+			if !slices.Contains(tt.Menu(), "View profile") {
+				t.Fatal("the original avatar coordinates did not open the fallback menu")
+			}
+			clickRail(t, tt, "Switch account")
+			clickRail(t, tt, "Add account")
+			if !added || a.view != viewSettings {
+				t.Fatal("Add account was not reachable from the fallback menu in Settings")
+			}
+			clickRailBounds(tt, gear)
+			if a.view != viewRoom || bounds("Settings") != gear || bounds("Account menu") != identity || bounds("Inbox") != inbox || a.sidebar == tc.hidden || a.prefs.classicRailAccount == tc.hidden {
+				t.Fatal("closing Settings moved the fallback controls or changed the saved layout")
+			}
+		})
 	}
 }
 
@@ -292,13 +385,25 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		}
 		switched = ""
 		open()
+		logout, _ := tt.AccessByRole(ui.RoleButton, "Log out")
+		switcher, _ := tt.AccessByRole(ui.RoleButton, "Switch account")
+		if logout.Bounds.H == 0 || logout.Bounds.Y+logout.Bounds.H > switcher.Bounds.Y {
+			t.Fatal("Log out must appear immediately before the bottom Switch account action")
+		}
 		clickRail(t, tt, "Switch account")
-		err = tt.Click("Log out of @kai:example.net")
+		for _, user := range []string{"@kai:example.net", "@kai:example.org"} {
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Log out of "+user); ok {
+				t.Fatal("the saved accounts submenu duplicates Log out")
+			}
+		}
+		tt.Key(0, ui.KeyEscape)
 		settle(tt)
-		if err != nil || a.removing != "@kai:example.net" || !a.removeAccount.Open || removed != "" || switched != "" {
+		err = tt.Click("Log out")
+		settle(tt)
+		if err != nil || a.removing != src.Me().ID || !a.removeAccount.Open || removed != "" || switched != "" {
 			t.Fatalf("Log out should only open confirmation for the chosen account: %q, %v", a.removing, err)
 		}
-		a.removing, a.removeAccount.Open = "", false
+		tt.Key(0, ui.KeyEscape)
 		settle(tt)
 		open()
 		tt.SetSize(800, 300)

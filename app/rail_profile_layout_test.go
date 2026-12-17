@@ -12,6 +12,60 @@ import (
 	"slopement/model/mock"
 )
 
+func TestRailPopupLogoutWithSingleAccountAtShortHeight(t *testing.T) {
+	src := mock.New(time.Now())
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	var removed []string
+	a.SetAccounts(&Accounts{
+		List:   func() []AccountEntry { return []AccountEntry{{User: src.Me().ID, Current: true}} },
+		Remove: func(user string) { removed = append(removed, user) },
+	})
+	tt := ui.NewTester(a.View, kit.CompactWidth, 300)
+	settle(tt)
+	openLogout := func() {
+		t.Helper()
+		clickRail(t, tt, "Account menu")
+		panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+		p := panel.Bounds
+		tt.Scroll(p.X+p.W/2, p.Y+p.H/2, 0, 500)
+		settle(tt)
+		logout, ok := tt.AccessByRole(ui.RoleButton, "Log out")
+		r := logout.Bounds
+		if !ok || !logout.Focusable || r.H == 0 || r.Y < p.Y || r.Y+r.H > p.Y+p.H {
+			t.Fatalf("could not reach Log out after scrolling: %v inside %v", r, p)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Manage accounts"); ok {
+			t.Fatal("a single account with only Log out does not need a submenu")
+		}
+		snap(t, "rail-profile-single-logout-short", tt)
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		settle(tt)
+		if !a.removeAccount.Open || !tt.HasText("Log out of "+src.Me().ID+"?") || len(removed) != 0 {
+			t.Fatal("Log out must first show confirmation for the active account")
+		}
+		if !tt.HasText("Signs you out on this device only") || !tt.HasText("does not revoke your server session") {
+			t.Fatal("Log out confirmation must describe local sign-out without promising server revocation")
+		}
+	}
+	openLogout()
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.removeAccount.Open || len(removed) != 0 {
+		t.Fatal("Escape should cancel the confirmation without logging out")
+	}
+	openLogout()
+	clickRail(t, tt, "Log out")
+	if len(removed) != 1 || removed[0] != src.Me().ID {
+		t.Fatalf("confirmation should call Remove exactly once with the active Matrix ID: got %v", removed)
+	}
+	a.accounts.Remove = nil
+	clickRail(t, tt, "Account menu")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Log out"); ok {
+		t.Fatal("Log out must not appear without a removal callback")
+	}
+}
+
 func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T) {
 	for _, height := range []int{300, 700} {
 		t.Run(strconv.Itoa(height), func(t *testing.T) {
@@ -22,7 +76,7 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				List: func() []AccountEntry { return []AccountEntry{{User: src.Me().ID, Current: true}} },
 				Add:  func() {},
 			})
-			tt := ui.NewTester(a.View, 800, height)
+			tt := ui.NewTesterWith(a.View, kit.CompactWidth, height, ui.TesterOptions{Dark: height == 700})
 			settle(tt)
 			bounds := func(role ui.Role, label string) ui.Rect {
 				t.Helper()
@@ -56,8 +110,16 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 			}
 			tt.Type("Keep my status draft")
 			for _, action := range []string{"Cancel", "Save name"} {
+				before := bounds(ui.RoleTextField, "Status")
+				avatarBefore := bounds(ui.RoleButton, "Change picture")
 				clickAt("Change display name")
 				field := bounds(ui.RoleTextField, "Display name")
+				if after := bounds(ui.RoleTextField, "Status"); before != after {
+					t.Fatalf("editing the name displaced Status: %v → %v", before, after)
+				}
+				if after := bounds(ui.RoleButton, "Change picture"); avatarBefore != after {
+					t.Fatalf("editing the name displaced the avatar: %v → %v", avatarBefore, after)
+				}
 				if !tt.Focused("Display name") {
 					t.Fatal("name editor did not take focus")
 				}

@@ -13,11 +13,14 @@ would notice; when you tag a release, rename that heading to the tag
 - Start a chat from People with a full Matrix ID or `@name` on your homeserver.
 - Appearance has an Accessibility group with optional increased contrast.
 - In the desktop Rail profile popup, choose how this session advertises presence when it syncs. Passive keeps you connected and doesn't make you invisible.
+- The Rail profile popup puts Log out above Switch account, adds icons and on-demand help for presence, and keeps the popup steady while you edit your display name. Clear your status with the × inside its field, or save it beside Clear after.
 
 ### Fixed
 - Clicking the video picture now pauses or resumes playback immediately. Double-click still toggles fullscreen.
 - Open People on desktop with Ctrl+Shift+P (⌘⇧P on Mac), or use the People icon next to Inbox in Rail from Chats or any community.
-- In the default desktop Rail layout, Switch account is at the bottom of the account card's profile popup. Hover over it or activate it to see saved accounts, followed by Add account. Account settings still shows your sign-in and lets you log out.
+- In the default desktop Rail layout, Switch account is at the bottom of the account card's profile popup. Hover over it or activate it to see saved accounts, followed by Add account.
+- Opening Settings no longer moves Inbox or the account card in Rail. Use the profile popup instead of Settings → Account when the account card is visible; layouts without it still have Settings → Account.
+- Settings choices wrap to keep their labels readable in narrow panes. When there is no account menu, add another account from Settings → Account.
 - In the default Rail layout, click your avatar, name, or status to start typing a status immediately. Your own timeline name or avatar and your entry in Members open the same popup when the sidebar is shown. Edit your name without hiding your status draft, clear your status without closing the popup, and find name colours and pronouns below the status editor. You can also change or enlarge your picture. The Settings gear stays separate.
 - Quick reactions show when selecting them will remove your reaction. Unconfirmed reactions no longer reappear on restart, and the mock account shows who reacted on hover or keyboard focus.
 - On phones, join an ongoing call from the room and return to it from the chat list. Call controls and the composer stay above the keyboard in both narrow and wide layouts.

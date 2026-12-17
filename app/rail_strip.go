@@ -8,21 +8,26 @@ import (
 	"slopement/kit"
 )
 
+func (a *App) railHasAccountStrip(compact bool) bool {
+	return a.nav.Resolve(compact) == kit.NavRail && a.sidebar && !a.prefs.classicRailAccount
+}
+
 func (a *App) railSidebar(c *ui.Context, listWidth float32) {
 	if listWidth == 0 {
 		a.rail(c, true, true)
 		return
 	}
+	accountStrip := a.railHasAccountStrip(false)
 	ui.Column(c.Key("rail-sidebar")).Width(kit.RailWidth + listWidth).Shrink(0).MinHeight(0).
 		Background(a.sideBg(c)).Children(func() {
-			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				a.rail(c, false, a.prefs.classicRailAccount)
-				a.railColumn(c, listWidth)
-			})
-			if !a.prefs.classicRailAccount {
-				a.railAccountStrip(c)
-			}
+		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			a.rail(c, false, !accountStrip)
+			a.railColumn(c, listWidth)
 		})
+		if accountStrip {
+			a.railAccountStrip(c)
+		}
+	})
 }
 
 func (a *App) railSearchRow(c *ui.Context, width float32) {

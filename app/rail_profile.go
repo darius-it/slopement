@@ -73,7 +73,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	case clicked && !requested:
 		d.Open = false
 	}
-	var statusInput, nameInput, accountTrigger ui.Element
+	var statusInput, nameInput, presenceHelp, accountTrigger ui.Element
 	var entries []AccountEntry
 	acc := a.accounts
 	var cleared bool
@@ -100,15 +100,21 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				d.Edit(kit.Status{})
 				cleared = true
 			}
-			a.railPresence(c.Key("sync-presence"))
+			presenceHelp = a.railPresence(c.Key("sync-presence"))
 			a.railProfileDetails(c.Key("details"), me)
+			if acc != nil && acc.Remove != nil && me.ID != "" {
+				if profileAction(c.Key("logout"), kit.IconLogOut, "Log out", false).HasPopup(ui.PopupDialog).Clicked() {
+					d.Open = false
+					a.removing, a.removeAccount.Open = me.ID, true
+				}
+			}
 			if acc != nil && acc.List != nil {
 				entries = acc.List()
 				var switchable bool
 				for _, e := range entries {
 					switchable = switchable || !e.Current && acc.Switch != nil
 				}
-				if switchable || acc.Add != nil || acc.Remove != nil && len(entries) > 0 {
+				if switchable || acc.Add != nil {
 					label := "Manage accounts"
 					if switchable {
 						label = "Switch account"
@@ -134,6 +140,9 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 		}
 		// Build after the profile panel registers Escape, so the child gets
 		// the first Escape even when hover left focus in the status field.
+		if presenceHelp.Valid() && !modal {
+			railPresenceHelp(c, presenceHelp)
+		}
 		if accountTrigger.Valid() && !modal {
 			a.railAccountsPopover(c, accountTrigger, popup, &d.Open, acc, entries, me)
 		}
@@ -141,23 +150,24 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 }
 
 func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNameEdit) (in ui.Element) {
-	ui.Column(c).Gap(kit.S1).Children(func() {
-		in = kit.TextField(c.Key("display-name"), &edit.text, "", "Display name").Label("Display name").MinWidth(0)
-		ui.Row(c).Gap(kit.S1).Children(func() {
-			name := strings.TrimSpace(edit.text)
-			canSave := !a.nameSaving && name != "" && name != me.Name
-			if (kit.Button(c.Key("save"), kit.Secondary, "Save name", nil).Disabled(!canSave).Clicked() || in.Submitted()) && canSave {
-				a.saveName(name, func() {
-					// Do not discard newer text typed while this save was pending.
-					if strings.TrimSpace(edit.text) == name {
-						edit.done = true
-					}
-				})
-			}
-			if kit.Button(c.Key("cancel"), kit.Ghost, "Cancel", nil).Clicked() {
-				edit.done = true
-			}
+	ui.Row(c).Height(kit.RowCompact).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			in = kit.TextField(c.Key("display-name"), &edit.text, "", "Display name").Label("Display name").MinWidth(0)
 		})
+		name := strings.TrimSpace(edit.text)
+		canSave := !a.nameSaving && name != "" && name != me.Name
+		save := kit.IconButton(c.Key("save"), kit.Secondary, kit.IconCheck, "Save name").Disabled(!canSave).FocusRing(true)
+		cancel := kit.IconButton(c.Key("cancel"), kit.Ghost, kit.IconX, "Cancel").FocusRing(true)
+		if cancel.Clicked() {
+			edit.done = true
+		} else if (save.Clicked() || in.Submitted()) && canSave {
+			a.saveName(name, func() {
+				// Do not discard newer text typed while this save was pending.
+				if strings.TrimSpace(edit.text) == name {
+					edit.done = true
+				}
+			})
+		}
 	})
 	return in
 }
@@ -180,7 +190,7 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 				nameInput = a.railProfileNameEditor(c.Key("name-editor"), me, edit)
 			} else if editable {
 				draft.name = nil
-				b := ui.ButtonBase(c.Key("name")).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
+				b := ui.ButtonBase(c.Key("name")).Height(kit.RowCompact).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
 					Radius(kit.RadiusSm).Label("Change display name").Description(me.Name).
 					Tooltip("Change display name").FocusRing(true).FocusRingOffset(-2)
 				kit.RowFill(c, b, false)
@@ -194,15 +204,19 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 			} else {
 				railProfileName(c, me.Name).TextColor(a.colors.Color(p, me.ID)).Role(ui.RoleHeading).Tooltip(me.Name)
 			}
-			ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable().MinWidth(0).SingleLine().Ellipsis("…")
-		})
-		ui.Row(c.Key("picture-actions")).Shrink(0).Gap(kit.S05).Children(func() {
-			if strings.HasPrefix(me.Avatar, "mxc://") && kit.IconButton(c.Key("view-picture"), kit.Ghost, kit.IconEye, "View profile picture").HasPopup(ui.PopupDialog).Clicked() {
-				a.openProfilePicture(me.ID)
-			}
-			if editable && me.Avatar != "" && kit.IconButton(c.Key("remove-picture"), kit.Ghost, kit.IconTrash, "Remove picture").Clicked() {
-				a.removeAvatar()
-			}
+			// Keep picture actions off the name row so they cannot squeeze
+			// the field or look like additional name editing actions.
+			ui.Row(c.Key("identity-details")).Gap(kit.S05).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, me.ID).Grow(1).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable().MinWidth(0).SingleLine().Ellipsis("…")
+				if strings.HasPrefix(me.Avatar, "mxc://") && kit.IconButton(c.Key("view-picture"), kit.Ghost, kit.IconEye, "View profile picture").
+					Size(24, 24).FocusRing(true).HasPopup(ui.PopupDialog).Clicked() {
+					a.openProfilePicture(me.ID)
+				}
+				if editable && me.Avatar != "" && kit.IconButton(c.Key("remove-picture"), kit.Ghost, kit.IconTrash, "Remove picture").
+					Size(24, 24).FocusRing(true).Clicked() {
+					a.removeAvatar()
+				}
+			})
 		})
 	})
 	return nameInput
@@ -315,7 +329,7 @@ func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, op
 
 func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) ui.Element {
 	p := kit.Of(c)
-	var firstSwitch, firstLogout, add ui.Element
+	var firstSwitch, add ui.Element
 	ui.Text(c, "Saved accounts").Role(ui.RoleHeading).PaddingX(kit.S2).
 		FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted)
 	for _, e := range entries {
@@ -351,16 +365,6 @@ func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []
 				*open = false
 				acc.Switch(e.User)
 			}
-			if acc.Remove != nil {
-				logout := kit.IconButton(c.Key("logout"), kit.Ghost, kit.IconLogOut, "Log out of "+e.User)
-				if !firstLogout.Valid() {
-					firstLogout = logout
-				}
-				if logout.Clicked() {
-					*open = false
-					a.removing, a.removeAccount.Open = e.User, true
-				}
-			}
 		})
 	}
 	if acc.Add != nil {
@@ -373,8 +377,5 @@ func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []
 	if firstSwitch.Valid() {
 		return firstSwitch
 	}
-	if add.Valid() {
-		return add
-	}
-	return firstLogout
+	return add
 }
