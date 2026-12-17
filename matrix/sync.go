@@ -137,6 +137,7 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 	for _, t := range pollEndTypes {
 		syncer.OnEventType(t, s.onPollEnd)
 	}
+	s.bindSyncPresence()
 	return s, nil
 }
 

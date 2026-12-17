@@ -183,7 +183,12 @@ func (s *Source) sendStatus(msg string) {
 	s.presenceSaves.put(msg, func(msg string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_ = cli.SetPresence(ctx, mautrix.ReqPresence{Presence: event.PresenceOnline, StatusMsg: msg})
+		// Matrix has no status-only endpoint. Only status writes (including
+		// expiry) use this PUT, and they must not advertise Online when the
+		// session asked for Idle or Passive. Read the selection at execution,
+		// not when this write was queued. The server may apply this explicit
+		// presence value as well as the status; it isn't a field-level patch.
+		_ = cli.SetPresence(ctx, mautrix.ReqPresence{Presence: wireSyncPresence(s.SyncPresence()), StatusMsg: msg})
 	})
 }
 

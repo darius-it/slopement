@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"slopement/model"
 )
 
 // Coming back fast. A phone that was locked, or an app that was in the
@@ -52,11 +54,12 @@ const syncRetryLongest = 10 * time.Second
 
 // syncKick holds what restarts the sync.
 type syncKick struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc // the running sync's
-	fails  int                // network failures in a row
-	wake   chan struct{}      // tells the connection watcher to ask now
-	lastOK time.Time          // when a sync last answered
+	mu       sync.Mutex
+	cancel   context.CancelFunc // the running sync's
+	presence model.SyncPresence // requested presence for the next poll
+	fails    int                // network failures in a row
+	wake     chan struct{}      // tells the connection watcher to ask now
+	lastOK   time.Time          // when a sync last answered
 }
 
 // syncFresh is how recently a sync must have answered for Wake to leave it

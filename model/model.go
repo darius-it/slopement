@@ -25,6 +25,25 @@ const (
 	Away
 )
 
+// SyncPresence is what this session asks for when polling. It does not
+// describe the account presence observed by other people.
+type SyncPresence int
+
+const (
+	SyncPresenceActive  SyncPresence = iota // ask to be marked online when syncing
+	SyncPresenceIdle                        // ask to be marked idle when syncing
+	SyncPresencePassive                     // sync without automatically advertising presence
+)
+
+// SyncPresenceControl is optional. The setter accepts a local, session-only
+// choice, not a promise about server support or anyone's observed presence.
+// Passive keeps syncing but stops presence updates from polls; other clients
+// and actions such as sending a message can still affect account presence.
+type SyncPresenceControl interface {
+	SyncPresence() SyncPresence
+	SetSyncPresence(SyncPresence) bool
+}
+
 // Status is a custom status: an emoji and words, until a time (zero: until
 // cleared). Others never see Until; it only hides the status once past.
 type Status struct {
