@@ -10,9 +10,8 @@ import (
 )
 
 type railProfileDraft struct {
-	status  kit.StatusDraft
-	name    *railNameEdit
-	details bool
+	status kit.StatusDraft
+	name   *railNameEdit
 }
 
 type railNameEdit struct {
@@ -73,7 +72,9 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	case clicked && !requested:
 		d.Open = false
 	}
-	var input ui.Element
+	var statusInput, nameInput ui.Element
+	var cleared bool
+	nameFinished := draft.name != nil && draft.name.done
 	// A centered child dialog is not attached to an element in the popup.
 	// Its mouse presses must not count as a click away from the status draft.
 	modal := a.viewer || a.nameColorEd.sheet.Open || a.verify.Open
@@ -83,15 +84,9 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
-			if edit := draft.name; edit != nil && !edit.done {
-				// Give the name editor the full card width and height. Keep the
-				// status draft, but do not build its controls while editing.
-				a.railProfileNameEditor(c.Key("name-editor"), me, edit)
-				return
-			}
-			a.railProfileIdentity(c, me, draft)
+			nameInput = a.railProfileIdentity(c, me, draft)
 			var act kit.StatusAction
-			act, input = kit.StatusFields(c, d, a.now, true)
+			act, statusInput = kit.StatusFields(c, d, a.now, true)
 			switch {
 			case act.Save:
 				s := d.Status(a.now)
@@ -99,9 +94,10 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				d.Open = false
 			case act.Clear:
 				a.src.SetStatus(model.Status{})
-				d.Open = false
+				d.Edit(kit.Status{})
+				cleared = true
 			}
-			a.railProfileDetails(c.Key("details"), me, &draft.details)
+			a.railProfileDetails(c.Key("details"), me)
 			if acc := a.accounts; acc != nil && acc.List != nil {
 				a.savedAccounts(c, &d.Open, acc, me)
 			}
@@ -110,16 +106,23 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	if modal && popup.Valid() && popup.Dismissed() {
 		d.Open = true
 	}
-	// Record the popover's opener before focusing the field, so Escape can
+	// Record the popover's opener before focusing a field, so Escape can
 	// return focus to the identity after opening with either mouse or keyboard.
-	if d.Open && input.Valid() {
-		input.AutoFocus()
+	if d.Open {
+		switch {
+		case cleared || nameFinished:
+			statusInput.Focus()
+		case nameInput.Valid():
+			nameInput.AutoFocus()
+		default:
+			statusInput.AutoFocus()
+		}
 	}
 }
 
-func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNameEdit) {
-	ui.Column(c).Gap(kit.S2).Children(func() {
-		in := kit.TextField(c.Key("display-name"), &edit.text, "Display name", "").AutoFocus()
+func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNameEdit) (in ui.Element) {
+	ui.Column(c).Gap(kit.S1).Children(func() {
+		in = kit.TextField(c.Key("display-name"), &edit.text, "", "Display name").Label("Display name").MinWidth(0)
 		ui.Row(c).Gap(kit.S1).Children(func() {
 			name := strings.TrimSpace(edit.text)
 			canSave := !a.nameSaving && name != "" && name != me.Name
@@ -136,9 +139,10 @@ func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNa
 			}
 		})
 	})
+	return in
 }
 
-func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railProfileDraft) {
+func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railProfileDraft) (nameInput ui.Element) {
 	p := kit.Of(c)
 	_, editable := a.src.(model.Profile)
 	ui.Row(c.Key("identity")).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
@@ -152,7 +156,10 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 			kit.Avatar(c, avatar).AccessHidden(true)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(kit.S05).Children(func() {
-			if editable {
+			if edit := draft.name; editable && edit != nil && !edit.done {
+				nameInput = a.railProfileNameEditor(c.Key("name-editor"), me, edit)
+			} else if editable {
+				draft.name = nil
 				b := ui.ButtonBase(c.Key("name")).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
 					Radius(kit.RadiusSm).Label("Change display name").Description(me.Name).
 					Tooltip("Change display name").FocusRing(true).FocusRingOffset(-2)
@@ -161,9 +168,6 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 					railProfileName(c, me.Name).TextColor(a.colors.Color(p, me.ID)).AccessHidden(true)
 					ui.Icon(c, kit.IconPencil).Size(14, 14).Shrink(0).TextColor(p.TextMuted).AccessHidden(true)
 				})
-				if draft.name != nil {
-					draft.name = nil
-				}
 				if b.Clicked() {
 					draft.name = &railNameEdit{text: me.Name}
 				}
@@ -181,19 +185,10 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 			}
 		})
 	})
+	return nameInput
 }
 
-func (a *App) railProfileDetails(c *ui.Context, me model.Person, expanded *bool) {
-	icon := kit.IconChevronR
-	if *expanded {
-		icon = kit.IconChevronD
-	}
-	if profileAction(c.Key("toggle"), icon, "Profile details").Expanded(*expanded).Clicked() {
-		*expanded = !*expanded
-	}
-	if !*expanded {
-		return
-	}
+func (a *App) railProfileDetails(c *ui.Context, me model.Person) {
 	p := kit.Of(c)
 	spec := a.profile(me.ID)
 	ui.Column(c.Key("fields")).Gap(kit.S2).PaddingX(kit.S2).Children(func() {

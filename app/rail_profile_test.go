@@ -176,10 +176,9 @@ func TestRailPopupShowsOwnDetailsWithoutSecondProfile(t *testing.T) {
 			}
 			tt.Type("Keep this draft")
 			snap(t, "rail-unified-profile-"+size.label, tt)
-			if _, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour"); ok {
-				t.Fatal("the colour controls should start collapsed")
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Profile details"); ok {
+				t.Fatal("profile details should not require a disclosure")
 			}
-			clickRail(t, tt, "Profile details")
 			if !tt.HasText("they/them") || a.profileSheet.Open || a.view != viewRoom || a.room != room {
 				t.Fatal("profile details did not show pronouns inline in the current room")
 			}
@@ -194,6 +193,11 @@ func TestRailPopupShowsOwnDetailsWithoutSecondProfile(t *testing.T) {
 			snap(t, "rail-unified-profile-details-"+size.label, tt)
 			a.colors.Custom = map[string]string{src.Me().ID: "#FF8800"}
 			settle(tt)
+			panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+			color, ok := tt.AccessByRole(ui.RoleButton, "Automatic color")
+			if !ok || color.Bounds.Y < panel.Bounds.Y || color.Bounds.Y+color.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
+				t.Fatalf("Automatic color is not fully visible after scrolling: %v in %v", color.Bounds, panel.Bounds)
+			}
 			clickRail(t, tt, "Automatic color")
 			if got := a.colors.Custom[src.Me().ID]; got != "" {
 				t.Fatalf("automatic colour did not clear local custom colour: %q", got)
@@ -246,7 +250,6 @@ func TestRailPopupCustomColourAtShortHeight(t *testing.T) {
 	settle(tt)
 	clickRail(t, tt, "Account menu")
 	tt.Type("Keep this draft")
-	clickRail(t, tt, "Profile details")
 	panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
 	tt.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 240)
 	settle(tt)
@@ -284,7 +287,6 @@ func TestRailPopupPreservesApplicableVerifyAction(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 700)
 	settle(tt)
 	clickRail(t, tt, "Account menu")
-	clickRail(t, tt, "Profile details")
 	if !tt.HasText("Not verified") {
 		t.Fatal("the existing trust warning is missing")
 	}
@@ -385,6 +387,48 @@ func TestRailProfileNameSaveSurvivesDismissAndSharesSettingsGuard(t *testing.T) 
 				t.Fatal("the successful write was lost or repeated")
 			}
 		})
+	}
+}
+
+func TestRailPopupClearStatusKeepsEditorOpen(t *testing.T) {
+	now := time.Now()
+	src := mock.New(now)
+	src.SetStatus(model.Status{Emoji: "🎉", Text: "Old status", Until: now.Add(time.Hour)})
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	tt := ui.NewTester(a.View, 800, 300)
+	settle(tt)
+	clickRail(t, tt, "Account menu")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Unsubmitted draft")
+	clear, ok := tt.AccessByRole(ui.RoleButton, "Clear status")
+	if !ok {
+		t.Fatal("missing Clear status")
+	}
+	r := clear.Bounds
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	if got := src.Me().Status; got != (model.Status{}) {
+		t.Fatalf("Clear status did not clear the account status: %+v", got)
+	}
+	if _, open := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !open {
+		t.Fatal("Clear status dismissed the popup")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Status")
+	if !ok || field.Value != "" || !tt.Focused("Status") {
+		t.Fatalf("Clear status did not reset and refocus the input: %+v", field)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Remove emoji"); ok {
+		t.Fatal("Clear status kept the previous emoji in the draft")
+	}
+	if save, _ := tt.AccessByRole(ui.RoleButton, "Save"); !save.Disabled {
+		t.Fatal("Save is enabled with an empty status")
+	}
+	tt.Type("New status")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if got := src.Me().Status; got != (model.Status{Text: "New status"}) {
+		t.Fatalf("new status inherited cleared values: %+v", got)
 	}
 }
 

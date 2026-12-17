@@ -13,7 +13,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Appearance has an Accessibility group with optional increased contrast.
 
 ### Fixed
-- In the default Rail layout, click your avatar, name, or status to start typing a status immediately. Your own timeline name or avatar and your entry in Members open the same popup when the sidebar is shown. Use it to edit your name or picture, enlarge your photo, or find pronouns and name colours under Profile details. The Settings gear stays separate.
+- In the default Rail layout, click your avatar, name, or status to start typing a status immediately. Your own timeline name or avatar and your entry in Members open the same popup when the sidebar is shown. Edit your name without hiding your status draft, clear your status without closing the popup, and find name colours and pronouns below the status editor. You can also change or enlarge your picture. The Settings gear stays separate.
 - Quick reactions show when selecting them will remove your reaction. Unconfirmed reactions no longer reappear on restart, and the mock account shows who reacted on hover or keyboard focus.
 - On phones, join an ongoing call from the room and return to it from the chat list. Call controls and the composer stay above the keyboard in both narrow and wide layouts.
 - Live calls are temporarily unavailable on Android while the embedded call page's media permission handling is corrected.

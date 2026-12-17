@@ -46,6 +46,11 @@ func TestRailStatusFooter(t *testing.T) {
 	if got := m.Me().Status; got != (model.Status{}) || a.statusDraft.Open || !tt.HasText("Set a status") || tt.HasText("Out for lunch") {
 		t.Fatalf("the footer did not reflect the cleared status: %+v", got)
 	}
+	if _, open := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !open || !tt.Focused("Status") {
+		t.Fatal("clearing status should leave the Rail popup open and focused")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
 
 	m.SetStatus(model.Status{Text: "Heads down until five", Until: time.Now().Add(time.Hour)})
 	settle(tt)
@@ -108,6 +113,10 @@ func TestRailStatusFooter(t *testing.T) {
 	}
 	if !a.statusDraft.Open || a.statusDraft.Text != "" {
 		t.Fatal("the account menu didn't open an empty editor with the sidebar hidden")
+	}
+	clickRail(t, tt, "Clear status")
+	if a.statusDraft.Open {
+		t.Fatal("the standalone editor should still close after Clear status")
 	}
 }
 

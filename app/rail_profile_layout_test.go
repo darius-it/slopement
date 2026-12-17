@@ -18,6 +18,10 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 			src := &railProfileSource{Source: mock.New(time.Now()), name: "Robin Original", picture: "mxc://example.invalid/picture"}
 			a := New(src, nil)
 			a.nav = kit.NavRail
+			a.SetAccounts(&Accounts{
+				List: func() []AccountEntry { return []AccountEntry{{User: src.Me().ID, Current: true}} },
+				Add:  func() {},
+			})
 			tt := ui.NewTester(a.View, 800, height)
 			settle(tt)
 			bounds := func(role ui.Role, label string) ui.Rect {
@@ -43,10 +47,13 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				bounds(ui.RoleButton, "Clear status")
 				status, _ := tt.AccessByRole(ui.RoleTextField, "Status")
 				if status.Value != "Keep my status draft" {
-					t.Fatalf("returning from name edit changed the status draft: %q", status.Value)
+					t.Fatalf("name editing changed the status draft: %q", status.Value)
 				}
 			}
 			clickRail(t, tt, "Account menu")
+			if !tt.Focused("Status") {
+				t.Fatal("opening the popup did not focus Status")
+			}
 			tt.Type("Keep my status draft")
 			for _, action := range []string{"Cancel", "Save name"} {
 				clickAt("Change display name")
@@ -57,6 +64,9 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				tt.Key(ui.Cmd, ui.KeyA)
 				tt.Type("Robin Renamed")
 				controls := []ui.Rect{field, bounds(ui.RoleButton, "Cancel"), bounds(ui.RoleButton, "Save name")}
+				for _, label := range []string{"Change picture", "View profile picture", "Remove picture"} {
+					controls = append(controls, bounds(ui.RoleButton, label))
+				}
 				for i, r := range controls {
 					for _, other := range controls[:i] {
 						if r.X < other.X+other.W && other.X < r.X+r.W && r.Y < other.Y+other.H && other.Y < r.Y+r.H {
@@ -64,14 +74,22 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 						}
 					}
 				}
-				for _, label := range []string{"Remove picture", "View profile picture", "Profile details", "Change picture", "Status emoji", "Clear status", "Save"} {
-					if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
-						t.Errorf("%s is still exposed during name editing", label)
-					}
-				}
+				verifyStatus()
 				snap(t, "rail-inline-profile-avatar-name-edit-"+strconv.Itoa(height), tt)
+				panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+				x, y := panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2
+				tt.Scroll(x, y, 0, 400)
+				settle(tt)
+				bounds(ui.RoleButton, "Custom name colour")
+				bounds(ui.RoleButton, "Add account")
+				snap(t, "rail-inline-profile-avatar-name-edit-details-"+strconv.Itoa(height), tt)
+				tt.Scroll(x, y, 0, -400)
+				settle(tt)
 				clickAt(action)
 				verifyStatus()
+				if !tt.Focused("Status") {
+					t.Fatalf("%s did not return focus to Status", action)
+				}
 				want := "Robin Original"
 				if action == "Save name" {
 					want = "Robin Renamed"
