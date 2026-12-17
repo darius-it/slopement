@@ -298,7 +298,7 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		tt.SetSize(800, 300)
 		settle(tt)
 		short, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
-		tt.Scroll(short.Bounds.X+short.Bounds.W/2, short.Bounds.Y+short.Bounds.H/2, 0, 220)
+		tt.Scroll(short.Bounds.X+short.Bounds.W/2, short.Bounds.Y+short.Bounds.H/2, 0, 400)
 		settle(tt)
 		account, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.net")
 		if account.Bounds.Y < short.Bounds.Y || account.Bounds.Y+account.Bounds.H > short.Bounds.Y+short.Bounds.H {

@@ -161,7 +161,10 @@ func group(c *ui.Context, title, note string, fn func()) {
 func (a *App) settingsPage(c *ui.Context) {
 	p := kit.Of(c)
 	me := a.src.Me()
-	if a.settings != "Account" {
+	// Settings replaces the Rail chat list (and its account card), so use
+	// the layout that returning to Chats would show, not railProfileMounted.
+	editProfile := a.nav.Resolve(kit.Compact(c)) != kit.NavRail || a.prefs.classicRailAccount || !a.sidebar
+	if a.settings != "Account" || !editProfile {
 		a.nameLoaded = false // the name field takes the profile's again next visit
 	}
 	if a.settings != "Security" {
@@ -172,8 +175,12 @@ func (a *App) settingsPage(c *ui.Context) {
 	case "Account":
 		group(c, "Profile", "", func() {
 			ui.Row(c).Padding(kit.S3).Gap(kit.S4).AlignItems(ui.Center).Children(func() {
-				if kit.AvatarEditor(c, a.avatar(me, 64)).Clicked() {
-					a.pickAvatar()
+				if editProfile {
+					if kit.AvatarEditor(c, a.avatar(me, 64)).Clicked() {
+						a.pickAvatar()
+					}
+				} else {
+					kit.Avatar(c, a.avatar(me, 64)).AccessHidden(true)
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Text(c, me.Name).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold)
@@ -182,12 +189,12 @@ func (a *App) settingsPage(c *ui.Context) {
 						kit.StatusLine(c, status(me.Status), a.now, true) // your own: with when it clears
 					}
 				})
-				if kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
+				if editProfile && kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
 					a.statusDraft.Edit(status(me.Status))
 				}
 			})
 			// The name, and the picture's removal: only where the account can change them.
-			if _, ok := a.src.(model.Profile); ok {
+			if _, ok := a.src.(model.Profile); editProfile && ok {
 				if !a.nameLoaded {
 					a.nameDraft, a.nameLoaded = me.Name, true
 				}

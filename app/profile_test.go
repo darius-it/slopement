@@ -52,9 +52,10 @@ func profApp(t *testing.T) (*App, *profSource) {
 	return a, ps
 }
 
-// Settings → Account can change the display name, but colours live on profiles.
+// Fallback Settings → Account can change the display name, but colours live on profiles.
 func TestAccountPageEditsProfile(t *testing.T) {
 	a, ps := profApp(t)
+	a.prefs.classicRailAccount = true
 	a.view, a.settings = viewSettings, "Account"
 	tt := ui.NewTester(a.View, 1100, 800)
 	settle(tt)

@@ -329,8 +329,15 @@ func TestRailProfileNameSaveSurvivesDismissAndSharesSettingsGuard(t *testing.T) 
 			tt := ui.NewTester(a.View, 1100, 700)
 			settle(tt)
 			openRail := func() {
+				a.prefs.classicRailAccount = false
+				settle(tt)
 				clickRail(t, tt, "Account menu")
 				clickRail(t, tt, "Change display name")
+			}
+			openSettings := func() {
+				a.prefs.classicRailAccount = true // Settings edits profiles in fallback layouts
+				settle(tt)
+				clickRail(t, tt, "Settings")
 			}
 			submit := func(name string) {
 				t.Helper()
@@ -347,7 +354,7 @@ func TestRailProfileNameSaveSurvivesDismissAndSharesSettingsGuard(t *testing.T) 
 			if start == "Rail" {
 				openRail()
 			} else {
-				clickRail(t, tt, "Settings")
+				openSettings()
 			}
 			submit("Optimistic name")
 			if src.saves != 1 || src.Me().Name != "Optimistic name" || src.complete == nil {
@@ -365,7 +372,7 @@ func TestRailProfileNameSaveSurvivesDismissAndSharesSettingsGuard(t *testing.T) 
 			if src.saves != 1 {
 				t.Fatal("reopened Rail editor started a concurrent name write")
 			}
-			clickRail(t, tt, "Settings")
+			openSettings()
 			submit("Second Settings name")
 			if src.saves != 1 {
 				t.Fatal("Settings started a concurrent name write")
