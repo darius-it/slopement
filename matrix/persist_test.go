@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
@@ -234,6 +237,96 @@ func TestCacheRoundTrip(t *testing.T) {
 	}
 	if _, err := json.Marshal(got.record()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReactionCacheKeepsConfirmedAddsAndRemovals(t *testing.T) {
+	openTest(t)
+	ctx := context.Background()
+	open := func() *Account {
+		t.Helper()
+		a, err := Open(ctx, testUser, testDevice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	fake := &recordServer{}
+	srv := httptest.NewServer(http.HandlerFunc(fake.handler))
+	defer srv.Close()
+	bind := func(a *Account) (*Source, chan func()) {
+		t.Helper()
+		s := cached(t, a, testDevice)
+		cli, err := mautrix.NewClient(srv.URL, testUser, "token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli.DeviceID = testDevice
+		s.cli = cli
+		posted := make(chan func(), 4)
+		s.update = func(fn func()) { posted <- fn }
+		return s, posted
+	}
+	a := open()
+	s, posted := bind(a)
+	r := s.roomOf("!a")
+	r.appendEvent(model.Event{ID: "$m", Sender: "@kai:example.org", Body: "hi"}, "Kai", false)
+	r.react("$m", "$other", "@kai:example.org", "🔥", at(1).UnixMilli())
+	s.token, s.tokenDirty = "before", true
+	if !s.React("!a", "$m", "🔥") {
+		t.Fatal("reaction did not start")
+	}
+	s.Flush() // checkpoint before applying the send response
+	snap, ok := a.Cache.load(ctx, testDevice)
+	if !ok || snap.rooms["!a"] == nil {
+		t.Fatal("missing pending checkpoint")
+	}
+	var record roomRecord
+	if err := json.Unmarshal(snap.rooms["!a"], &record); err != nil {
+		t.Fatal(err)
+	}
+	if got := record.Reactions["$m"]; len(got) != 1 || got["$other"].Sender != "@kai:example.org" {
+		t.Errorf("unconfirmed local reaction survived checkpoint: %+v", got)
+	}
+	// Simulate a checkpoint written by an earlier build that included
+	// the unconfirmed optimistic reaction.
+	record.Reactions = r.reactions
+	if got := record.room().reactionList("$m", testUser); len(got) != 1 || got[0].Mine || got[0].Count != 1 {
+		t.Errorf("legacy checkpoint restored an unconfirmed reaction: %+v", got)
+	}
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("no send response")
+	}
+	if !r.hasReaction("$ok") {
+		t.Fatal("reaction was not confirmed")
+	}
+	s.Flush()
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a = open()
+	s, _ = bind(a)
+	if !s.loadCache(ctx) || s.rooms["!a"].myReaction("$m", testUser, "🔥") != "$ok" {
+		t.Fatal("confirmed server ID did not survive reopening the account")
+	}
+	if s.React("!a", "$m", "🔥") {
+		t.Fatal("removal reported as addition")
+	}
+	waitFor(t, "redaction of the confirmed ID", func() bool { _, ok := fake.find("/redact/$ok"); return ok })
+	s.Flush()
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = bind(open())
+	if !s.loadCache(ctx) {
+		t.Fatal("missing removal checkpoint")
+	}
+	if got := reactionsOf(s, "$m")["🔥"]; got.Mine || got.Count != 1 || len(got.People) != 1 || got.People[0].Sender != "@kai:example.org" || got.People[0].Timestamp != at(1).UnixMilli() {
+		t.Fatalf("reopening should show only the other author and their original time: %+v", got)
 	}
 }
 

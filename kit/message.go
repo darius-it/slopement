@@ -455,7 +455,21 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 						quick = QuickReactions
 					}
 					for _, k := range quick {
-						b := toolButton(c, "React "+k, func(fg ui.Color) { ui.Text(c, k).FontSize(15) })
+						mine := false
+						for _, r := range m.Reactions {
+							if r.Key == k {
+								mine = r.Mine
+								break
+							}
+						}
+						label := "React " + k
+						if mine {
+							label = "Remove reaction " + k
+						}
+						b := toolButtonWithKey(c, "quick:"+k, label, func(ui.Color) { ui.Text(c, k).FontSize(15) }).Checked(mine)
+						if mine {
+							b.Background(p.AccentSubtle)
+						}
 						if b.Clicked() {
 							a.React = k
 						}
@@ -558,8 +572,12 @@ func quoteAvatar(c *ui.Context, q *Quote, size float32, colors *UserColors) {
 }
 
 func toolButton(c *ui.Context, label string, content func(fg ui.Color)) ui.Element {
+	return toolButtonWithKey(c, label, label, content)
+}
+
+func toolButtonWithKey(c *ui.Context, key, label string, content func(fg ui.Color)) ui.Element {
 	p := Of(c)
-	b := ui.ButtonBase(c.Key(label)).Size(28, 28).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.ButtonBase(c.Key(key)).Size(28, 28).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Tooltip(label)
 	fg := p.TextMuted
 	if b.Hovered() {

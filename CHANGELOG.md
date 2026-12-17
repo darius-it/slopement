@@ -9,6 +9,7 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Fixed
+- Quick reactions show when selecting them will remove your reaction. Unconfirmed reactions no longer reappear on restart, and the mock account shows who reacted on hover or keyboard focus.
 - On phones, join an ongoing call from the room and return to it from the chat list. Call controls and the composer stay above the keyboard in both narrow and wide layouts.
 - Live calls are temporarily unavailable on Android while the embedded call page's media permission handling is corrected.
 - A failed call-status lookup no longer retries each time the room redraws.

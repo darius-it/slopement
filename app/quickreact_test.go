@@ -149,6 +149,57 @@ func TestToolbarReactionCountsOnlyAnAddition(t *testing.T) {
 	}
 }
 
+func TestQuickToolbarTogglesMockReactionAndPersistsOnlyAdds(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := mock.New(time.Now())
+	a := New(m, picker.New(nil))
+	a.open("!dm-alex")
+	// Alex's heart is already present. Seed a competing emoji to detect a
+	// removal incorrectly changing recency, even across a picker restart.
+	a.pick.UsedReaction("❤️")
+	a.pick.UsedReaction("🔥")
+	tt := ui.NewTester(a.View, 1200, 950)
+	settle(tt)
+	msg, ok := tt.Find("yes!! 10:00 works")
+	if !ok {
+		t.Fatal("mock message missing")
+	}
+	hover := func() {
+		tt.Move(msg.X+msg.W/2, msg.Y+msg.H/2)
+		settle(tt)
+	}
+	hover()
+	if err := tt.Click("React ❤️"); err != nil {
+		t.Fatal(err)
+	}
+	hover()
+	if got := m.Timeline("!dm-alex")[2].Reactions[0]; !got.Mine || got.Count != 2 || len(got.People) != 2 || got.People[1].Sender != m.Me().ID {
+		t.Errorf("adding through the toolbar did not include the current reactor: %+v", got)
+	}
+	remove, ok := tt.AccessByRole(ui.RoleButton, "Remove reaction ❤️")
+	if !ok || !remove.Checked {
+		t.Fatal("selected quick reaction doesn't advertise removal or its pressed state")
+	}
+	snap(t, "mock-quick-reaction-selected", tt)
+	if got := picker.New(nil).TopReactions(2); !reflect.DeepEqual(got, []string{"❤️", "🔥"}) {
+		t.Fatalf("addition did not lead the reopened ranking: %v", got)
+	}
+	a.pick.UsedReaction("🔥") // tie again, with fire most recent
+	tt.Move(remove.Bounds.X+remove.Bounds.W/2, remove.Bounds.Y+remove.Bounds.H/2)
+	settle(tt)
+	if err := tt.Click(remove.Name); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Timeline("!dm-alex")[2].Reactions[0]; got.Mine || got.Count != 1 || len(got.People) != 1 || got.People[0].Sender != "@alex:example.com" {
+		t.Fatalf("taking back a reaction should leave only the other author: %+v", got)
+	}
+	reopened := New(m, picker.New(nil))
+	if got := reopened.quickReactions(); !reflect.DeepEqual(got, []string{"🔥", "❤️", "👍"}) {
+		t.Fatalf("reopened ranking did not preserve additions only: %v", got)
+	}
+}
+
 type reactionOutsideTimeline struct{ *mock.Source }
 
 func (s reactionOutsideTimeline) Timeline(string) []model.Event { return nil }

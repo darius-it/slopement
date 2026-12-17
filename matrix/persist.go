@@ -64,7 +64,7 @@ func (r *room) record() roomRecord {
 		Unread: r.unread, Mentions: r.mentions,
 		Favourite: r.favourite, LowPriority: r.lowPriority, Muted: r.muted,
 		Last: r.last, Preview: r.preview, Parent: r.parent,
-		Reactions: r.reactions, Reads: r.reads, Edits: r.edits, Pinned: r.pinned,
+		Reactions: confirmedReactions(r.reactions), Reads: r.reads, Edits: r.edits, Pinned: r.pinned,
 		MutedUntil: r.mutedUntil, Notify: r.notify, MarkedUnread: r.markedUnread, Polls: r.polls,
 		NameSet: r.nameSet,
 	}
@@ -97,6 +97,34 @@ func (r *room) record() roomRecord {
 	return rec
 }
 
+// Optimistic IDs cannot be redacted after restart. Filter them both at
+// checkpoint and when reading caches written by older builds.
+func confirmedReactions(all map[string]map[string]reactionRec) map[string]map[string]reactionRec {
+	var confirmed map[string]map[string]reactionRec
+	for target, byID := range all {
+		if strings.HasPrefix(target, localPrefix) {
+			continue
+		}
+		var kept map[string]reactionRec
+		for reactionID, reaction := range byID {
+			if strings.HasPrefix(reactionID, localPrefix) {
+				continue
+			}
+			if kept == nil {
+				kept = make(map[string]reactionRec, len(byID))
+			}
+			kept[reactionID] = reaction
+		}
+		if len(kept) > 0 {
+			if confirmed == nil {
+				confirmed = make(map[string]map[string]reactionRec, len(all))
+			}
+			confirmed[target] = kept
+		}
+	}
+	return confirmed
+}
+
 func (rec roomRecord) room() *room {
 	// "The call ended" lines kept by an earlier build have an ID that looks like
 	// a server's, and history paged from it and found nothing: they are the
@@ -116,7 +144,7 @@ func (rec roomRecord) room() *room {
 		// backDone is not taken back: earlier builds set it on any empty
 		// page, which cut rooms' history short for good. A room whose
 		// history is all held asks once more a run and learns it again.
-		events: rec.Events, reactions: rec.Reactions, reads: rec.Reads, edits: rec.Edits, back: rec.Back, pinned: rec.Pinned,
+		events: rec.Events, reactions: confirmedReactions(rec.Reactions), reads: rec.Reads, edits: rec.Edits, back: rec.Back, pinned: rec.Pinned,
 		mutedUntil: rec.MutedUntil, notify: rec.Notify, markedUnread: rec.MarkedUnread, polls: rec.Polls,
 		nameSet: rec.NameSet,
 	}

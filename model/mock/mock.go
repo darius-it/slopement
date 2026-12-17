@@ -5,6 +5,7 @@
 package mock
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -208,6 +209,7 @@ func (s *Source) React(room, event, key string) bool {
 		return false
 	}
 	tl := s.timeline[room]
+	who := model.ReactionPerson{Sender: s.me.ID, Timestamp: time.Now().UnixMilli()}
 	for i := range tl {
 		if tl[i].ID != event {
 			continue
@@ -218,8 +220,10 @@ func (s *Source) React(room, event, key string) bool {
 				added := !rs[j].Mine
 				if added {
 					rs[j].Count++
+					rs[j].People = append(rs[j].People, who)
 				} else {
 					rs[j].Count--
+					rs[j].People = slices.DeleteFunc(rs[j].People, func(p model.ReactionPerson) bool { return p.Sender == who.Sender })
 				}
 				rs[j].Mine = added
 				if rs[j].Count == 0 {
@@ -230,7 +234,7 @@ func (s *Source) React(room, event, key string) bool {
 				return added
 			}
 		}
-		tl[i].Reactions = append(rs, model.Reaction{Key: key, Count: 1, Mine: true})
+		tl[i].Reactions = append(rs, model.Reaction{Key: key, Count: 1, Mine: true, People: []model.ReactionPerson{who}})
 		s.emit()
 		return true
 	}
