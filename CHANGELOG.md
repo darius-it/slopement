@@ -25,6 +25,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Arch packages use versioned icon filenames so cached icons from older releases do not fail checksum checks.
 - On phones, invite people directly from the room's More menu.
 - The invite dialog shows one Close button, and invite search no longer lets you select someone from a previous search while the new one loads.
+- Opening the nickname and note editor and other desktop dialogs no longer animates the full-window dimming layer.
 - The tray unread count updates as soon as you read a chat.
 - A late read receipt no longer clears newer unread messages in a chat.
 - Reading the main chat on another device no longer clears the unread count for thread replies when the server omits updated counts.

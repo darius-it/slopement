@@ -48,12 +48,12 @@ func (a *App) sidePanel(c *ui.Context, r model.Room) {
 }
 
 func (a *App) roomPanelDialog(c *ui.Context, r model.Room) {
-	open := true
+	a.roomPanelOpen = true
 	_, h := c.Size()
-	kit.Dialog(c.Key("room-panel-dialog"), &open, sidePanelTitle(a.panel), sidePanelWidth(a.panel)+2*kit.S5, func() {
+	kit.Dialog(c, &a.roomPanelOpen, sidePanelTitle(a.panel), sidePanelWidth(a.panel)+2*kit.S5, func() {
 		ui.Column(c).Height(max(60, min(460, h-120))).Children(func() { a.sidePanelBody(c, r) })
 	})
-	if !open {
+	if !a.roomPanelOpen {
 		a.panel = panelNone
 	}
 }

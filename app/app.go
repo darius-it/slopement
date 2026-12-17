@@ -65,6 +65,8 @@ type App struct {
 	settings  string
 	lastRooms []string // most recent first, for the switcher
 
+	roomPanelOpen bool // stable identity for the desktop overlay, derived from panel
+
 	// Per-room.
 	drafts   map[string]*kit.ComposerState
 	lists    map[string]*ui.ListState

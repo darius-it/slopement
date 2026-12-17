@@ -83,6 +83,18 @@ func TestTimelineProfileShowsAndEditsPrivateNote(t *testing.T) {
 	if a.profileMsg != "" || !a.noteEd.Sheet.Open || a.noteEd.ID != person || a.noteEd.Note != "Private note fixture" {
 		t.Fatal("timeline profile did not hand off to the populated note editor")
 	}
+	snap(t, "nickname-and-note-desktop", tt)
+	tt.Key(0, ui.KeyEscape)
+	if a.noteEd.Sheet.Open {
+		t.Fatal("Escape did not close the note editor")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleHeading, "Nickname and note"); ok {
+		t.Fatal("closed editor was still accessible during its exit")
+	}
+	settle(tt)
+	if tt.HasText("Nickname and note") || m.PersonNotes()[person].Note != "Private note fixture" {
+		t.Fatal("the editor remained visible or Escape changed the saved note")
+	}
 }
 
 // The editor saves both, and the card button opens it.

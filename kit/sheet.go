@@ -177,9 +177,9 @@ func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
 	}
 }
 
-// Dialog shows fn in a dialog centered over a scrim. Dialogs stay centered
-// and scale from 0.97, without moving. The title takes the width; the
-// close button hugs the corner, 12 DIPs in, out of the content's padding
+// Dialog shows fn in a dialog centered over a stationary scrim. The panel
+// fades and scales a little without moving its center. The title takes the
+// width; the close button hugs the corner, 12 DIPs in, out of the content's padding
 // (Relume, Grok on Mobbin), so it neither pushes the title nor floats
 // inside the panel.
 func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
@@ -187,12 +187,8 @@ func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
 	if width == 0 {
 		width = 400
 	}
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		top, right, bottom, left := c.SafeArea()
-		backdrop.Background(p.Scrim).Padding(S4+top, S4+right, S4+bottom, S4+left).
-			Transition(ui.ElementTransition{Duration: DurBase, ExitDuration: DurExit, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-		panel.Width(width).MaxWidthPercent(100).Padding(S5).Gap(S5).Radius(RadiusLg).Background(p.Raised).
-			Border(1, p.Border).Shadow(0, 16, 48, -8, p.Shadow).Transition(FadeIn())
+	top, right, bottom, left := c.SafeArea()
+	desktopDialog(c, open, ui.RoleDialog, width, top, right, bottom, left, func() {
 		if title != "" {
 			ui.Text(c, title).FontSize(SizeLabel + 1).FontWeight(WeightSemibold).TextColor(p.Text).
 				Role(ui.RoleHeading).PaddingEnd(S6) // clear of the close button
@@ -200,6 +196,38 @@ func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
 		fn()
 		closeCorner(c, open)
 	})
+}
+
+func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, bottom, left float32, fn func()) {
+	if !*open {
+		return
+	}
+	p := Of(c)
+	w, _ := c.Size()
+	// DialogBase nests its panel in the backdrop. MyGo skips entry for a
+	// child of a new parent and can't keep its exit after the parent goes.
+	// Separate overlay siblings let the scrim snap and only the panel fade.
+	var panel ui.Element
+	ui.Overlay(c, func() {
+		// Separate IDs keep stacked dialogs from taking each other's input
+		// or transitions as other overlays open and close.
+		type dialogLayer struct {
+			open  *bool
+			panel bool
+		}
+		backdrop := ui.Box(c.Key(dialogLayer{open, false})).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Background(p.Scrim).AccessHidden(true)
+		panel = ui.Box(c.Key(dialogLayer{open, true})).Attach(ui.AnchorCenter, ui.AnchorCenter).
+			Left((left - right) / 2).Top((top - bottom) / 2).Modal().Role(role)
+		if backdrop.Clicked() || panel.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
+		}
+		// Consume clicks on empty panel space, as DialogBase does.
+		panel.Clicked()
+	})
+	// Let Overlay remember the opener before a child requests AutoFocus.
+	panel.Width(width).MaxWidth(max(0, w-2*S4-left-right)).Padding(S5).Gap(S5).Radius(RadiusLg).Background(p.Raised).
+		Border(1, p.Border).Shadow(0, 16, 48, -8, p.Shadow).Transition(FadeIn()).Children(fn)
 }
 
 // closeCorner is a dialog's close button in its top-right corner.
@@ -268,11 +296,7 @@ func Confirm(c *ui.Context, st *SheetState, s ConfirmSpec) (answered, confirmed 
 			})
 		})
 	} else {
-		ui.DialogBase(c, &st.Open, func(backdrop, panel ui.Element) {
-			backdrop.Background(p.Scrim).Padding(S4).
-				Transition(ui.ElementTransition{Duration: DurBase, ExitDuration: DurExit, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
-			panel.Width(380).MaxWidthPercent(100).Padding(S5).Gap(S5).Radius(RadiusLg).Background(p.Raised).
-				Border(1, p.Border).Shadow(0, 16, 48, -8, p.Shadow).Transition(FadeIn()).Role(ui.RoleAlertDialog)
+		desktopDialog(c, &st.Open, ui.RoleAlertDialog, 380, 0, 0, 0, 0, func() {
 			body()
 			ui.Row(c).Gap(S2).Justify(ui.End).Children(func() {
 				// Enter takes the focused button: Cancel when the action
