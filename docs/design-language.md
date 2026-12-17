@@ -261,14 +261,18 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   emoji and text.
 - Rail: the account card is fixed below Chats or the community list, which
   scrolls above it. Avatar, name, and status form one focusable button for the
-  anchored profile popup; the Settings gear is separate. When the sidebar is
-  hidden or classic controls are enabled, the spaces rail holds the account controls.
+  anchored profile popup; the Settings gear is separate. The popup focuses the
+  custom status on open. Its picture and display name edit in place where the
+  account supports it; the smiley opens the existing emoji picker. The expiry
+  dropdown keeps the editor compact, and saved accounts scroll in short windows.
+  When the sidebar is hidden or classic controls are enabled, the spaces rail
+  holds the account controls.
 - People on desktop: a grid of 168 DIP tiles (avatar 64, name, Online /
   Away / last seen). A status floats over the avatar as a comic thought
   bubble (a Raised pill and a trail of three shrinking dots): the emoji at
   rest, opening to the right, over the neighbours, to the whole status on
   hover. Message appears at the tile's corner on hover. Phones keep the list.
-- Status editor: the preview is one fixed line inside the editor (nothing
+- Status dialogs and sheets: the preview is one fixed line inside the editor (nothing
   shifts as you type); the emoji button opens the full emoji picker
   (search, categories), no suggested presets.
 - Names and avatars in the timeline (and above incoming bubbles) are links
@@ -290,7 +294,7 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 - Calls on phones: [Messenger iOS return banner](https://mobbin.com/explore/screens/41a50ec8-18df-4415-b571-3402c5d138b9), [Discord iOS controls](https://mobbin.com/explore/screens/06e4243f-897d-4faf-b537-3a8db64a2821), and [Discord Web video call](https://mobbin.com/explore/screens/886cc986-2ba3-4b71-8ef6-f22fbfe51b69). Keep Return and Leave available while browsing, and let the call panel shrink when the phone has less vertical space.
 - Unread Inbox: [Slack iOS](https://mobbin.com/explore/screens/8e65f9c9-5b08-4303-8a56-ef403676143e) and [Workable web](https://mobbin.com/explore/screens/f0a8ba1b-62a5-4192-8c7f-c6eec66f9f07) for a dedicated unread list. On desktop, open it over the current chat like the Quick Switcher ([Devin web](https://mobbin.com/screens/e37a4e69-9a61-4f36-803d-edbd89c1229d)); compact windows keep the Inbox tab.
 - Latest pin: [GroupMe iOS](https://mobbin.com/explore/screens/98606630-a2eb-41d5-9c93-795a9d37f81f), [Fanatics Live iOS](https://mobbin.com/explore/screens/5b18817c-a54a-4e32-a878-da4804211708), and [Slack web](https://mobbin.com/explore/screens/00e5234f-cdca-4ab6-8502-1c462ce84f38). A single quiet, clickable row above chat, as in [Element Web](https://github.com/element-hq/element-web/commit/d16ab09866dae02538903ec63b457ef92ad1fec5); the Pins panel still lists them all.
-- Rail account footer: [Discord web navigation](https://mobbin.com/explore/screens/3fc51709-dead-44fe-a8de-c07be78979df) for the identity beside a separate gear, [Discord iOS profile sheet](https://mobbin.com/explore/screens/9abe1823-cb6c-4ef6-9cc4-d2562990001d) for the profile surface, and [Slack iOS status flow](https://mobbin.com/explore/flows/b1a9388e-6b5f-4e1a-822d-5206472b885e).
+- Rail account footer: [Discord web navigation](https://mobbin.com/explore/screens/3fc51709-dead-44fe-a8de-c07be78979df) for the identity beside a separate gear, [Discord iOS profile sheet](https://mobbin.com/explore/screens/9abe1823-cb6c-4ef6-9cc4-d2562990001d) for the profile surface, and [Slack iOS status flow](https://mobbin.com/explore/flows/b1a9388e-6b5f-4e1a-822d-5206472b885e). For the inline editor, [Discord iOS avatar and status](https://mobbin.com/explore/screens/d250e580-f19d-45c9-8a06-9d7cbe10fb35) informed the grouping, and [Slack web editable profile](https://mobbin.com/explore/screens/7b7e7741-5c4e-4c52-8cb9-f6da9f37c085) informed making the identity itself editable.
 - Shared room rows: [Discord web channel density](https://mobbin.com/explore/screens/f047957a-888f-4cf5-b996-bba8751f5467), [Slack iOS message previews](https://mobbin.com/explore/screens/e077f262-c4f7-4ea6-ae23-2c96c8e25f90). DMs stay round; rooms are square, with a `#` fallback for channels. Desktop community rows omit timestamps and previews; phone community cards keep them.
 - Polls: [WhatsApp create](https://mobbin.com/screens/b8955f9d-1adc-440e-be93-273c66d13306), [Discord duration](https://mobbin.com/screens/9d7bfe95-b746-4008-9eaf-10a92f201f72), [LinkedIn](https://mobbin.com/screens/34eca806-f9ba-4b4a-9371-0e4febf090fe), [Discord in chat](https://mobbin.com/screens/2adbcb98-7214-4e69-8100-5347ac24baf3), [WhatsApp in chat](https://mobbin.com/screens/7cb91cb0-89b4-4299-8955-dad4d3feca27)
 - Status: [Discord](https://mobbin.com/screens/69d20cc9-bd41-40db-9882-31e678f7d1ea), [Campsite](https://mobbin.com/screens/ad1431c1-dfa0-4550-adba-3d9be21c35a6), [ClickUp](https://mobbin.com/screens/7339030f-2aba-4f8a-b67f-0f076f9e0ebe)

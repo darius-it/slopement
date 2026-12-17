@@ -194,9 +194,10 @@ func (a *App) settingsPage(c *ui.Context) {
 				ui.Column(c).Padding(0, kit.S3, kit.S3, kit.S3).Gap(kit.S2).Children(func() {
 					in := kit.TextField(c.Key("myname"), &a.nameDraft, "Display name", me.Name)
 					ui.Row(c).Gap(kit.S2).Children(func() {
-						changed := strings.TrimSpace(a.nameDraft) != "" && strings.TrimSpace(a.nameDraft) != me.Name
-						if (kit.Button(c, kit.Primary, "Save name", nil).Clicked() || in.Submitted()) && changed {
-							a.saveName()
+						name := strings.TrimSpace(a.nameDraft)
+						canSave := !a.nameSaving && name != "" && name != me.Name
+						if (kit.Button(c, kit.Primary, "Save name", nil).Disabled(!canSave).Clicked() || in.Submitted()) && canSave {
+							a.saveName(name, nil)
 						}
 						if me.Avatar != "" && kit.Button(c, kit.Ghost, "Remove picture", nil).Clicked() {
 							a.removeAvatar()

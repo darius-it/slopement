@@ -106,37 +106,37 @@ type App struct {
 	inboxLS          ui.ListState                        // One inbox's scroll
 	unreadInboxLS    ui.ListState                        // compact Inbox's scroll
 	unreadPopup      unreadInboxPopupState
-	chatsLS          ui.ListState                        // the Chats list's scroll (lists.go)
-	noteEd           noteEditor                          // private nickname and note dialog
-	railLS           ui.ListState                        // communities between the fixed rail controls
-	nameColorEd      nameColorEditor                     // the selected profile's hex colour (namecolor.go)
-	roomNickEd       roomNickEditor                      // a room's private name (roomnick.go)
-	shareIn          Share                               // what other apps handed over, collected (shareto.go)
-	shareWait        bool                                // the burst is being waited out
-	shareDlg         shareDialog                         // "Send to…"
-	updCheck         bool                                // the switch "Check for updates at startup"
-	updInit          bool                                // updCheck was read from the saved choice
-	upd              updateDialog                        // an update found (updates.go)
-	fwd              forwardDialog                       // "Forward" (forward.go)
-	trail            navHistory                          // back and forward (nav.go)
-	peopleAll        bool                                // People also lists other servers and bridges (convert.go)
-	phoneNav         *ui.Router                          // a phone's pages: the lists, and the room over them (phonenav.go)
-	navSeen          string                              // the router's page as the app last saw it
-	roomX, roomXPrev float32                             // where the room's page was in the last two frames (phonenav.go: a swipe back that is let go)
-	popFrom          float32                             // where the room was as a swipe back let go: the slide out starts there
-	popAt            time.Time                           // when that slide began
-	swipeOut         bool                                // the app slides the room out after a swipe back (phonenav.go: mygo loses the finger's place)
-	navPop           bool                                // the router was just sent back: the slide out is a curve (phonenav.go)
-	navStarted       bool                                // the router has shown a page (the first may come at once)
-	blurSink         ui.Handle                           // takes the focus as a room closes, so the keyboard goes (blur.go)
-	wasInRoom        bool                                // a room was shown last frame
-	focusRoom        string                              // a room just opened: its composer takes the focus (room.go)
-	klipyDraft       string                              // the KLIPY key being typed (gifsettings.go)
-	gifFolders       []string                            // folders of pictures the GIF picker also offers (gifsettings.go)
-	files            map[string][]model.File             // per room, waiting in the composer (files.go)
-	previews         map[string]*previewState            // link previews by URL (previews.go)
-	noPreview        map[string]bool                     // messages whose preview the user dismissed
-	msgPop           msgPopState                         // phones: a message's menu, over the blurred chat (msgmenu.go)
+	chatsLS          ui.ListState             // the Chats list's scroll (lists.go)
+	noteEd           noteEditor               // private nickname and note dialog
+	railLS           ui.ListState             // communities between the fixed rail controls
+	nameColorEd      nameColorEditor          // the selected profile's hex colour (namecolor.go)
+	roomNickEd       roomNickEditor           // a room's private name (roomnick.go)
+	shareIn          Share                    // what other apps handed over, collected (shareto.go)
+	shareWait        bool                     // the burst is being waited out
+	shareDlg         shareDialog              // "Send to…"
+	updCheck         bool                     // the switch "Check for updates at startup"
+	updInit          bool                     // updCheck was read from the saved choice
+	upd              updateDialog             // an update found (updates.go)
+	fwd              forwardDialog            // "Forward" (forward.go)
+	trail            navHistory               // back and forward (nav.go)
+	peopleAll        bool                     // People also lists other servers and bridges (convert.go)
+	phoneNav         *ui.Router               // a phone's pages: the lists, and the room over them (phonenav.go)
+	navSeen          string                   // the router's page as the app last saw it
+	roomX, roomXPrev float32                  // where the room's page was in the last two frames (phonenav.go: a swipe back that is let go)
+	popFrom          float32                  // where the room was as a swipe back let go: the slide out starts there
+	popAt            time.Time                // when that slide began
+	swipeOut         bool                     // the app slides the room out after a swipe back (phonenav.go: mygo loses the finger's place)
+	navPop           bool                     // the router was just sent back: the slide out is a curve (phonenav.go)
+	navStarted       bool                     // the router has shown a page (the first may come at once)
+	blurSink         ui.Handle                // takes the focus as a room closes, so the keyboard goes (blur.go)
+	wasInRoom        bool                     // a room was shown last frame
+	focusRoom        string                   // a room just opened: its composer takes the focus (room.go)
+	klipyDraft       string                   // the KLIPY key being typed (gifsettings.go)
+	gifFolders       []string                 // folders of pictures the GIF picker also offers (gifsettings.go)
+	files            map[string][]model.File  // per room, waiting in the composer (files.go)
+	previews         map[string]*previewState // link previews by URL (previews.go)
+	noPreview        map[string]bool          // messages whose preview the user dismissed
+	msgPop           msgPopState              // phones: a message's menu, over the blurred chat (msgmenu.go)
 	msgRoom, msgID   string
 	failRoom         string            // the room whose failed messages are known (haptics.go)
 	failSeen         map[string]bool   // and which they are
@@ -206,6 +206,7 @@ type App struct {
 	// has been taken from the profile yet.
 	nameDraft  string
 	nameLoaded bool
+	nameSaving bool // shared by Rail and Settings until the source completes the write
 	focused    bool // the window is in front (notifications stay quiet for the room in view)
 	srch       searchState
 	find       findState              // ⌘F: find in this chat (find.go)

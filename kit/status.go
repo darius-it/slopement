@@ -23,7 +23,10 @@ func (s Status) Set(now time.Time) bool {
 // StatusMaxLen is the longest status text.
 const StatusMaxLen = 80
 
-const clearNever = 5
+const (
+	clearNever = 5
+	clearKeep  = -1
+)
 
 // ClearAfter are when a status can clear itself (Slack's and Discord's).
 var ClearAfter = []string{"30 minutes", "1 hour", "4 hours", "Today", "This week", "Don't clear"}
@@ -58,6 +61,7 @@ type StatusDraft struct {
 	Emoji string
 	Text  string
 	Clear int
+	until time.Time // original absolute expiry, retained unless a new duration is chosen
 	emoji EmojiPickerState
 }
 
@@ -65,12 +69,22 @@ type StatusDraft struct {
 func (d *StatusDraft) Edit(s Status) {
 	// No emoji is a status too: it stays empty until one is chosen.
 	d.Emoji, d.Text, d.Clear, d.Open = s.Emoji, s.Text, clearNever, true
+	d.until, d.emoji = s.Until, EmojiPickerState{}
+	if !s.Until.IsZero() {
+		d.Clear = clearKeep
+	}
 }
 
 // Status returns the draft as a status set at now.
 func (d *StatusDraft) Status(now time.Time) Status {
-	return Status{Emoji: d.Emoji, Text: d.Text, Until: ClearTime(d.Clear, now)}
+	until := ClearTime(d.Clear, now)
+	if d.Clear == clearKeep {
+		until = d.until
+	}
+	return Status{Emoji: d.Emoji, Text: d.Text, Until: until}
 }
+
+func (d *StatusDraft) hasStatus() bool { return d.Emoji != "" || hasText(d.Text) }
 
 // StatusAction is what the editor asked for.
 type StatusAction struct {
@@ -107,75 +121,9 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 				})
 			})
 		})
-		// Emoji and text: the emoji opens the whole emoji picker.
-		box := ui.Row(c)
-		box.Children(func() {
-			e := ui.ButtonBase(c.Key("emoji")).Size(28, 28).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
-				Label("Status emoji").Tooltip("Change emoji")
-			if e.Hovered() || d.emoji.Open {
-				e.Background(p.Hover)
-			}
-			e.Children(func() {
-				if d.Emoji == "" {
-					ui.Icon(c, IconSmile).Size(18, 18).TextColor(p.TextMuted)
-				} else {
-					ui.Text(c, d.Emoji).FontSize(18)
-				}
-			})
-			if e.Clicked() {
-				d.emoji.Open = !d.emoji.Open
-			}
-			if em := EmojiPopover(c, e, &d.emoji, nil); em != "" {
-				d.Emoji = em
-			}
-			if d.Emoji != "" {
-				rm := ui.ButtonBase(c.Key("noemoji")).Size(20, 20).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).
-					Label("Remove emoji").Tooltip("Remove emoji")
-				if rm.Hovered() {
-					rm.Background(p.Hover)
-				}
-				rm.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
-				if rm.Clicked() {
-					d.Emoji = ""
-				}
-			}
-			in := ui.TextInputBase(c.Key("text"), &d.Text).Grow(1).MaxLength(StatusMaxLen).
-				Placeholder("What's happening?").PlaceholderColor(p.TextMuted).FontSize(fieldSize(c)).Label("Status").AutoFocus()
-			if in.Submitted() && hasText(d.Text) {
-				a.Save = true
-			}
-			if d.Text != "" {
-				x := ui.ButtonBase(c.Key("x")).Size(20, 20).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Label("Clear text")
-				if x.Hovered() {
-					x.Background(p.Hover)
-				}
-				x.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
-				if x.Clicked() {
-					d.Text = ""
-				}
-			}
-		})
-		field(c, box)
-		// When it clears.
-		ui.Column(c).Gap(S15).Children(func() {
-			ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
-			ui.Row(c).Gap(S1 + 2).Wrap().Children(func() {
-				for i, l := range ClearAfter {
-					if Chip(c.Key("clr"+l), l, d.Clear == i).Clicked() {
-						d.Clear = i
-					}
-				}
-			})
-		})
-		ui.Row(c).Gap(S2).Children(func() {
-			if Button(c, Ghost, "Clear status", nil).Clicked() {
-				a.Clear = true
-			}
-			ui.Spacer(c)
-			if Button(c, Primary, "Save", nil).Disabled(!hasText(d.Text)).Clicked() {
-				a.Save = true
-			}
-		})
+		var input ui.Element
+		a, input = StatusFields(c, d, now, false)
+		input.AutoFocus()
 	}
 	if Compact(c) {
 		Sheet(c, &d.SheetState, "Set a status", form)
@@ -186,6 +134,130 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 		d.Open = false
 	}
 	return a
+}
+
+// StatusFields is the status form without the surrounding dialog or preview.
+// Its parent owns the surface, the input's initial focus, and the chosen action.
+func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, compactExpiry bool) (a StatusAction, input ui.Element) {
+	p := Of(c)
+	// Emoji and text: the emoji opens the whole emoji picker.
+	box := ui.Row(c)
+	box.Children(func() {
+		e := ui.ButtonBase(c.Key("emoji")).Size(28, 28).Shrink(0).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
+			Label("Status emoji").Tooltip("Change emoji").FocusRing(true).HasPopup(ui.PopupDialog)
+		if e.Hovered() || d.emoji.Open {
+			e.Background(p.Hover)
+		}
+		e.Children(func() {
+			if d.Emoji == "" {
+				ui.Icon(c, IconSmile).Size(18, 18).TextColor(p.TextMuted)
+			} else {
+				ui.Text(c, StatusMark(d.Emoji)).FontSize(18).SingleLine()
+			}
+		})
+		if e.Clicked() {
+			d.emoji.Open = !d.emoji.Open
+		}
+		if em := EmojiPopover(c, e, &d.emoji, nil); em != "" {
+			d.Emoji = em
+		}
+		if d.Emoji != "" {
+			rm := ui.ButtonBase(c.Key("noemoji")).Size(20, 20).Shrink(0).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).
+				Label("Remove emoji").Tooltip("Remove emoji")
+			if rm.Hovered() {
+				rm.Background(p.Hover)
+			}
+			rm.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
+			if rm.Clicked() {
+				d.Emoji = ""
+			}
+		}
+		input = ui.TextInputBase(c.Key("text"), &d.Text).Grow(1).MinWidth(0).MaxLength(StatusMaxLen).
+			Placeholder("What's happening?").PlaceholderColor(p.TextMuted).FontSize(fieldSize(c)).Label("Status")
+		if input.Submitted() && d.hasStatus() {
+			a.Save = true
+		}
+		if d.Text != "" {
+			x := ui.ButtonBase(c.Key("x")).Size(20, 20).Shrink(0).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Label("Clear text")
+			if x.Hovered() {
+				x.Background(p.Hover)
+			}
+			x.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
+			if x.Clicked() {
+				d.Text = ""
+			}
+		}
+	})
+	field(c, box)
+	if compactExpiry {
+		statusExpirySelect(c.Key("status-expiry"), d, now)
+	} else {
+		statusExpiryChips(c, d, now)
+	}
+	ui.Row(c).Gap(S2).Children(func() {
+		if Button(c, Ghost, "Clear status", nil).Clicked() {
+			a.Clear = true
+		}
+		ui.Spacer(c)
+		if Button(c, Primary, "Save", nil).Disabled(!d.hasStatus()).Clicked() {
+			a.Save = true
+		}
+	})
+	return a, input
+}
+
+func statusExpiryOptions(d *StatusDraft, now time.Time, option func(int, string)) {
+	if !d.until.IsZero() {
+		option(clearKeep, "Keep until "+untilText(d.until, now))
+	}
+	for i, label := range ClearAfter {
+		option(i, label)
+	}
+}
+
+func statusExpiryChips(c *ui.Context, d *StatusDraft, now time.Time) {
+	p := Of(c)
+	ui.Column(c).Gap(S15).Children(func() {
+		ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
+		ui.Row(c).Gap(S15).Wrap().Children(func() {
+			statusExpiryOptions(d, now, func(i int, label string) {
+				if Chip(c.Key("clear:"+label), label, d.Clear == i).Clicked() {
+					d.Clear = i
+				}
+			})
+		})
+	})
+}
+
+func statusExpirySelect(c *ui.Context, d *StatusDraft, now time.Time) {
+	p := Of(c)
+	ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
+		ui.Spacer(c)
+		sel := ui.SelectBase(c.Key("when"), &d.Clear)
+		sel.Trigger.Height(controlHeight(c)).MinWidth(142).PaddingX(S2).Gap(S2).AlignItems(ui.Center).
+			Radius(RadiusSm).Border(1, p.Border).Label("Status expiry").FocusRing(true)
+		RowFill(c, sel.Trigger, false)
+		sel.Trigger.Children(func() {
+			statusExpiryOptions(d, now, func(i int, label string) {
+				if d.Clear == i {
+					ui.Text(c, label).FontSize(SizeSmall).Grow(1).AccessHidden(true)
+				}
+			})
+			ui.Icon(c, IconChevronD).Size(14, 14).TextColor(p.TextMuted).AccessHidden(true)
+		})
+		sel.Popup(func(panel ui.Element) {
+			panel.Width(sel.Trigger.Bounds().W).Margin(S1, 0, 0, 0).Radius(RadiusMd).
+				Background(p.Raised).Border(1, p.Border).Shadow(0, 12, 32, -6, p.Shadow)
+			ui.Scroll(c).MinHeight(0).Padding(S1).Children(func() {
+				statusExpiryOptions(d, now, func(i int, label string) {
+					item := sel.Item(i).Height(RowCompact).PaddingX(S2).Radius(RadiusSm).AlignItems(ui.Center).Label(label)
+					RowFill(c, item, item.Highlighted())
+					item.Children(func() { ui.Text(c, label).FontSize(SizeSmall).AccessHidden(true) })
+				})
+			})
+		})
+	})
 }
 
 // StatusLine is a status in one quiet line: its emoji and text, with when

@@ -288,10 +288,11 @@ type EmojiPickerState struct {
 // It closes on a choice, which it returns.
 func EmojiPopover(c *ui.Context, anchor ui.Element, st *EmojiPickerState, recent []string) (chosen string) {
 	p := Of(c)
+	var search ui.Element
 	ui.PopoverBase(c, anchor, &st.Open, func(panel ui.Element) {
 		panel.Margin(6, 0, 0, 0).Width(360).Padding(S3).Gap(S2).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn()).AttachedOrigin()
-		SearchField(c.Key("emoji-search"), &st.Query, "Find the perfect emoji", "").AutoFocus()
+		search = SearchField(c.Key("emoji-search"), &st.Query, "Find the perfect emoji", "")
 		ui.Scroll(c.Key("emoji-body")).Height(280).Children(func() {
 			chosen = EmojiGrid(c, st.Query, recent, &st.hover, 8)
 		})
@@ -302,6 +303,10 @@ func EmojiPopover(c *ui.Context, anchor ui.Element, st *EmojiPickerState, recent
 			}
 		})
 	})
+	// Register the overlay before focusing its input, so Escape restores the opener.
+	if search.Valid() && st.Open {
+		search.AutoFocus()
+	}
 	if chosen != "" {
 		st.Open, st.Query = false, ""
 	}

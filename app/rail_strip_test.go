@@ -38,6 +38,19 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 		b.Y > g.Y || b.Y+b.H < g.Y+g.H || b.H > 48 || b.Y+b.H > 300-kit.S4 {
 		t.Fatalf("account controls are not in one compact sidebar row: %v %v", b, g)
 	}
+	composer, ok := tt.Find("Message")
+	if !ok {
+		for _, text := range tt.Texts() {
+			if strings.HasPrefix(text, "Message ") {
+				composer, ok = tt.Find(text)
+				break
+			}
+		}
+	}
+	if !ok || gear.Bounds.X+gear.Bounds.W > composer.X || composer.Y+composer.H > 300 {
+		t.Fatalf("account footer and composer are not in separate panes: identity=%+v gear=%+v composer=%+v", identity.Bounds, gear.Bounds, composer)
+	}
+	t.Logf("short footer: identity=%+v gear=%+v composer input=%+v", identity.Bounds, gear.Bounds, composer)
 	inbox := func() ui.AccessInfo {
 		t.Helper()
 		var hits []ui.AccessInfo
@@ -156,7 +169,7 @@ func TestRailIdentityCoordinatesOpenSamePopup(t *testing.T) {
 				tt.ClickAt(part.x, part.y)
 				settle(tt)
 				popup, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
-				if !ok || !tt.HasText("Edit profile") || !tt.HasText("Edit status…") {
+				if !ok || !tt.Focused("Status") || tt.HasText("Edit profile") {
 					t.Errorf("clicking the %s did not open the profile popup", part.name)
 				}
 				if part.name == "avatar" {
@@ -199,16 +212,27 @@ func TestRailIdentitySingleTabStop(t *testing.T) {
 		t.Fatal("Shift+Tab from the gear should go directly to the identity")
 	}
 	tt.Key(0, ui.KeyEnter)
+	tt.Type("Typing right away")
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !ok || a.statusDraft.Open {
+		t.Fatal("Enter on the identity should open only the anchored popup")
+	}
+	if !tt.Focused("Status") {
+		t.Fatal("the status input did not take focus on keyboard activation")
+	}
+	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	if _, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !ok {
-		t.Fatal("Enter on the identity did not open the popup")
+	if got := src.Me().Status.Text; got != "Typing right away" {
+		t.Fatalf("immediate typing was lost: %q", got)
+	}
+	if !tt.Focused("Account menu") {
+		t.Fatal("saving did not return focus to the opener")
 	}
 }
 
 func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 	src := mock.New(time.Now())
 	src.SetStatus(model.Status{Text: "Reading now"})
-	a := New(src, nil)
+	a := New(&railProfileSource{Source: src}, nil)
 	a.nav = kit.NavRail
 	me := src.Me()
 	var switched, removed string
@@ -231,7 +255,7 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(tt)
-			for _, text := range []string{me.ID, "Edit profile", "Reading now", "@kai:example.org", "@kai:example.net", "Current"} {
+			for _, text := range []string{me.ID, "Reading now", "@kai:example.org", "@kai:example.net", "Current"} {
 				if !slices.Contains(tt.Texts(), text) {
 					t.Fatalf("the avatar popup does not immediately show %q", text)
 				}
@@ -239,18 +263,19 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		}
 		open()
 		identity, _ := tt.AccessByRole(ui.RoleButton, "Account menu")
-		edit, ok := tt.AccessByRole(ui.RoleButton, "Edit profile")
-		if !ok || edit.Bounds.Y+edit.Bounds.H > identity.Bounds.Y {
-			t.Fatalf("the popup should fit above the footer: edit %v, identity %v", edit.Bounds, identity.Bounds)
+		popup, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+		if !ok || popup.Bounds.Y < 0 || popup.Bounds.Y+popup.Bounds.H > identity.Bounds.Y-kit.S2 || popup.Bounds.X != identity.Bounds.X || !tt.Focused("Status") {
+			t.Fatalf("the popup and focused status should fit above the footer: popup %v, identity %v", popup.Bounds, identity.Bounds)
 		}
+		t.Logf("short popup: popup=%+v above identity=%+v", popup.Bounds, identity.Bounds)
 		mode := "light"
 		if dark {
 			mode = "dark"
 		}
-		snap(t, "rail-account-popup-short-"+mode, tt)
+		snap(t, "rail-inline-profile-short-"+mode, tt)
 		tt.SetSize(1100, 700)
 		settle(tt)
-		snap(t, "rail-account-popup-wide-"+mode, tt)
+		snap(t, "rail-inline-profile-wide-"+mode, tt)
 		row, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.org")
 		tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 		settle(tt)
@@ -272,6 +297,13 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		open()
 		tt.SetSize(800, 300)
 		settle(tt)
+		short, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+		tt.Scroll(short.Bounds.X+short.Bounds.W/2, short.Bounds.Y+short.Bounds.H/2, 0, 220)
+		settle(tt)
+		account, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.net")
+		if account.Bounds.Y < short.Bounds.Y || account.Bounds.Y+account.Bounds.H > short.Bounds.Y+short.Bounds.H {
+			t.Fatalf("the lower account was not brought fully into view by scrolling: %v inside %v", account.Bounds, short.Bounds)
+		}
 		for i := 0; i < 20 && !tt.Focused("Switch to @kai:example.net"); i++ {
 			tt.Key(0, ui.KeyTab)
 			tt.Frame()
@@ -291,28 +323,5 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		if tt.HasText("@kai:example.net") || !tt.Focused("Account menu") {
 			t.Fatal("Escape should dismiss the popup and leave focus on the identity")
 		}
-		open()
-		if err := tt.Click("Edit status…"); err != nil || !a.statusDraft.Open || a.statusDraft.Text != "Reading now" {
-			t.Fatalf("popup status did not open the prefilled editor: %v", err)
-		}
-		a.statusDraft.Open = false
-		settle(tt)
-		open()
-		if err := tt.Click("Edit profile"); err != nil {
-			t.Fatal(err)
-		}
-		settle(tt)
-		if a.view != viewSettings || a.settings != "Account" || tt.HasText("@kai:example.net") {
-			t.Fatal("Edit profile did not dismiss the popup and open the account settings")
-		}
-		a.view = viewRoom
-		settle(tt)
-		open()
-		err = tt.Click("View profile")
-		settle(tt)
-		if err != nil || a.profileOpen != me.ID || !a.profileSheet.Open {
-			t.Fatalf("the profile picture should still open the full profile: %v", err)
-		}
-		a.profileSheet.Open = false
 	}
 }

@@ -21,21 +21,14 @@ func TestRailStatusFooter(t *testing.T) {
 	a := New(m, picker.New(nil))
 	a.nav = kit.NavRail
 	tt := ui.NewTesterWith(a.View, 1300, 900, ui.TesterOptions{Dark: true})
-	openEditor := func(action string) {
+	openEditor := func() {
 		t.Helper()
-		if err := tt.Click("Account menu"); err != nil {
-			t.Fatal(err)
+		clickRail(t, tt, "Account menu")
+		if _, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !ok || !tt.Focused("Status") || a.statusDraft.Open {
+			t.Fatal("account footer did not focus the inline status editor")
 		}
-		settle(tt)
-		if err := tt.Click(action); err != nil {
-			t.Fatal(err)
-		}
-		settle(tt)
 	}
-	openEditor("Set status…")
-	if !a.statusDraft.Open || a.statusDraft.Text != "" || !a.statusDraft.Status(time.Now()).Until.IsZero() {
-		t.Fatal("the empty footer didn't open an empty editor")
-	}
+	openEditor()
 	tt.Type("Out for lunch")
 	settle(tt)
 	if err := tt.Click("Save"); err != nil {
@@ -45,7 +38,7 @@ func TestRailStatusFooter(t *testing.T) {
 	if got := m.Me().Status; got.Text != "Out for lunch" || !got.Until.IsZero() || a.statusDraft.Open || !tt.HasText("Out for lunch") {
 		t.Fatalf("the footer did not reflect the saved status: %+v", got)
 	}
-	openEditor("Edit status…")
+	openEditor()
 	if err := tt.Click("Clear status"); err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +53,14 @@ func TestRailStatusFooter(t *testing.T) {
 		t.Fatal("the footer didn't show a text-only status")
 	}
 	snap(t, "app-rail-status-chats", tt)
-	openEditor("Edit status…")
-	if !a.statusDraft.Open || a.statusDraft.Text != "Heads down until five" {
-		t.Fatalf("the press did not open the editor on the status: open %v, %q", a.statusDraft.Open, a.statusDraft.Text)
-	}
+	openEditor()
+	tt.Type("!")
+	before := m.Me().Status
 	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if m.Me().Status != before || !tt.Focused("Account menu") {
+		t.Fatal("Escape should discard the status draft and restore focus")
+	}
 
 	a.community = "!design"
 	tt.SetSize(800, 300)
@@ -147,10 +143,8 @@ func TestRailStatusFooterKeepsTextBesideLongEmojiPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("Edit status…"); err != nil {
-		t.Fatal(err)
-	}
-	if !a.statusDraft.Open || a.statusDraft.Emoji != st.Emoji || a.statusDraft.Text != st.Text {
-		t.Fatal("the editor should receive the original status, not its abbreviated display")
+	clickRail(t, tt, "Save")
+	if got := m.Me().Status; got != st {
+		t.Fatalf("the editor should save the original status, not its abbreviated display: %+v", got)
 	}
 }

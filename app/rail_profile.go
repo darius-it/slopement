@@ -9,11 +9,14 @@ import (
 	"slopement/model"
 )
 
-func (a *App) editOwnStatus(s kit.Status) {
-	if !s.Set(a.now) {
-		s = kit.Status{}
-	}
-	a.statusDraft.Edit(s)
+type railProfileDraft struct {
+	status kit.StatusDraft
+	name   *railNameEdit
+}
+
+type railNameEdit struct {
+	text string
+	done bool
 }
 
 // Keep the popover's state with its anchor rather than reopening it when
@@ -36,55 +39,121 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 			kit.StatusFooter(c, s, a.now)
 		})
 	})
-	open := ui.Local(b, me.ID, func() bool { return false })
+	draft := ui.Local(b, me.ID, func() railProfileDraft { return railProfileDraft{} })
+	d := &draft.status
 	if b.Clicked() {
-		*open = !*open
+		if d.Open {
+			d.Open = false
+		} else {
+			if !s.Set(a.now) {
+				s = kit.Status{}
+			}
+			*draft = railProfileDraft{}
+			d.Edit(s)
+		}
 	}
-	ui.PopoverBase(c, b, open, func(panel ui.Element) {
+	var input ui.Element
+	ui.PopoverBase(c, b, &d.Open, func(panel ui.Element) {
 		panel.Label("Your profile and accounts").Width(328).Margin(kit.S3, 0, 0, 0).
-			Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).
+			Radius(kit.RadiusMd).Background(p.Raised).Border(1, p.Border).
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
-		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S05).Children(func() {
-			ui.Row(c).Padding(kit.S2).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
-				picture := ui.ButtonBase(c.Key("view-profile")).Size(44, 44).Shrink(0).Radius(kit.RadiusFull).
-					Label("View profile").Tooltip("View profile").HasPopup(ui.PopupDialog).FocusRing(true)
-				kit.Pressable(picture)
-				picture.Children(func() { kit.Avatar(c, a.avatar(me, 44)).AccessHidden(true) })
-				if picture.Clicked() {
-					*open = false
-					a.profileOpen, a.profileSheet.Open = me.ID, true
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(kit.S05).Children(func() {
-					ui.Text(c, me.Name).Role(ui.RoleHeading).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).
-						SingleLine().Tooltip(me.Name)
-					ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable().MinWidth(0)
-					if s.Set(a.now) {
-						preview := s
-						preview.Emoji = kit.StatusMark(s.Emoji)
-						kit.StatusLine(c, preview, a.now, true)
-					}
-				})
-			})
-			ui.Row(c).Gap(kit.S1).Children(func() {
-				if profileAction(c.Key("edit-profile"), kit.IconPencil, "Edit profile").Grow(1).Clicked() {
-					*open = false
-					a.openProfileSettings()
-				}
-				label := "Set status…"
-				if s.Set(a.now) {
-					label = "Edit status…"
-				}
-				if profileAction(c.Key("edit-status"), kit.IconSmile, label).Grow(1).Clicked() {
-					*open = false
-					a.editOwnStatus(s)
-				}
-			})
+		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
+			if edit := draft.name; edit != nil && !edit.done {
+				// Give the name editor the full card width and height. Keep the
+				// status draft, but do not build its controls while editing.
+				a.railProfileNameEditor(c.Key("name-editor"), me, edit)
+				return
+			}
+			a.railProfileIdentity(c, me, draft)
+			var act kit.StatusAction
+			act, input = kit.StatusFields(c, d, a.now, true)
+			switch {
+			case act.Save:
+				s := d.Status(a.now)
+				a.src.SetStatus(model.Status{Emoji: s.Emoji, Text: s.Text, Until: s.Until})
+				d.Open = false
+			case act.Clear:
+				a.src.SetStatus(model.Status{})
+				d.Open = false
+			}
 			if acc := a.accounts; acc != nil && acc.List != nil {
-				a.savedAccounts(c, open, acc, me)
+				a.savedAccounts(c, &d.Open, acc, me)
 			}
 		})
 	})
+	// Record the popover's opener before focusing the field, so Escape can
+	// return focus to the identity after opening with either mouse or keyboard.
+	if d.Open && input.Valid() {
+		input.AutoFocus()
+	}
+}
+
+func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNameEdit) {
+	ui.Column(c).Gap(kit.S2).Children(func() {
+		in := kit.TextField(c.Key("display-name"), &edit.text, "Display name", "").AutoFocus()
+		ui.Row(c).Gap(kit.S1).Children(func() {
+			name := strings.TrimSpace(edit.text)
+			canSave := !a.nameSaving && name != "" && name != me.Name
+			if (kit.Button(c.Key("save"), kit.Secondary, "Save name", nil).Disabled(!canSave).Clicked() || in.Submitted()) && canSave {
+				a.saveName(name, func() {
+					// Do not discard newer text typed while this save was pending.
+					if strings.TrimSpace(edit.text) == name {
+						edit.done = true
+					}
+				})
+			}
+			if kit.Button(c.Key("cancel"), kit.Ghost, "Cancel", nil).Clicked() {
+				edit.done = true
+			}
+		})
+	})
+}
+
+func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railProfileDraft) {
+	p := kit.Of(c)
+	_, editable := a.src.(model.Profile)
+	ui.Row(c.Key("identity")).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
+		if editable {
+			if kit.AvatarEditor(c.Key("picture"), a.avatar(me, kit.TouchTarget)).Shrink(0).FocusRing(true).Clicked() {
+				a.pickAvatar()
+			}
+		} else {
+			kit.Avatar(c, a.avatar(me, kit.TouchTarget)).AccessHidden(true)
+		}
+		ui.Column(c).Grow(1).MinWidth(0).Gap(kit.S05).Children(func() {
+			if editable {
+				b := ui.ButtonBase(c.Key("name")).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
+					Radius(kit.RadiusSm).Label("Change display name").Description(me.Name).
+					Tooltip("Change display name").FocusRing(true).FocusRingOffset(-2)
+				kit.RowFill(c, b, false)
+				b.Children(func() {
+					railProfileName(c, me.Name).AccessHidden(true)
+					ui.Icon(c, kit.IconPencil).Size(14, 14).Shrink(0).TextColor(p.TextMuted).AccessHidden(true)
+				})
+				if draft.name != nil {
+					draft.name = nil
+				}
+				if b.Clicked() {
+					draft.name = &railNameEdit{text: me.Name}
+				}
+			} else {
+				railProfileName(c, me.Name).Role(ui.RoleHeading).Tooltip(me.Name)
+			}
+			ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable().MinWidth(0).SingleLine().Ellipsis("…")
+		})
+		if editable && me.Avatar != "" && kit.IconButton(c.Key("remove-picture"), kit.Ghost, kit.IconTrash, "Remove picture").Shrink(0).Clicked() {
+			a.removeAvatar()
+		}
+		if kit.Button(c.Key("view-profile"), kit.Ghost, "View profile", nil).Shrink(0).HasPopup(ui.PopupDialog).Clicked() {
+			draft.status.Open = false
+			a.profileOpen, a.profileSheet.Open = me.ID, true
+		}
+	})
+}
+
+func railProfileName(c *ui.Context, name string) ui.Element {
+	return ui.Text(c, name).MinWidth(0).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).SingleLine().Ellipsis("…")
 }
 
 func profileAction(c *ui.Context, icon *ui.SVG, label string) ui.Element {
