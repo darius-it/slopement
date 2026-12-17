@@ -11,6 +11,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Added
 - From a message's menu, mark it unread on this device. Revisit it from the unread Inbox or the chat's marker bar, and clear the marker when you're done.
 - Start a chat from People with a full Matrix ID or `@name` on your homeserver.
+- In People, show contacts from other homeservers and bridged contacts independently. Each filter appears only when it has contacts to show or is already on.
 - Appearance has an Accessibility group with optional increased contrast.
 - In the desktop Rail profile popup, choose how this session advertises presence when it syncs. Passive keeps you connected and doesn't make you invisible.
 - The Rail profile popup puts Log out above Switch account, adds icons and on-demand help for presence, and keeps the popup steady while you edit your display name. Clear your status with the × inside its field, or save it beside Clear after.

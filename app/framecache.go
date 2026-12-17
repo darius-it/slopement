@@ -26,9 +26,8 @@ type srcCache struct {
 	comms    []model.Community
 	commsOK  bool
 	inbox    *inboxData
-	names    bool   // the lists were made with usernames shown (names.go)
-	online   [2]int // by "all"
-	onlineOK [2]bool
+	names    bool // the lists were made with usernames shown (names.go)
+	contacts *contactSummary
 	tabs     [2]tabCount // Chats, Communities
 	tabsOK   bool
 
@@ -74,9 +73,8 @@ func (a *App) tabCounts() (chats, comms tabCount) {
 
 type frameCache struct {
 	on         bool
-	contacts   [2][]kit.Person // by "all"
-	contactsOK [2]bool
-	hidden     [2]int
+	contacts   [contactFilterStates][]kit.Person
+	contactsOK [contactFilterStates]bool
 }
 
 // cacheBucket is how long a cached list may be kept: half a minute.
@@ -131,23 +129,39 @@ func (a *App) communityList() []model.Community {
 	return a.sc.comms
 }
 
-// onlineContacts counts the contacts People lists that are online, without
-// building a card for each (a big account has thousands of people).
-func (a *App) onlineContacts() int {
+type contactSummary struct {
+	available contactFilter
+	online    [contactBridged + 1]int // indexed by category, not filter combination
+}
+
+// contactSummary counts once per source change, without building People cards.
+func (a *App) contactSummary() *contactSummary {
 	a.scEnsure()
-	i := 0
-	if a.peopleAll {
-		i = 1
+	if a.sc.contacts == nil {
+		summary := new(contactSummary)
+		home := a.contactHome()
+		for _, p := range a.src.People() {
+			if !p.Contact {
+				continue
+			}
+			kind := contactKind(p.ID, home)
+			summary.available |= kind
+			if p.Presence == model.Online || p.Presence == model.Away {
+				summary.online[kind]++
+			}
+		}
+		a.sc.contacts = summary
 	}
-	if a.sc.onlineOK[i] {
-		return a.sc.online[i]
-	}
-	n := 0
-	for _, p := range a.src.People() {
-		if p.Contact && (p.Presence == model.Online || p.Presence == model.Away) && (a.peopleAll || !a.outsideHome(p.ID)) {
-			n++
+	return a.sc.contacts
+}
+
+func (a *App) onlineContacts() int {
+	summary, filters := a.contactSummary(), a.peopleFilters()
+	n := summary.online[contactLocal]
+	for _, kind := range []contactFilter{contactOther, contactBridged} {
+		if filters.includes(kind) {
+			n += summary.online[kind]
 		}
 	}
-	a.sc.online[i], a.sc.onlineOK[i] = n, true
 	return n
 }

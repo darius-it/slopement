@@ -67,48 +67,61 @@ var bridgeMarks = []string{"_discord", "discord_", "_telegram", "telegram_", "_w
 	"_slack", "slack_", "_irc", "irc_", "_facebook", "facebook_", "_instagram", "instagram_", "_twitter", "twitter_",
 	"_gmessages", "gmessages_", "_googlechat", "googlechat_", "_meta", "bridge"}
 
-// outsideHome says a user is not one of the home server's own people: from
-// another server, or a bridge's puppet (a Discord or WhatsApp user shown in
-// Matrix), which People hides until asked.
-func (a *App) outsideHome(mxid string) bool {
+type contactFilter uint8
+
+const (
+	contactLocal        contactFilter = 0
+	contactOther        contactFilter = 1 << 0
+	contactBridged      contactFilter = 1 << 1
+	contactFilterStates               = (contactOther | contactBridged) + 1
+)
+
+// contactKind uses the existing appservice naming conventions, not a
+// definitive bridge detector. Recognized puppets belong to the bridge
+// category even when their Matrix ID uses a different homeserver.
+func contactKind(mxid, home string) contactFilter {
 	user := strings.TrimPrefix(strings.ToLower(mxid), "@")
 	local, server, _ := strings.Cut(user, ":")
-	_, mine, _ := strings.Cut(strings.ToLower(strings.TrimPrefix(a.src.Me().ID, "@")), ":")
-	if mine != "" && server != mine {
-		return true
-	}
 	if strings.HasPrefix(local, "_") {
-		return true // an appservice's puppets (the leading underscore is theirs by convention)
+		return contactBridged
 	}
 	for _, m := range bridgeMarks {
 		if strings.Contains(local, m) {
-			return true
+			return contactBridged
 		}
 	}
-	return false
-}
-
-// contacts are the people listed in People: those with a DM. By default only
-// the home server's own people; hidden says how many others there are
-// (other servers and bridges), shown when the user asks (a.peopleAll).
-func (a *App) contacts() []kit.Person {
-	out, _ := a.contactsFor(a.peopleAll)
-	return out
-}
-
-func (a *App) contactsFor(all bool) (out []kit.Person, hidden int) {
-	// Once per frame: the sources list every person seen, thousands in a big
-	// account, and the list, its count and the header each ask.
-	i := 0
-	if all {
-		i = 1
+	if home != "" && server != home {
+		return contactOther
 	}
-	if a.fc.on && a.fc.contactsOK[i] {
-		return a.fc.contacts[i], a.fc.hidden[i]
+	return contactLocal
+}
+
+func (a *App) contactHome() string {
+	_, home, _ := strings.Cut(strings.ToLower(a.src.Me().ID), ":")
+	return home
+}
+
+func (a *App) peopleFilters() (filters contactFilter) {
+	if a.peopleOther {
+		filters |= contactOther
+	}
+	if a.peopleBridged {
+		filters |= contactBridged
+	}
+	return filters
+}
+
+func (filters contactFilter) includes(kind contactFilter) bool { return filters&kind == kind }
+
+// contactsFor builds People cards only for contacts enabled by the filter.
+// A frame can ask with different filters before and after an input event.
+func (a *App) contactsFor(filters contactFilter) (out []kit.Person) {
+	if a.fc.on && a.fc.contactsOK[filters] {
+		return a.fc.contacts[filters]
 	}
 	defer func() {
 		if a.fc.on {
-			a.fc.contacts[i], a.fc.contactsOK[i], a.fc.hidden[i] = out, true, hidden
+			a.fc.contacts[filters], a.fc.contactsOK[filters] = out, true
 		}
 	}()
 	// When the user last chatted with each person: the last activity of
@@ -119,19 +132,16 @@ func (a *App) contactsFor(all bool) (out []kit.Person, hidden int) {
 			lastChat[r.Partner] = r.LastActivity
 		}
 	}
+	home := a.contactHome()
 	for _, p := range a.src.People() {
-		if !p.Contact {
-			continue
-		}
-		if !all && a.outsideHome(p.ID) {
-			hidden++
+		if !p.Contact || !filters.includes(contactKind(p.ID, home)) {
 			continue
 		}
 		kp := a.kitPerson(p)
 		kp.LastChat = lastChat[p.ID]
 		out = append(out, kp)
 	}
-	return out, hidden
+	return out
 }
 
 func (a *App) profile(id string) *kit.ProfileSpec {

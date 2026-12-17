@@ -127,7 +127,8 @@ type App struct {
 	upd              updateDialog             // an update found (updates.go)
 	fwd              forwardDialog            // "Forward" (forward.go)
 	trail            navHistory               // back and forward (nav.go)
-	peopleAll        bool                     // People also lists other servers and bridges (convert.go)
+	peopleOther      bool                     // include other homeservers in People
+	peopleBridged    bool                     // include recognized bridge accounts in People
 	phoneNav         *ui.Router               // a phone's pages: the lists, and the room over them (phonenav.go)
 	navSeen          string                   // the router's page as the app last saw it
 	roomX, roomXPrev float32                  // where the room's page was in the last two frames (phonenav.go: a swipe back that is let go)

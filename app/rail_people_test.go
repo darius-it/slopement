@@ -96,12 +96,12 @@ func TestRailPeopleOpensFromChatsAndCommunities(t *testing.T) {
 					t.Fatalf("%s: missing Start a chat action", scope.name)
 				}
 				snap(t, "rail-people-"+tc.name+"-"+scope.name+"-open", tt)
-				click("Show other servers and bridges (4)")
-				if !a.peopleAll || !tt.HasText("Only my server") || !tt.HasText("Jun") {
+				click(otherServersLabel)
+				if !a.peopleOther || !tt.HasText("Jun") {
 					t.Fatalf("%s: external contacts did not appear", scope.name)
 				}
-				click("Only my server")
-				if a.peopleAll || tt.HasText("Jun") {
+				click(otherServersLabel)
+				if a.peopleOther || tt.HasText("Jun") {
 					t.Fatalf("%s: external contacts stayed visible", scope.name)
 				}
 				tt.ClickAt(start.Bounds.X+start.Bounds.W/2, start.Bounds.Y+start.Bounds.H/2)
@@ -183,7 +183,7 @@ func TestRailPeopleWithSidebarHidden(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Start a chat"); a.view != viewPeople || !ok {
 		t.Fatal("New Message did not open People with the sidebar hidden")
 	}
-	if tt.HasText("Show other servers and bridges (0)") || tt.HasText("Only my server") {
+	if tt.HasText(otherServersLabel) || tt.HasText(bridgedContactsLabel) {
 		t.Fatal("People exposed a filter without any external contacts")
 	}
 }

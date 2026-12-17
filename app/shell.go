@@ -69,9 +69,9 @@ func (a *App) desktop(c *ui.Context) {
 		}
 	}
 	dockPanel := w-listWidth >= desktopRoomWidth+sidePanelWidth(a.panel)
-	// A narrow Rail main pane has room for the People actions on two rows.
-	const peopleHeaderMinWidth = 520
-	narrowPeople := nav == kit.NavRail && w-listWidth < peopleHeaderMinWidth
+	// Keep Start a chat in the title row when the contact filters need more room.
+	const peopleHeaderMinWidth = 600
+	narrowPeople := w-listWidth < peopleHeaderMinWidth
 	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		switch nav {
 		case kit.NavTabs:
