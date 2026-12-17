@@ -62,6 +62,13 @@ func (a *App) nameColorEditorView(c *ui.Context) {
 	if kit.Compact(c) {
 		kit.Sheet(c, &d.sheet, "Custom name colour", body)
 	} else {
-		kit.Dialog(c, &d.sheet.Open, "Custom name colour", 360, body)
+		_, height := c.Size()
+		top, _, bottom, _ := c.SafeArea()
+		kit.Dialog(c, &d.sheet.Open, "Custom name colour", 360, func() {
+			// Leave room for the dialog margins, padding, heading and gap.
+			// The visual picker keeps its own height; scroll it on short desktops.
+			ui.Scroll(c.Key("colour-editor")).MinHeight(0).
+				MaxHeight(max(0, height-top-bottom-2*kit.S4-3*kit.S5-kit.S6)).Children(body)
+		})
 	}
 }

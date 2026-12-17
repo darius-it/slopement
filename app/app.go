@@ -197,6 +197,10 @@ type App struct {
 	profileMsg   string // the message whose sender's card is open
 	leave        kit.SheetState
 	leaving      string
+
+	railProfileMounted bool   // the unified anchor was built in the current pass
+	railProfileRequest string // self ID for the anchor to consume on its next build
+
 	// The accounts of this device (nil on the mock) and the removal being
 	// confirmed.
 	accounts *Accounts
@@ -477,6 +481,7 @@ func (a *App) View(c *ui.Context) {
 	// Match the tile's presentation for this build. A double-click during
 	// the room build may change fullscreen, but the next build moves the player.
 	videoInOverlay := a.playingVideo != nil && a.playingVideo.fullscreen
+	a.railProfileMounted = false
 	root := ui.Column(c).Fill()
 	root.Children(func() {
 		// The window's controls sit in one thin bar across the top.
@@ -495,6 +500,9 @@ func (a *App) View(c *ui.Context) {
 			a.desktop(c)
 		}
 	})
+	if !a.railProfileMounted {
+		a.railProfileRequest = "" // never reopen after a sidebar or layout change
+	}
 	a.overlays(c)
 	if videoInOverlay {
 		a.videoFullscreenView(c)

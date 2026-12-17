@@ -263,8 +263,14 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   scrolls above it. Avatar, name, and status form one focusable button for the
   anchored profile popup; the Settings gear is separate. The popup focuses the
   custom status on open. Its picture and display name edit in place where the
-  account supports it; the smiley opens the existing emoji picker. The expiry
-  dropdown keeps the editor compact, and saved accounts scroll in short windows.
+  account supports it; the smiley opens the existing emoji picker. A picture
+  can be enlarged without leaving the popup. Pronouns, name colours, and any
+  applicable trust warning sit under a collapsed Profile details row, not in
+  a second profile card. The expiry dropdown keeps the editor compact, and
+  saved accounts scroll in short windows.
+  Your timeline name or picture and your row in Members open the same popup
+  when its footer is present. Docked Members stays open; a modal Members
+  dialog closes so it does not block the editor.
   When the sidebar is hidden or classic controls are enabled, the spaces rail
   holds the account controls.
 - People on desktop: a grid of 168 DIP tiles (avatar 64, name, Online /

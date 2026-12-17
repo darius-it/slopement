@@ -10,8 +10,9 @@ import (
 )
 
 type railProfileDraft struct {
-	status kit.StatusDraft
-	name   *railNameEdit
+	status  kit.StatusDraft
+	name    *railNameEdit
+	details bool
 }
 
 type railNameEdit struct {
@@ -19,9 +20,24 @@ type railNameEdit struct {
 	done bool
 }
 
+// requestRailProfile routes an in-room click only when the unified footer
+// was actually built. Otherwise the caller keeps its original profile route.
+func (a *App) requestRailProfile(c *ui.Context, person string) bool {
+	if !a.railProfileMounted || person == "" || person != a.src.Me().ID {
+		return false
+	}
+	a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
+	a.railProfileRequest = person
+	c.Invalidate() // the footer is built before the room that requested it
+	return true
+}
+
 // Keep the popover's state with its anchor rather than reopening it when
 // the sidebar, layout or account changes.
 func (a *App) railProfileButton(c *ui.Context, me model.Person) {
+	a.railProfileMounted = true
+	requested := a.railProfileRequest == me.ID && me.ID != ""
+	a.railProfileRequest = ""
 	const avatarSize = 36
 	p := kit.Of(c)
 	s := status(me.Status)
@@ -41,19 +57,27 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	})
 	draft := ui.Local(b, me.ID, func() railProfileDraft { return railProfileDraft{} })
 	d := &draft.status
-	if b.Clicked() {
-		if d.Open {
-			d.Open = false
-		} else {
-			if !s.Set(a.now) {
-				s = kit.Status{}
-			}
-			*draft = railProfileDraft{}
-			d.Edit(s)
+	clicked := b.Clicked()
+	switch {
+	case !d.Open && (requested || clicked):
+		if requested {
+			// A timeline label may not take focus and an overlaid
+			// Members row disappears. Use the persistent footer as opener.
+			b.Focus()
 		}
+		if !s.Set(a.now) {
+			s = kit.Status{}
+		}
+		*draft = railProfileDraft{}
+		d.Edit(s)
+	case clicked && !requested:
+		d.Open = false
 	}
 	var input ui.Element
-	ui.PopoverBase(c, b, &d.Open, func(panel ui.Element) {
+	// A centered child dialog is not attached to an element in the popup.
+	// Its mouse presses must not count as a click away from the status draft.
+	modal := a.viewer || a.nameColorEd.sheet.Open || a.verify.Open
+	popup := ui.PopoverBase(c, b, &d.Open, func(panel ui.Element) {
 		panel.Label("Your profile and accounts").Width(328).Margin(kit.S3, 0, 0, 0).
 			Radius(kit.RadiusMd).Background(p.Raised).Border(1, p.Border).
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
@@ -77,11 +101,15 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				a.src.SetStatus(model.Status{})
 				d.Open = false
 			}
+			a.railProfileDetails(c.Key("details"), me, &draft.details)
 			if acc := a.accounts; acc != nil && acc.List != nil {
 				a.savedAccounts(c, &d.Open, acc, me)
 			}
 		})
 	})
+	if modal && popup.Valid() && popup.Dismissed() {
+		d.Open = true
+	}
 	// Record the popover's opener before focusing the field, so Escape can
 	// return focus to the identity after opening with either mouse or keyboard.
 	if d.Open && input.Valid() {
@@ -114,12 +142,14 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 	p := kit.Of(c)
 	_, editable := a.src.(model.Profile)
 	ui.Row(c.Key("identity")).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
+		avatar := a.avatar(me, kit.TouchTarget)
+		avatar.Animate, avatar.Trust = true, trust(me.Trust)
 		if editable {
-			if kit.AvatarEditor(c.Key("picture"), a.avatar(me, kit.TouchTarget)).Shrink(0).FocusRing(true).Clicked() {
+			if kit.AvatarEditor(c.Key("picture"), avatar).Shrink(0).FocusRing(true).Clicked() {
 				a.pickAvatar()
 			}
 		} else {
-			kit.Avatar(c, a.avatar(me, kit.TouchTarget)).AccessHidden(true)
+			kit.Avatar(c, avatar).AccessHidden(true)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(kit.S05).Children(func() {
 			if editable {
@@ -128,7 +158,7 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 					Tooltip("Change display name").FocusRing(true).FocusRingOffset(-2)
 				kit.RowFill(c, b, false)
 				b.Children(func() {
-					railProfileName(c, me.Name).AccessHidden(true)
+					railProfileName(c, me.Name).TextColor(a.colors.Color(p, me.ID)).AccessHidden(true)
 					ui.Icon(c, kit.IconPencil).Size(14, 14).Shrink(0).TextColor(p.TextMuted).AccessHidden(true)
 				})
 				if draft.name != nil {
@@ -138,17 +168,44 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 					draft.name = &railNameEdit{text: me.Name}
 				}
 			} else {
-				railProfileName(c, me.Name).Role(ui.RoleHeading).Tooltip(me.Name)
+				railProfileName(c, me.Name).TextColor(a.colors.Color(p, me.ID)).Role(ui.RoleHeading).Tooltip(me.Name)
 			}
 			ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable().MinWidth(0).SingleLine().Ellipsis("…")
 		})
-		if editable && me.Avatar != "" && kit.IconButton(c.Key("remove-picture"), kit.Ghost, kit.IconTrash, "Remove picture").Shrink(0).Clicked() {
-			a.removeAvatar()
+		ui.Row(c.Key("picture-actions")).Shrink(0).Gap(kit.S05).Children(func() {
+			if strings.HasPrefix(me.Avatar, "mxc://") && kit.IconButton(c.Key("view-picture"), kit.Ghost, kit.IconEye, "View profile picture").HasPopup(ui.PopupDialog).Clicked() {
+				a.openProfilePicture(me.ID)
+			}
+			if editable && me.Avatar != "" && kit.IconButton(c.Key("remove-picture"), kit.Ghost, kit.IconTrash, "Remove picture").Clicked() {
+				a.removeAvatar()
+			}
+		})
+	})
+}
+
+func (a *App) railProfileDetails(c *ui.Context, me model.Person, expanded *bool) {
+	icon := kit.IconChevronR
+	if *expanded {
+		icon = kit.IconChevronD
+	}
+	if profileAction(c.Key("toggle"), icon, "Profile details").Expanded(*expanded).Clicked() {
+		*expanded = !*expanded
+	}
+	if !*expanded {
+		return
+	}
+	p := kit.Of(c)
+	spec := a.profile(me.ID)
+	ui.Column(c.Key("fields")).Gap(kit.S2).PaddingX(kit.S2).Children(func() {
+		if spec.Pronouns != "" {
+			ui.Text(c, "Pronouns: "+spec.Pronouns).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
 		}
-		if kit.Button(c.Key("view-profile"), kit.Ghost, "View profile", nil).Shrink(0).HasPopup(ui.PopupDialog).Clicked() {
-			draft.status.Open = false
-			a.profileOpen, a.profileSheet.Open = me.ID, true
+		if spec.Nickname != "" && spec.Nickname != me.Name {
+			ui.Text(c, "Your nickname: "+spec.Nickname).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
 		}
+		var act kit.ProfileAction
+		kit.ProfileDetails(c, *spec, &act)
+		a.profileActs(me.ID, act)
 	})
 }
 

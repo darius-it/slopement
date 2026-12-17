@@ -1,6 +1,9 @@
 package app
 
 import (
+	"image"
+	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"testing"
@@ -132,25 +135,166 @@ func TestRailPopupWithoutProfileCapability(t *testing.T) {
 	}
 }
 
-func TestRailPopupRestoresViewProfileAction(t *testing.T) {
-	for _, editable := range []bool{false, true} {
-		src := model.Source(mock.New(time.Now()))
-		if editable {
-			src = &railProfileSource{Source: src}
-		}
-		a := New(src, nil)
-		a.nav = kit.NavRail
-		room := a.room
-		tt := ui.NewTester(a.View, 800, 300)
-		settle(tt)
-		clickRail(t, tt, "Account menu")
-		if !tt.Focused("Status") {
-			t.Fatal("View profile displaced status autofocus")
-		}
-		clickRail(t, tt, "View profile")
-		if _, open := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); open || !a.profileSheet.Open || a.profileOpen != src.Me().ID || a.view != viewRoom || a.room != room {
-			t.Fatal("View profile did not replace the popup with the existing own profile card")
-		}
+type railSelfDetailsSource struct {
+	model.Source
+	trust model.Trust
+}
+
+func (s railSelfDetailsSource) Me() model.Person {
+	me := s.Source.Me()
+	me.Pronouns = "they/them"
+	me.Avatar = "mxc://example.invalid/original"
+	me.Trust = s.trust
+	return me
+}
+
+func (s railSelfDetailsSource) Person(id string) (model.Person, bool) {
+	if me := s.Me(); id == me.ID {
+		return me, true
+	}
+	return s.Source.Person(id)
+}
+
+func TestRailPopupShowsOwnDetailsWithoutSecondProfile(t *testing.T) {
+	for _, size := range []struct {
+		label string
+		w, h  int
+	}{{"short", 800, 300}, {"normal", 1100, 700}} {
+		t.Run(size.label, func(t *testing.T) {
+			src := railSelfDetailsSource{Source: mock.New(time.Now())}
+			a := New(src, nil)
+			a.nav = kit.NavRail
+			room := a.room
+			tt := ui.NewTester(a.View, size.w, size.h)
+			settle(tt)
+			clickRail(t, tt, "Account menu")
+			if _, ok := tt.AccessByRole(ui.RoleButton, "View profile"); ok {
+				t.Fatal("Rail still offers a second self-profile surface")
+			}
+			if !tt.Focused("Status") {
+				t.Fatal("profile details displaced status autofocus")
+			}
+			tt.Type("Keep this draft")
+			snap(t, "rail-unified-profile-"+size.label, tt)
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour"); ok {
+				t.Fatal("the colour controls should start collapsed")
+			}
+			clickRail(t, tt, "Profile details")
+			if !tt.HasText("they/them") || a.profileSheet.Open || a.view != viewRoom || a.room != room {
+				t.Fatal("profile details did not show pronouns inline in the current room")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour"); !ok {
+				t.Fatal("profile details lost the custom name colour control")
+			}
+			if size.label == "short" {
+				panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+				tt.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 240)
+				settle(tt)
+			}
+			snap(t, "rail-unified-profile-details-"+size.label, tt)
+			a.colors.Custom = map[string]string{src.Me().ID: "#FF8800"}
+			settle(tt)
+			clickRail(t, tt, "Automatic color")
+			if got := a.colors.Custom[src.Me().ID]; got != "" {
+				t.Fatalf("automatic colour did not clear local custom colour: %q", got)
+			}
+			tt.Key(0, ui.KeyEscape)
+			settle(tt)
+			if !tt.Focused("Account menu") || src.Me().Status.Text != "" {
+				t.Fatal("dismissal did not restore the anchor and leave the draft unsaved")
+			}
+		})
+	}
+}
+
+func TestRailPopupOpensOwnPictureWithoutDiscardingStatus(t *testing.T) {
+	src := railSelfDetailsSource{Source: mock.New(time.Now())}
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 76, G: 109, B: 153, A: 255}), image.Point{}, draw.Src)
+	a.avatars[src.Me().Avatar] = ui.NewBitmap(picture)
+	tt := ui.NewTester(a.View, 800, 300)
+	settle(tt)
+	clickRail(t, tt, "Account menu")
+	tt.Type("Do not discard")
+	clickRail(t, tt, "View profile picture")
+	if !a.viewer || len(a.viewerItems) != 1 || a.viewerItems[0].ID != "avatar:"+src.Me().ID || a.profileSheet.Open {
+		t.Fatal("the existing image viewer did not open directly for the signed-in user")
+	}
+	clickRail(t, tt, "Close")
+	if a.viewer || !tt.Focused("View profile picture") {
+		t.Fatal("clicking Close did not return to the picture button")
+	}
+	clickRail(t, tt, "View profile picture")
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.viewer || !tt.Focused("View profile picture") {
+		t.Fatal("dismissing the viewer did not return to its button in the Rail popup")
+	}
+	clickRail(t, tt, "Save")
+	if got := src.Me().Status.Text; got != "Do not discard" {
+		t.Fatalf("opening the picture lost the status draft: %q", got)
+	}
+}
+
+func TestRailPopupCustomColourAtShortHeight(t *testing.T) {
+	src := mock.New(time.Now())
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	tt := ui.NewTester(a.View, 800, 300)
+	settle(tt)
+	clickRail(t, tt, "Account menu")
+	tt.Type("Keep this draft")
+	clickRail(t, tt, "Profile details")
+	panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+	tt.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 240)
+	settle(tt)
+	clickRail(t, tt, "Custom name colour")
+	if !a.nameColorEd.sheet.Open || a.nameColorEd.id != src.Me().ID || a.profileSheet.Open {
+		t.Fatal("custom colour did not open the existing picker for the signed-in user")
+	}
+	tt.Scroll(400, 150, 0, 400)
+	settle(tt)
+	snap(t, "rail-unified-profile-custom-colour-short", tt)
+	clickRail(t, tt, "Hex")
+	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Type("ff8800")
+	settle(tt)
+	clickRail(t, tt, "Apply colour")
+	if got := a.colors.Custom[src.Me().ID]; got != "#FF8800" {
+		t.Fatalf("short colour picker did not apply the colour: %q", got)
+	}
+	if !tt.Focused("Custom name colour") {
+		_, popup := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+		t.Fatalf("closing the picker did not return to its button: popup=%v anchorFocus=%v statusFocus=%v", popup, tt.Focused("Account menu"), tt.Focused("Status"))
+	}
+	tt.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, -240)
+	settle(tt)
+	clickRail(t, tt, "Save")
+	if got := src.Me().Status.Text; got != "Keep this draft" {
+		t.Fatalf("using the colour picker lost the status draft: %q", got)
+	}
+}
+
+func TestRailPopupPreservesApplicableVerifyAction(t *testing.T) {
+	src := railSelfDetailsSource{Source: mock.New(time.Now()), trust: model.TrustWarning}
+	a := New(src, nil)
+	a.nav, a.verifier = kit.NavRail, &stubVerify{}
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
+	clickRail(t, tt, "Account menu")
+	clickRail(t, tt, "Profile details")
+	if !tt.HasText("Not verified") {
+		t.Fatal("the existing trust warning is missing")
+	}
+	clickRail(t, tt, "Verify")
+	if !a.verify.Open || !tt.HasText("Verify this session") || a.profileSheet.Open {
+		t.Fatal("Verify did not hand off directly to the existing verification dialog")
+	}
+	clickRail(t, tt, "Close")
+	if !tt.Focused("Verify") || a.verify.Open {
+		t.Fatal("closing verification did not return to its Rail profile action")
 	}
 }
 

@@ -388,34 +388,7 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 			})
 		}
 
-		if s.Note != "" {
-			ui.Column(c.Key("note")).Gap(1).Padding(S2, S3).Radius(RadiusMd).Background(p.BgInset).Children(func() {
-				ui.Text(c, "Your note").FontSize(SizeCaption).FontWeight(WeightMedium).TextColor(p.TextMuted)
-				ui.Text(c, s.Note).FontSize(SizeSmall).MaxLines(6)
-			})
-		}
-		if s.Recolor {
-			ui.Column(c.Key("recolor")).Gap(S1).Children(func() {
-				label, selected := "Custom…", s.ColorIndex
-				if s.NameColor != "" {
-					label, selected = s.NameColor, -2 // a custom colour is not a preset
-				}
-				ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Name colour").FontSize(SizeSmall).TextColor(p.TextMuted).Grow(1).SingleLine()
-					a.EditColor = Button(c.Key("custom-colour"), Ghost, label, nil).Label("Custom name colour").Clicked()
-				})
-				if i, ok := ColorDots(c, selected, s.MXID); ok {
-					a.SetColor, a.Color = true, i
-				}
-			})
-		}
-		if s.Trust == TrustWarning {
-			ui.Row(c).Gap(S2).Padding(S2, S3).Radius(RadiusMd).Background(p.DangerSubtl).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, IconShieldX).Size(16, 16).TextColor(p.Danger)
-				ui.Text(c, "Not verified").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.Danger).Grow(1)
-				a.Verify = Button(c, Secondary, "Verify", nil).Height(26).Clicked()
-			})
-		}
+		ProfileDetails(c, s, &a)
 		ui.Row(c).Gap(S2).Children(func() {
 			if s.Self {
 				a.EditStatus = Button(c, Primary, "Edit status", IconSmile).Grow(1).Clicked()
@@ -452,6 +425,41 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 		}
 	})
 	return a
+}
+
+// ProfileDetails draws the optional notes, name colours and trust warning
+// shared by the profile card and the Rail self profile, without the identity
+// header or any status/chat controls.
+func ProfileDetails(c *ui.Context, s ProfileSpec, a *ProfileAction) {
+	p := Of(c)
+	if s.Note != "" {
+		ui.Column(c.Key("note")).Gap(1).Padding(S2, S3).Radius(RadiusMd).Background(p.BgInset).Children(func() {
+			ui.Text(c, "Your note").FontSize(SizeCaption).FontWeight(WeightMedium).TextColor(p.TextMuted)
+			ui.Text(c, s.Note).FontSize(SizeSmall).MaxLines(6)
+		})
+	}
+	if s.Recolor {
+		ui.Column(c.Key("recolor")).Gap(S1).Children(func() {
+			label, selected := "Custom…", s.ColorIndex
+			if s.NameColor != "" {
+				label, selected = s.NameColor, -2 // a custom colour is not a preset
+			}
+			ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Name colour").FontSize(SizeSmall).TextColor(p.TextMuted).Grow(1).SingleLine()
+				a.EditColor = Button(c.Key("custom-colour"), Ghost, label, nil).Label("Custom name colour").Clicked()
+			})
+			if i, ok := ColorDots(c, selected, s.MXID); ok {
+				a.SetColor, a.Color = true, i
+			}
+		})
+	}
+	if s.Trust == TrustWarning {
+		ui.Row(c).Gap(S2).Padding(S2, S3).Radius(RadiusMd).Background(p.DangerSubtl).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, IconShieldX).Size(16, 16).TextColor(p.Danger)
+			ui.Text(c, "Not verified").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.Danger).Grow(1)
+			a.Verify = Button(c, Secondary, "Verify", nil).Height(26).Clicked()
+		})
+	}
 }
 
 func privateDetail(c *ui.Context, title, value, add, edit string, disabled bool) bool {

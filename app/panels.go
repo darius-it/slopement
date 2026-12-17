@@ -53,6 +53,11 @@ func (a *App) roomPanelDialog(c *ui.Context, r model.Room) {
 	kit.Dialog(c, &a.roomPanelOpen, sidePanelTitle(a.panel), sidePanelWidth(a.panel)+2*kit.S5, func() {
 		ui.Column(c).Height(max(60, min(460, h-120))).Children(func() { a.sidePanelBody(c, r) })
 	})
+	if a.panel == panelMembers && a.railProfileRequest != "" {
+		// A modal blocks the anchored editor underneath it. Docked members
+		// don't use this dialog and remain open.
+		a.roomPanelOpen = false
+	}
 	if !a.roomPanelOpen {
 		a.panel = panelNone
 	}
@@ -306,7 +311,7 @@ func (a *App) memberRow(c *ui.Context, ps model.Person) {
 			}
 		})
 	})
-	if b.Clicked() {
+	if b.Clicked() && !a.requestRailProfile(c, ps.ID) {
 		a.profileOpen, a.profileSheet.Open = ps.ID, true
 	}
 }

@@ -281,7 +281,9 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 		})
 		if who.Clicked() {
 			if dm {
-				a.profileOpen = partner.ID
+				if !a.requestRailProfile(c, partner.ID) {
+					a.profileOpen = partner.ID
+				}
 			} else {
 				a.togglePanel(panelInfo)
 			}
@@ -400,7 +402,11 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
 		}
 	}
 	ui.Column(c.Key(ev.ID)).Children(func() {
-		a.messageAct(r.ID, ev, m.Media, kit.Message(c, m, &a.colors))
+		act := kit.Message(c, m, &a.colors)
+		if act.Profile && a.requestRailProfile(c, ev.Sender) {
+			return
+		}
+		a.messageAct(r.ID, ev, m.Media, act)
 	})
 }
 

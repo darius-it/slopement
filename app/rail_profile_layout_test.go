@@ -64,7 +64,7 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 						}
 					}
 				}
-				for _, label := range []string{"Remove picture", "View profile", "Change picture", "Status emoji", "Clear status", "Save"} {
+				for _, label := range []string{"Remove picture", "View profile picture", "Profile details", "Change picture", "Status emoji", "Clear status", "Save"} {
 					if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 						t.Errorf("%s is still exposed during name editing", label)
 					}
