@@ -13,10 +13,26 @@ type quietColors struct {
 }
 
 var (
-	highContrast bool
+	highContrast     bool
+	appearanceThemes = map[appearanceKey][2]*ui.Theme{}
 	// usual are both palettes' colors as designed, to go back to.
 	usual = [2]quietColors{quietOf(&Light), quietOf(&DarkPalette)}
 )
+
+type appearanceKey struct {
+	accent   int
+	contrast bool
+}
+
+func selectAppearanceThemes() {
+	key := appearanceKey{accentNow, highContrast}
+	if cached, ok := appearanceThemes[key]; ok {
+		themes = cached
+		return
+	}
+	themes = [2]*ui.Theme{build(&Light, ui.LightTheme()), build(&DarkPalette, ui.DarkTheme())}
+	appearanceThemes[key] = themes
+}
 
 func quietOf(p *Palette) quietColors {
 	return quietColors{p.Border, p.BorderStrong, p.TextMuted, p.TextFaint}
@@ -39,6 +55,5 @@ func SetHighContrast(on bool) {
 		}
 		p.Border, p.BorderStrong, p.TextMuted, p.TextFaint = q.border, q.borderStrong, q.textMuted, q.textFaint
 	}
-	themes[0] = build(&Light, ui.LightTheme())
-	themes[1] = build(&DarkPalette, ui.DarkTheme())
+	selectAppearanceThemes()
 }

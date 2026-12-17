@@ -61,6 +61,7 @@ type prefsState struct {
 	CloseMode                                                  int
 	ShowMaps                                                   bool
 	ClassicRailAccount                                         bool `json:",omitempty"`
+	ExtraContrast                                              bool `json:",omitempty"`
 }
 
 func (p settingsPrefs) state() prefsState {
@@ -68,7 +69,7 @@ func (p settingsPrefs) state() prefsState {
 		!p.receipts, p.typing, p.previewsE2EE, p.previewsDirect,
 		p.gifAutoplay, p.animatedAvatars, p.hideJoins,
 		p.linkPreviews, p.videoPreviews, p.gifPreviews, p.myColor, p.peopleSub, p.glass, p.gifFiles,
-		p.accent, p.uiSize, p.dense, p.usernames, p.jumpLast, p.callMicOff, p.callCamOn, p.callLobby, p.callsAccepted, p.minimizeToTray, p.closeMode, p.showMaps, p.classicRailAccount}
+		p.accent, p.uiSize, p.dense, p.usernames, p.jumpLast, p.callMicOff, p.callCamOn, p.callLobby, p.callsAccepted, p.minimizeToTray, p.closeMode, p.showMaps, p.classicRailAccount, p.extraContrast}
 }
 
 func (p prefsState) prefs() settingsPrefs {
@@ -76,7 +77,7 @@ func (p prefsState) prefs() settingsPrefs {
 		!p.HideReceipts, p.Typing, p.PreviewsE2EE, p.PreviewsDirect,
 		p.GifAutoplay, p.AnimatedAvatars, p.HideJoins,
 		p.LinkPreviews, p.VideoPreviews, p.GifPreviews, p.MyColor, p.PeopleSub, p.Glass, p.GifFiles,
-		p.Accent, p.UISize, p.Dense, p.Usernames, p.JumpLast, p.CallMicOff, p.CallCamOn, p.CallLobby, p.CallsAccepted, p.MinimizeToTray, p.CloseMode, p.ShowMaps, p.ClassicRailAccount}
+		p.Accent, p.UISize, p.Dense, p.Usernames, p.JumpLast, p.CallMicOff, p.CallCamOn, p.CallLobby, p.CallsAccepted, p.MinimizeToTray, p.CloseMode, p.ShowMaps, p.ClassicRailAccount, p.ExtraContrast}
 }
 
 // stateWriter writes the file one write at a time, newest wins.

@@ -445,14 +445,8 @@ func (a *App) View(c *ui.Context) {
 		c.Services().OpenURL(a.openURL)
 		a.openURL = ""
 	}
-	switch a.theme {
-	case 1:
-		kit.ApplyTheme(c, false)
-	case 2:
-		kit.ApplyTheme(c, true)
-	default:
-		kit.Apply(c)
-	}
+	dark := a.theme == 2 || a.theme == 0 && c.Theme().Dark
+	kit.ApplyAppearance(c, dark, a.prefs.extraContrast)
 	if kit.Compact(c) && a.pushed && a.view == viewRoom {
 		// A room on a phone is drawn on its wallpaper: the strips under the
 		// status bar and the home indicator must be that, not the page color.

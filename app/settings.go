@@ -66,6 +66,7 @@ type settingsPrefs struct {
 	// address and the place; maps.go).
 	showMaps           bool
 	classicRailAccount bool
+	extraContrast      bool
 }
 
 // uiSizes are the interface sizes to choose from: the window's zoom.
@@ -233,7 +234,7 @@ func (a *App) settingsPage(c *ui.Context) {
 				}
 			})
 		})
-		group(c, "Size", "Makes everything in the window larger or smaller. Compact timeline brings messages closer together.", func() {
+		group(c, "Accessibility", "Interface size applies to the whole window. System reduced-motion and high-contrast preferences still apply.", func() {
 			ui.Column(c).Padding(kit.S2).Children(func() {
 				names := make([]string, len(uiSizes))
 				for i, s := range uiSizes {
@@ -241,7 +242,7 @@ func (a *App) settingsPage(c *ui.Context) {
 				}
 				kit.Tabs(c.Key("uisize"), &a.prefs.uiSize, names...)
 			})
-			switchRow(c, "Compact timeline", "Less space between messages", &a.prefs.dense)
+			switchRow(c, "Increase contrast", "Make secondary text and borders more distinct", &a.prefs.extraContrast)
 		})
 		// Phones have one layout (the tabs): the choice is for wide windows.
 		if !kit.Compact(c) {
@@ -271,6 +272,7 @@ func (a *App) settingsPage(c *ui.Context) {
 			switchRow(c, "Animate profile pictures", "Off: a GIF picture plays only while the pointer is on it, and in a profile card. On: always.", &a.prefs.animatedAvatars)
 		})
 		group(c, "Timeline events", "", func() {
+			switchRow(c, "Compact timeline", "Less space between messages", &a.prefs.dense)
 			switchRow(c, "Hide joins and leaves", "Lines like “Mira joined” and “Sam left” are not shown in chats", &a.prefs.hideJoins)
 		})
 	case "Notifications":

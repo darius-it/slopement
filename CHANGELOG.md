@@ -8,6 +8,10 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Added
+- Start a chat from People with a full Matrix ID or `@name` on your homeserver.
+- Appearance has an Accessibility group with optional increased contrast.
+
 ### Fixed
 - Quick reactions show when selecting them will remove your reaction. Unconfirmed reactions no longer reappear on restart, and the mock account shows who reacted on hover or keyboard focus.
 - On phones, join an ongoing call from the room and return to it from the chat list. Call controls and the composer stay above the keyboard in both narrow and wide layouts.

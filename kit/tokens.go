@@ -225,8 +225,7 @@ const Font = ""
 var themes [2]*ui.Theme
 
 func init() {
-	themes[0] = build(&Light, ui.LightTheme())
-	themes[1] = build(&DarkPalette, ui.DarkTheme())
+	selectAppearanceThemes()
 }
 
 func build(p *Palette, base *ui.Theme) *ui.Theme {
@@ -313,7 +312,12 @@ func Backdrop(c *ui.Context, col ui.Color) {
 // ApplyTheme is Apply with a theme chosen by the app (a forced light or
 // dark).
 func ApplyTheme(c *ui.Context, dark bool) {
-	SetHighContrast(c.Preferences().HighContrast)
+	ApplyAppearance(c, dark, false)
+}
+
+// ApplyAppearance adds an app contrast override without disabling system contrast.
+func ApplyAppearance(c *ui.Context, dark, extraContrast bool) {
+	SetHighContrast(extraContrast || c.Preferences().HighContrast)
 	c.SetTheme(Theme(dark))
 	c.SetMenuPresentation(ui.PopoverMenus)
 }

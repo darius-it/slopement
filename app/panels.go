@@ -395,10 +395,10 @@ func (a *App) peopleView(c *ui.Context, back bool) {
 				a.peopleAll = !a.peopleAll
 			}
 			if compact { // a phone's header has room for the title and one icon
-				if kit.IconButton(c, kit.Ghost, kit.IconPlus, "Add person").Clicked() {
+				if kit.IconButton(c, kit.Ghost, kit.IconPlus, "Start a chat").Clicked() {
 					a.openAddPerson()
 				}
-			} else if kit.Button(c, kit.Secondary, "Add person", kit.IconPlus).Clicked() {
+			} else if kit.Button(c, kit.Secondary, "Start a chat", kit.IconPlus).Clicked() {
 				a.openAddPerson()
 			}
 		})

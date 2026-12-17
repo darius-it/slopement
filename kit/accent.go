@@ -65,8 +65,7 @@ func SetAccent(i int) {
 	d.OnBubbleOut = ui.Oklch(0.97, 0.015, h).SRGB()
 	d.LinkOnBubble = ui.Oklch(0.86, 0.1, h).SRGB()
 
-	themes[0] = build(&Light, ui.LightTheme())
-	themes[1] = build(&DarkPalette, ui.DarkTheme())
+	selectAppearanceThemes()
 }
 
 // Dense makes the timeline closer: less room between messages and between

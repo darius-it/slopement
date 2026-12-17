@@ -5,8 +5,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/kit"
 	"slopement/model"
@@ -353,6 +355,15 @@ func (a *App) inviteDialogView(c *ui.Context) {
 			// Search as the text changes (one at a time; the latest text is
 			// searched again when an answer was for an older one).
 			q := strings.TrimSpace(d.Query)
+			if d.Chat {
+				if target := directChatID(q, a.src.Me().ID); target != "" {
+					if kit.Button(c.Key("direct:"+target), kit.Secondary, "Message "+target, kit.IconMessage).Clicked() && d.Sheet.Open {
+						a.pickPerson(rm, model.Person{ID: target})
+					}
+					return
+				}
+				ui.Text(c, "Search your homeserver’s directory, or enter a Matrix ID. Use @name for someone on your own server.").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
+			}
 			if d.Sheet.Open && q != d.Asked && !d.Busy {
 				d.Found, d.Err, d.Sent = nil, "", ""
 				if len(q) < 2 {
@@ -412,6 +423,28 @@ func (a *App) inviteDialogView(c *ui.Context) {
 	} else {
 		kit.Dialog(c, &d.Sheet.Open, title, 460, body)
 	}
+}
+
+func directChatID(query, self string) string {
+	if !strings.HasPrefix(query, "@") || strings.ContainsFunc(query, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	}) {
+		return ""
+	}
+	if !strings.Contains(query, ":") {
+		_, server, err := id.UserID(self).ParseAndValidateRelaxed()
+		if err != nil {
+			return ""
+		}
+		query += ":" + server
+		if _, _, err := id.UserID(query).ParseAndValidateStrict(); err != nil {
+			return ""
+		}
+	}
+	if local, _, err := id.UserID(query).ParseAndValidateRelaxed(); err != nil || local == "" || query == self {
+		return ""
+	}
+	return query
 }
 
 // pickPerson invites the person chosen, or opens a chat with them.
