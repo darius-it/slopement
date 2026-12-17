@@ -42,8 +42,11 @@ func TestSettingsAccountProfileEditorsFollowLayout(t *testing.T) {
 			tt := ui.NewTester(a.View, tc.width, 700)
 			settle(tt)
 			clickRail(t, tt, "Settings")
-			if a.view != viewSettings || !tt.HasText(src.Me().ID) || !tt.HasText(src.Me().Name) || !tt.HasText("Reading now") {
-				t.Fatal("Settings must show the current identity and status")
+			if a.view != viewSettings || !tt.HasText(src.Me().ID) {
+				t.Fatal("Account settings must identify the current sign-in")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleHeading, "Profile"); ok != tc.edit || tt.HasText("Reading now") != tc.edit {
+				t.Fatal("only fallback layouts should show the Profile group and status in Settings")
 			}
 			for _, label := range []string{"Set a status", "Change picture", "Save name", "Remove picture"} {
 				if _, ok := tt.AccessByRole(ui.RoleButton, label); ok != tc.edit {
@@ -54,7 +57,7 @@ func TestSettingsAccountProfileEditorsFollowLayout(t *testing.T) {
 				t.Errorf("Display name editor present = %v; want %v", ok, tc.edit)
 			}
 			if !tc.edit {
-				snap(t, "rail-settings-read-only-account", tt)
+				snap(t, "rail-settings-account", tt)
 			}
 			clickRail(t, tt, "Log out")
 			if !a.removeAccount.Open || a.removing != src.Me().ID || removed != "" {

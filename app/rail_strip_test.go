@@ -255,7 +255,7 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(tt)
-			for _, text := range []string{me.ID, "Reading now", "@kai:example.org", "@kai:example.net", "Current"} {
+			for _, text := range []string{me.ID, "Reading now"} {
 				if !slices.Contains(tt.Texts(), text) {
 					t.Fatalf("the avatar popup does not immediately show %q", text)
 				}
@@ -276,6 +276,11 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		tt.SetSize(1100, 700)
 		settle(tt)
 		snap(t, "rail-inline-profile-wide-"+mode, tt)
+		clickRail(t, tt, "Switch account")
+		if !slices.Contains(tt.Texts(), "Current") || !slices.Contains(tt.Texts(), "@kai:example.net") {
+			t.Fatal("the submenu must show the current marker and full account IDs")
+		}
+		snap(t, "rail-account-submenu-wide-"+mode, tt)
 		row, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.org")
 		tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 		settle(tt)
@@ -287,6 +292,7 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		}
 		switched = ""
 		open()
+		clickRail(t, tt, "Switch account")
 		err = tt.Click("Log out of @kai:example.net")
 		settle(tt)
 		if err != nil || a.removing != "@kai:example.net" || !a.removeAccount.Open || removed != "" || switched != "" {
@@ -297,12 +303,11 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		open()
 		tt.SetSize(800, 300)
 		settle(tt)
-		short, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
-		tt.Scroll(short.Bounds.X+short.Bounds.W/2, short.Bounds.Y+short.Bounds.H/2, 0, 400)
-		settle(tt)
+		clickRail(t, tt, "Switch account")
+		short, _ := tt.AccessByRole(ui.RolePopup, "Saved accounts")
 		account, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.net")
 		if account.Bounds.Y < short.Bounds.Y || account.Bounds.Y+account.Bounds.H > short.Bounds.Y+short.Bounds.H {
-			t.Fatalf("the lower account was not brought fully into view by scrolling: %v inside %v", account.Bounds, short.Bounds)
+			t.Fatalf("the lower account is not fully visible: %v inside %v", account.Bounds, short.Bounds)
 		}
 		for i := 0; i < 20 && !tt.Focused("Switch to @kai:example.net"); i++ {
 			tt.Key(0, ui.KeyTab)

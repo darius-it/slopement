@@ -51,14 +51,52 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 	jump := open()
 	tt.Type("Keep this draft")
 	snap(t, "rail-switch-account-entry-short", tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Add account"); ok {
+		t.Fatal("saved account actions should appear only in the submenu")
+	}
+	tt.Move(jump.X+jump.W/2, jump.Y+jump.H/2)
+	settle(tt)
+	menu, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts")
+	if !ok || menu.Bounds.X < jump.X+jump.W || menu.Bounds.X+menu.Bounds.W > 800 || menu.Bounds.Y < 0 || menu.Bounds.Y+menu.Bounds.H > 300 {
+		t.Fatalf("hover should reveal a submenu beside the trigger inside the short viewport: %v, trigger %v", menu.Bounds, jump)
+	}
+	if !tt.Focused("Status") {
+		t.Fatal("hovering must not take focus from the status draft")
+	}
+	for x := jump.X + jump.W - 1; x < menu.Bounds.X+16; x++ {
+		tt.Move(x, jump.Y+jump.H/2)
+		tt.Advance(12 * time.Millisecond)
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts"); !ok {
+		t.Fatal("submenu closed while crossing from the trigger to its panel")
+	}
+	snap(t, "rail-switch-account-picker-hover-short", tt)
+	field, _ := tt.AccessByRole(ui.RoleTextField, "Status")
+	tt.Move(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts"); ok || !tt.Focused("Status") {
+		t.Fatal("a hover-only submenu must close when the pointer leaves both surfaces")
+	}
+	tt.Move(jump.X+jump.W/2, jump.Y+jump.H/2)
+	settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts"); ok || !tt.Focused("Status") {
+		t.Fatal("Escape should dismiss only the hovered submenu and leave Status focused")
+	}
+	tt.Type("!")
+	if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); field.Value != "Keep this draft!" {
+		t.Fatalf("immediate typing after Escape lost the draft or focus: %q", field.Value)
+	}
 	tt.ClickAt(jump.X+jump.W/2, jump.Y+jump.H/2)
 	settle(tt)
-	panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+	panel, _ := tt.AccessByRole(ui.RolePopup, "Saved accounts")
 	row, ok := tt.AccessByRole(ui.RoleButton, "Switch to "+other)
 	if !ok || row.Bounds.H <= 0 || row.Bounds.Y < panel.Bounds.Y || row.Bounds.Y+row.Bounds.H > panel.Bounds.Y+panel.Bounds.H || !tt.Focused("Switch to "+other) {
-		t.Fatalf("Switch account did not reveal and focus the existing saved account row: %v in %v", row.Bounds, panel.Bounds)
+		t.Fatalf("Switch account did not reveal and focus the adjacent saved account row: %v in %v", row.Bounds, panel.Bounds)
 	}
-	if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); field.Value != "Keep this draft" || a.profileSheet.Open || switched != "" {
+	if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); field.Value != "Keep this draft!" || a.profileSheet.Open || switched != "" {
 		t.Fatal("revealing saved accounts lost the draft, opened a second profile, or switched prematurely")
 	}
 	snap(t, "rail-switch-account-picker-short", tt)
@@ -82,6 +120,55 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 	}
 	clickRail(t, tt, "Manage accounts")
 	if !tt.Focused("Add account") {
-		t.Fatal("a single-account sign-in should jump directly to Add account")
+		t.Fatal("the single-account submenu should focus Add account")
+	}
+}
+
+func TestRailAccountSubmenuKeyboardAndScroll(t *testing.T) {
+	src := mock.New(time.Now())
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	var entries []AccountEntry
+	for _, host := range []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"} {
+		entries = append(entries, AccountEntry{User: "@kai:" + host + ".invalid"})
+	}
+	added := false
+	a.SetAccounts(&Accounts{List: func() []AccountEntry { return entries }, Switch: func(string) { t.Fatal("unexpected switch") }, Add: func() { added = true }})
+	tt := ui.NewTester(a.View, int(kit.CompactWidth), 300)
+	settle(tt)
+	clickRail(t, tt, "Account menu")
+	for i := 0; i < 4 && !tt.Focused("Switch account"); i++ {
+		tt.Key(ui.Shift, ui.KeyTab)
+		settle(tt)
+	}
+	if !tt.Focused("Switch account") {
+		t.Fatal("the account submenu trigger should be reachable from the status field")
+	}
+	tt.Key(0, ui.KeyRight)
+	settle(tt)
+	if !tt.Focused("Switch to @kai:one.invalid") {
+		t.Fatal("Right arrow from the trigger should focus the first saved account")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts"); ok || !tt.Focused("Switch account") {
+		t.Fatalf("Escape should close the keyboard-opened submenu and restore focus to its trigger: menu open=%v, trigger focused=%v, status focused=%v, footer focused=%v", ok, tt.Focused("Switch account"), tt.Focused("Status"), tt.Focused("Account menu"))
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	menu, ok := tt.AccessByRole(ui.RolePopup, "Saved accounts")
+	r := menu.Bounds
+	if !ok || r.W <= 0 || r.H <= 0 || r.X+r.W > kit.CompactWidth || r.Y+r.H > 300 {
+		t.Fatalf("a long account menu must fit at the shortest tested desktop size: %v", r)
+	}
+	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 500)
+	settle(tt)
+	add, ok := tt.AccessByRole(ui.RoleButton, "Add account")
+	if !ok || add.Bounds.Y < r.Y || add.Bounds.Y+add.Bounds.H > r.Y+r.H {
+		t.Fatalf("scrolling should bring Add account fully into view: %v in %v", add.Bounds, r)
+	}
+	clickRail(t, tt, "Add account")
+	if !added {
+		t.Fatal("Add account did not respond after scrolling")
 	}
 }

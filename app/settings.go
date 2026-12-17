@@ -173,47 +173,48 @@ func (a *App) settingsPage(c *ui.Context) {
 	}
 	switch a.settings {
 	case "Account":
-		group(c, "Profile", "", func() {
-			ui.Row(c).Padding(kit.S3).Gap(kit.S4).AlignItems(ui.Center).Children(func() {
-				if editProfile {
+		if editProfile {
+			group(c, "Profile", "", func() {
+				ui.Row(c).Padding(kit.S3).Gap(kit.S4).AlignItems(ui.Center).Children(func() {
 					if kit.AvatarEditor(c, a.avatar(me, 64)).Clicked() {
 						a.pickAvatar()
 					}
-				} else {
-					kit.Avatar(c, a.avatar(me, 64)).AccessHidden(true)
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, me.Name).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold)
-					ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
-					if me.Status.Set(a.now) {
-						kit.StatusLine(c, status(me.Status), a.now, true) // your own: with when it clears
-					}
-				})
-				if editProfile && kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
-					a.statusDraft.Edit(status(me.Status))
-				}
-			})
-			// The name, and the picture's removal: only where the account can change them.
-			if _, ok := a.src.(model.Profile); editProfile && ok {
-				if !a.nameLoaded {
-					a.nameDraft, a.nameLoaded = me.Name, true
-				}
-				ui.Column(c).Padding(0, kit.S3, kit.S3, kit.S3).Gap(kit.S2).Children(func() {
-					in := kit.TextField(c.Key("myname"), &a.nameDraft, "Display name", me.Name)
-					ui.Row(c).Gap(kit.S2).Children(func() {
-						name := strings.TrimSpace(a.nameDraft)
-						canSave := !a.nameSaving && name != "" && name != me.Name
-						if (kit.Button(c, kit.Primary, "Save name", nil).Disabled(!canSave).Clicked() || in.Submitted()) && canSave {
-							a.saveName(name, nil)
-						}
-						if me.Avatar != "" && kit.Button(c, kit.Ghost, "Remove picture", nil).Clicked() {
-							a.removeAvatar()
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, me.Name).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold)
+						ui.Text(c, me.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
+						if me.Status.Set(a.now) {
+							kit.StatusLine(c, status(me.Status), a.now, true) // your own: with when it clears
 						}
 					})
+					if kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
+						a.statusDraft.Edit(status(me.Status))
+					}
 				})
-			}
-		})
+				// The name, and the picture's removal: only where the account can change them.
+				if _, ok := a.src.(model.Profile); ok {
+					if !a.nameLoaded {
+						a.nameDraft, a.nameLoaded = me.Name, true
+					}
+					ui.Column(c).Padding(0, kit.S3, kit.S3, kit.S3).Gap(kit.S2).Children(func() {
+						in := kit.TextField(c.Key("myname"), &a.nameDraft, "Display name", me.Name)
+						ui.Row(c).Gap(kit.S2).Children(func() {
+							name := strings.TrimSpace(a.nameDraft)
+							canSave := !a.nameSaving && name != "" && name != me.Name
+							if (kit.Button(c, kit.Primary, "Save name", nil).Disabled(!canSave).Clicked() || in.Submitted()) && canSave {
+								a.saveName(name, nil)
+							}
+							if me.Avatar != "" && kit.Button(c, kit.Ghost, "Remove picture", nil).Clicked() {
+								a.removeAvatar()
+							}
+						})
+					})
+				}
+			})
+		}
 		group(c, "", "", func() {
+			if !editProfile {
+				ui.Text(c, me.ID).Padding(kit.S2).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
+			}
 			if a.accounts != nil && a.accounts.Remove != nil {
 				if kit.ChoiceRow(c, kit.IconLogOut, "Log out", "Keeps your keys backed up if key storage is on").Clicked() {
 					a.removing, a.removeAccount.Open = me.ID, true

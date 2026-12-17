@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -72,7 +73,9 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	case clicked && !requested:
 		d.Open = false
 	}
-	var statusInput, nameInput, accountAction ui.Element
+	var statusInput, nameInput, accountTrigger ui.Element
+	var entries []AccountEntry
+	acc := a.accounts
 	var cleared bool
 	nameFinished := draft.name != nil && draft.name.done
 	// A centered child dialog is not attached to an element in the popup.
@@ -84,9 +87,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
-			acc := a.accounts
-			var entries []AccountEntry
-			var switchable, jumpToAccounts bool
+			var switchable bool
 			if acc != nil && acc.List != nil {
 				entries = acc.List()
 				for _, e := range entries {
@@ -94,15 +95,13 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				}
 			}
 			nameInput = a.railProfileIdentity(c, me, draft)
-			// Keep the primary status actions in view on short windows while
-			// the inline name field takes up the header. The same saved
-			// account rows remain available below the profile details.
+			// Keep the primary status actions in view while editing the name.
 			if !nameInput.Valid() && acc != nil && acc.List != nil && (switchable || acc.Add != nil || acc.Remove != nil && len(entries) > 0) {
 				label := "Manage accounts"
 				if switchable {
 					label = "Switch account"
 				}
-				jumpToAccounts = profileAction(c.Key("go-to-accounts"), kit.IconUsers, label).Clicked()
+				accountTrigger = profileAction(c.Key("switch-accounts"), kit.IconUsers, label, true)
 			}
 			var act kit.StatusAction
 			act, statusInput = kit.StatusFields(c, d, a.now, true)
@@ -117,12 +116,6 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				cleared = true
 			}
 			a.railProfileDetails(c.Key("details"), me)
-			if acc != nil && acc.List != nil {
-				target := a.savedAccounts(c, &d.Open, acc, entries, me)
-				if jumpToAccounts {
-					accountAction = target
-				}
-			}
 		})
 	})
 	if modal && popup.Valid() && popup.Dismissed() {
@@ -132,14 +125,17 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	// return focus to the identity after opening with either mouse or keyboard.
 	if d.Open {
 		switch {
-		case accountAction.Valid():
-			accountAction.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter}).Focus()
 		case cleared || nameFinished:
 			statusInput.Focus()
 		case nameInput.Valid():
 			nameInput.AutoFocus()
 		default:
 			statusInput.AutoFocus()
+		}
+		// Build after the profile panel registers Escape, so the child gets
+		// the first Escape even when hover left focus in the status field.
+		if accountTrigger.Valid() && !modal {
+			a.railAccountsPopover(c, accountTrigger, popup, &d.Open, acc, entries, me)
 		}
 	}
 }
@@ -232,22 +228,94 @@ func railProfileName(c *ui.Context, name string) ui.Element {
 	return ui.Text(c, name).MinWidth(0).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).SingleLine().Ellipsis("…")
 }
 
-func profileAction(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+func profileAction(c *ui.Context, icon *ui.SVG, label string, submenu bool) ui.Element {
 	p := kit.Of(c)
 	b := ui.ButtonBase(c).Height(32).Radius(kit.RadiusSm).PaddingX(kit.S2).Gap(kit.S2).
 		AlignItems(ui.Center).Justify(ui.Start).Label(label).FocusRing(true).FocusRingOffset(-2)
 	kit.RowFill(c, b, false)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(16, 16).TextColor(p.TextMuted)
-		ui.Text(c, label).FontSize(kit.SizeBody).TextColor(p.Text).AccessHidden(true)
+		ui.Text(c, label).Grow(1).FontSize(kit.SizeBody).TextColor(p.Text).AccessHidden(true)
+		if submenu {
+			ui.Icon(c, kit.IconChevronR).Size(16, 16).TextColor(p.TextMuted).AccessHidden(true)
+		}
 	})
 	return b
+}
+
+type railAccountsMenu struct {
+	open, explicit, suppressHover bool
+	leaveAt                       time.Time
+}
+
+func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) {
+	state := ui.Local(trigger, me.ID, func() railAccountsMenu { return railAccountsMenu{} })
+	// A trigger scrolled out of the profile must not leave a floating menu.
+	r, p := trigger.Bounds(), profile.Bounds()
+	if r.H > 0 && (r.Y < p.Y || r.Y+r.H > p.Y+p.H) {
+		*state = railAccountsMenu{}
+	}
+	hover := trigger.Hovered()
+	if !hover {
+		state.suppressHover = false
+	}
+	activate := trigger.Clicked() || trigger.Shortcut(0, ui.KeyRight) || trigger.Shortcut(0, ui.KeyDown)
+	if activate {
+		if state.open && state.explicit {
+			*state = railAccountsMenu{suppressHover: hover}
+		} else {
+			*state = railAccountsMenu{open: true, explicit: true}
+		}
+	} else if hover && !state.suppressHover {
+		state.open = true
+	}
+	trigger.HasPopup(ui.PopupDialog).Expanded(state.open)
+	var first ui.Element
+	colors := kit.Of(c)
+	menu := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
+		panel.Label("Saved accounts").Width(288).
+			AttachTo(trigger, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(0, 0, 0, kit.S3).
+			Radius(kit.RadiusMd).Background(colors.Raised).Border(1, colors.Border).
+			Shadow(0, 12, 32, -6, colors.Shadow)
+		ui.Scroll(c.Key("account-rows")).MinHeight(0).Padding(kit.S2).Gap(kit.S1).Children(func() {
+			first = a.savedAccounts(c, open, acc, entries, me)
+		})
+	})
+	if !menu.Valid() {
+		return
+	}
+	if menu.Shortcut(0, ui.KeyEscape) || menu.Shortcut(0, ui.KeyLeft) || menu.Dismissed() {
+		if menu.FocusWithin() && !menu.PressedOutside() {
+			trigger.Focus()
+		}
+		*state = railAccountsMenu{suppressHover: hover}
+		c.Invalidate()
+		return
+	}
+	if activate && state.open && *open && first.Valid() {
+		first.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest}).Focus()
+	}
+	// Match a submenu's pointer travel: keep the small gap traversable,
+	// without repeatedly scheduling frames while the pointer is stationary.
+	if hover || menu.Hovered() || menu.FocusWithin() || state.explicit {
+		state.leaveAt = time.Time{}
+	} else {
+		const travel = 300 * time.Millisecond
+		if state.leaveAt.IsZero() {
+			state.leaveAt = c.Now().Add(travel)
+		}
+		if delay := state.leaveAt.Sub(c.Now()); delay > 0 {
+			c.After(delay)
+		} else {
+			*state = railAccountsMenu{}
+			c.Invalidate()
+		}
+	}
 }
 
 func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) ui.Element {
 	p := kit.Of(c)
 	var firstSwitch, firstLogout, add ui.Element
-	ui.Box(c).Height(1).MarginY(kit.S1).Background(p.Border)
 	ui.Text(c, "Saved accounts").Role(ui.RoleHeading).PaddingX(kit.S2).
 		FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted)
 	for _, e := range entries {
@@ -296,7 +364,7 @@ func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []
 		})
 	}
 	if acc.Add != nil {
-		add = profileAction(c.Key("add"), kit.IconPlus, "Add account")
+		add = profileAction(c.Key("add"), kit.IconPlus, "Add account", false)
 		if add.Clicked() {
 			*open = false
 			acc.Add()

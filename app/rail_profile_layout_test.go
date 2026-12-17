@@ -81,7 +81,6 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				tt.Scroll(x, y, 0, 400)
 				settle(tt)
 				bounds(ui.RoleButton, "Custom name colour")
-				bounds(ui.RoleButton, "Add account")
 				snap(t, "rail-inline-profile-avatar-name-edit-details-"+strconv.Itoa(height), tt)
 				tt.Scroll(x, y, 0, -400)
 				settle(tt)
@@ -97,6 +96,13 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				if src.Me().Name != want || src.removals != 0 || a.profileSheet.Open || src.Me().Status.Text != "" {
 					t.Fatalf("%s caused an unintended change: name=%q avatar removals=%d status=%q", action, src.Me().Name, src.removals, src.Me().Status.Text)
 				}
+				clickAt("Manage accounts")
+				if !tt.Focused("Add account") {
+					t.Fatal("the account action should be usable after closing the name editor")
+				}
+				tt.Key(0, ui.KeyEscape)
+				settle(tt)
+				verifyStatus()
 			}
 			clickAt("Save")
 			if got := src.Me().Status.Text; got != "Keep my status draft" {
