@@ -87,7 +87,7 @@ func (a *App) lostByRouter(width float32) float32 {
 func (a *App) backToPhoneLists() {
 	a.pushed = false
 	if a.view == viewRoom && a.phoneTab == phoneInboxTab {
-		a.openUnreadInbox()
+		a.openCompactInbox()
 	}
 }
 

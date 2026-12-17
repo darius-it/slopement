@@ -44,6 +44,9 @@ func (a *App) here() place {
 // history's current one, so it adds nothing; one reached after going back
 // drops the stops that were ahead, as a browser does. Call it each frame.
 func (a *App) navTrack() {
+	if a.view == viewUnreadInbox {
+		return // the compact tab is reached through the tab bar, not desktop history
+	}
 	h := a.here()
 	n := &a.trail
 	if len(n.stops) == 0 {

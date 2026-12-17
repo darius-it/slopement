@@ -19,7 +19,7 @@ func (a *App) readStep(r model.Room, rows []trow, ls *ui.ListState) {
 	if r.Unread == 0 && r.Mentions == 0 {
 		return
 	}
-	if a.view != viewRoom || r.ID != a.room || !ls.AtEnd() {
+	if a.view != viewRoom || a.unreadPopup.open || r.ID != a.room || !ls.AtEnd() {
 		return
 	}
 	if a.win != nil && !a.win.IsFocused() {

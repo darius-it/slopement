@@ -117,8 +117,8 @@ func (a *App) desktopNotice(n model.Notice, silent, images bool) {
 // noticeConversationShown checks presentation, not whether a particular row
 // is clipped or scrolled out of view.
 func (a *App) noticeConversationShown(n model.Notice) bool {
-	// Compact Back retains the selection; the full-window viewer covers it.
-	if a.view != viewRoom || a.room != n.Room || (a.narrow && !a.pushed) || a.viewer {
+	// Compact Back retains the selection; the viewer and Inbox cover it.
+	if a.view != viewRoom || a.room != n.Room || (a.narrow && !a.pushed) || a.viewer || a.unreadPopup.open {
 		return false
 	}
 	if !a.threadsOn() || n.ThreadRoot == "" {

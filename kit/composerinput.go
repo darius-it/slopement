@@ -81,6 +81,9 @@ func (st *ComposerState) Complete(startRune int, it SuggestItem) {
 // or Edit the user types at once.
 func (st *ComposerState) Focus() { st.wantFocus = true }
 
+// Focused reports whether the composer's editor has the keyboard.
+func (st *ComposerState) Focused(c *ui.Context) bool { return st.field.Focused(c) }
+
 // insertPlain puts plain text at the caret (over the selection).
 func (st *ComposerState) insertPlain(s string) {
 	st.ensureDoc()
@@ -182,7 +185,7 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 	// MyGo clips an element's children, not its own custom paint. Wrap the
 	// rich editor so scrolled draft text cannot paint over the timeline.
 	return ui.Column(c).Grow(1).MinWidth(0).Height(h).Clip().Children(func() {
-		ed := rich.EditorBase(c.Key("text"), st.doc, options).Height(h).MinWidth(0)
+		ed := rich.EditorBase(c.Key("text"), st.doc, options).Height(h).MinWidth(0).Bind(&st.field)
 		// With predictions off, iOS shows its Passwords shortcut instead.
 		ed.Capitalize(ui.CapitalizeSentences).Autocorrect(true).Autofill(ui.AutofillNone)
 		st.pullDoc()

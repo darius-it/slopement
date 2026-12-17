@@ -36,11 +36,8 @@ func (a *App) railSearchRow(c *ui.Context) {
 
 func (a *App) badgedInboxButton(c *ui.Context) {
 	count := a.inboxCount()
-	b := kit.IconButton(c.Key("rail-inbox"), kit.Ghost, kit.IconInbox, "Open unread inbox").
-		Label(inboxRailLabel(count)).AccessSelected(a.view == viewUnreadInbox)
-	if a.view == viewUnreadInbox {
-		b.Background(kit.Of(c).AccentSubtle)
-	}
+	b := kit.IconButton(c.Key("rail-inbox"), kit.Ghost, kit.IconInbox, unreadInboxHint()).
+		Label(inboxRailLabel(count)).KeyShortcuts(unreadInboxMods, unreadInboxKey)
 	if count.unread > 0 || count.mentions > 0 {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(-1).Left(2).PassThrough().AccessHidden(true).Children(func() {
@@ -53,7 +50,7 @@ func (a *App) badgedInboxButton(c *ui.Context) {
 		})
 	}
 	if b.Clicked() {
-		a.openUnreadInbox()
+		a.openUnreadInbox(c)
 	}
 }
 

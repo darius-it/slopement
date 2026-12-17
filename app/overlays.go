@@ -10,6 +10,7 @@ import (
 // overlays are the dialogs, sheets and popovers any screen can open.
 func (a *App) overlays(c *ui.Context) {
 	a.switcherOverlay(c)
+	a.unreadInboxPopup(c)
 
 	me := a.src.Me()
 	switch act := kit.StatusEditor(c, &a.statusDraft, a.avatar(me, 0), me.Name, a.now); {

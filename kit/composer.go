@@ -53,6 +53,7 @@ type ComposerState struct {
 	doc       *rich.Document
 	synced    string
 	wantFocus bool
+	field     ui.Handle
 	fieldH    float32 // the field's height last frame
 
 	// OnPick, set by the app, takes a suggestion at once when Tab picks it,

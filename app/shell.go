@@ -98,8 +98,6 @@ func (a *App) main(c *ui.Context, dockPanel bool) {
 			a.settingsView(c, false)
 		case viewSearch:
 			a.searchView(c, false)
-		case viewUnreadInbox:
-			a.unreadInboxView(c)
 		default:
 			r, ok := a.roomByID(a.room)
 			if !ok {
@@ -234,7 +232,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 			}
 		}
 		if kit.RailItem(c, kit.RailItemData{ID: "chats", Name: "Chats", Icon: kit.IconMessage, Mention: mentions},
-			a.community == "" && a.view != viewSettings && a.view != viewUnreadInbox).Clicked() {
+			a.community == "" && a.view != viewSettings).Clicked() {
 			a.community = ""
 			a.view = viewRoom
 		}
@@ -260,7 +258,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 			}
 			unread, ment := a.communityCounts(cm)
 			item := kit.RailItem(c, kit.RailItemData{ID: cm.ID, Name: cm.Name, Unread: unread, Mention: ment, Avatar: kit.AvatarSpec{Image: a.avatarPic(cm.Avatar)}},
-				a.community == cm.ID && a.view != viewSettings && a.view != viewUnreadInbox)
+				a.community == cm.ID && a.view != viewSettings)
 			kit.ContextMenu(c, item, func(m *ui.Menu) { a.communityMenu(cm, m) })
 			// Drag a community to where it should be on the rail.
 			a.reorderable(c, item, cm)
@@ -527,7 +525,7 @@ func (a *App) phoneLists(c *ui.Context) {
 		}
 		if i := a.tabBar(c, names, icons, counts); i >= 0 {
 			if i == phoneInboxTab {
-				a.openUnreadInbox()
+				a.openCompactInbox()
 			} else if inbox && i == 1 {
 				a.toast = "Calls are coming soon"
 			} else {

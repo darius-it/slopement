@@ -26,7 +26,7 @@ const (
 	viewPeople
 	viewSettings
 	viewSearch      // message search (search.go)
-	viewUnreadInbox // independent of the navigation layout
+	viewUnreadInbox // compact Inbox tab
 )
 
 // panel is the right panel beside the room; it stays open across rooms.
@@ -102,7 +102,8 @@ type App struct {
 	membersLS        ui.ListState                        // the Members panel's scroll (panels.go)
 	membersRoom      string                              // whose it is
 	inboxLS          ui.ListState                        // One inbox's scroll
-	unreadInboxLS    ui.ListState                        // unread Inbox's scroll
+	unreadInboxLS    ui.ListState                        // compact Inbox's scroll
+	unreadPopup      unreadInboxPopupState
 	chatsLS          ui.ListState                        // the Chats list's scroll (lists.go)
 	railLS           ui.ListState                        // communities between the fixed rail controls
 	nameColorEd      nameColorEditor                     // the selected profile's hex colour (namecolor.go)
@@ -384,6 +385,7 @@ func (a *App) open(id string) {
 	if _, ok := a.src.Room(id); !ok {
 		return
 	}
+	a.unreadPopup.open = false
 	if a.room != id {
 		a.stopTyping(a.room) // they left the room they were typing in
 		a.closeInlineVideo()
@@ -429,6 +431,11 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.narrow = kit.Compact(c)
 	a.syncVideoFullscreen()
+	if a.narrow {
+		a.unreadPopup.open = false
+	} else if a.view == viewUnreadInbox {
+		a.view = viewRoom // the compact tab isn't a desktop destination
+	}
 	a.receiptsSync()
 	a.traySync()
 	a.voiceGuard()
@@ -452,6 +459,9 @@ func (a *App) View(c *ui.Context) {
 		kit.Backdrop(c, kit.Of(c).Wallpaper)
 	}
 	kit.SwitcherShortcut(c, &a.switcher)
+	if !a.narrow && !a.unreadPopup.open && c.Shortcut(unreadInboxMods, unreadInboxKey) {
+		a.openUnreadInbox(c)
+	}
 	a.navKeys(c)
 	a.scopeSync()
 	a.navTrack()
@@ -510,7 +520,10 @@ func (a *App) Actions() platform.Actions {
 		NewMessage:    func() { a.view, a.phoneTab = viewPeople, 2 },
 		NewRoom:       func() { a.openRooms(1, 0) },
 		JoinRoom:      func() { a.openRooms(0, 0) },
-		Settings:      func() { a.view, a.phoneTab = viewSettings, 3 },
+		Settings: func() {
+			a.unreadPopup.open = false
+			a.view, a.phoneTab = viewSettings, 3
+		},
 		ToggleSidebar: func() { a.sidebar = !a.sidebar },
 		Appearance:    func(mode int) { a.theme = mode },
 		AppearanceNow: a.theme,

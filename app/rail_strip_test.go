@@ -84,10 +84,10 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 	}
 	a.statusDraft.Open = false
 	settle(tt)
-	if err := tt.Click(second.Name); err != nil || a.view != viewUnreadInbox {
+	if err := tt.Click(second.Name); err != nil || !a.unreadPopup.open || a.view != viewRoom {
 		t.Fatalf("Inbox did not open: %v", err)
 	}
-	a.view = viewRoom
+	tt.Key(0, ui.KeyEscape)
 	settle(tt)
 	if err := tt.Click("Settings"); err != nil || a.view != viewSettings {
 		t.Fatalf("Settings did not open: %v", err)
