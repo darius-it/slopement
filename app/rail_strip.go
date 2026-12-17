@@ -25,12 +25,28 @@ func (a *App) railSidebar(c *ui.Context, listWidth float32) {
 		})
 }
 
-func (a *App) railSearchRow(c *ui.Context) {
+func (a *App) railSearchRow(c *ui.Context, width float32) {
+	// At the narrow desktop breakpoint, leave room for the Search label.
+	// Keep the shortcut in the tooltip when its keycap would crowd the row.
+	hint := kit.CmdK()
+	const searchKeycapMinSidebarWidth = 260
+	if width < searchKeycapMinSidebarWidth {
+		hint = ""
+	}
 	ui.Row(c.Key("rail-tools")).Shrink(0).PaddingX(kit.S2).PaddingY(kit.S1).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-		if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
+		if kit.SearchButton(c.Key("search"), "Search", hint).Grow(1).MinWidth(0).
+			Tooltip("Search (" + kit.CmdK() + ")").Clicked() {
 			a.switcher.Toggle()
 		}
 		a.badgedInboxButton(c)
+		people := kit.Button(c.Key("rail-people"), kit.Ghost, "People", nil).PaddingX(kit.S2).
+			AccessSelected(a.view == viewPeople)
+		if a.view == viewPeople {
+			people.Background(kit.Of(c).AccentSubtle)
+		}
+		if people.Clicked() {
+			a.view = viewPeople
+		}
 	})
 }
 

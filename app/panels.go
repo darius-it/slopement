@@ -379,8 +379,24 @@ func (a *App) callArea(c *ui.Context, r model.Room, fixed float32) {
 // ---- People -----------------------------------------------------------------
 
 // peopleView is People: the grid on desktops, the list on phones.
-func (a *App) peopleView(c *ui.Context, back bool) {
+func (a *App) peopleView(c *ui.Context, back, narrowPane bool) {
 	p := kit.Of(c)
+	compact := kit.Compact(c)
+	stackFilter := compact || narrowPane
+	// Your own server's people first; the others and the bridges' are one press away.
+	_, hidden := a.contactsFor(false)
+	filter := func() {
+		if hidden == 0 && !a.peopleAll {
+			return
+		}
+		label := "Show other servers and bridges (" + strconv.Itoa(hidden) + ")"
+		if a.peopleAll {
+			label = "Only my server"
+		}
+		if kit.Button(c, kit.Ghost, label, nil).Clicked() {
+			a.peopleAll = !a.peopleAll
+		}
+	}
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		ui.Row(c).Height(52).PaddingX(kit.S4).Gap(kit.S2).AlignItems(ui.Center).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).DragWindow().Children(func() {
@@ -389,15 +405,8 @@ func (a *App) peopleView(c *ui.Context, back bool) {
 			}
 			ui.Icon(c, kit.IconUsers).Size(18, 18).TextColor(p.TextMuted)
 			ui.Text(c, "People").FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).Grow(1)
-			// Your own server's people first; the others and the bridges' are one press away.
-			_, hidden := a.contactsFor(false)
-			label := "Show other servers and bridges (" + strconv.Itoa(hidden) + ")"
-			if a.peopleAll {
-				label = "Only my server"
-			}
-			compact := kit.Compact(c)
-			if !compact && (hidden > 0 || a.peopleAll) && kit.Button(c, kit.Ghost, label, nil).Clicked() {
-				a.peopleAll = !a.peopleAll
+			if !stackFilter {
+				filter()
 			}
 			if compact { // a phone's header has room for the title and one icon
 				if kit.IconButton(c, kit.Ghost, kit.IconPlus, "Start a chat").Clicked() {
@@ -407,21 +416,13 @@ func (a *App) peopleView(c *ui.Context, back bool) {
 				a.openAddPerson()
 			}
 		})
-		if _, hidden := a.contactsFor(false); kit.Compact(c) && (hidden > 0 || a.peopleAll) {
-			label := "Show other servers and bridges (" + strconv.Itoa(hidden) + ")"
-			if a.peopleAll {
-				label = "Only my server"
-			}
-			ui.Row(c).PaddingX(kit.S3).PaddingY(kit.S1).Shrink(0).Children(func() {
-				if kit.Button(c, kit.Ghost, label, nil).Clicked() {
-					a.peopleAll = !a.peopleAll
-				}
-			})
+		if stackFilter && (hidden > 0 || a.peopleAll) {
+			ui.Row(c).PaddingX(kit.S3).PaddingY(kit.S1).Shrink(0).Children(filter)
 		}
 		ui.Scroll(c).Grow(1).Padding(kit.S4).Children(func() {
 			var act kit.PeopleAction
 			a.people.Sub = a.prefs.peopleSub
-			if kit.Compact(c) {
+			if compact {
 				act = kit.People(c, &a.people, a.contacts(), &a.colors, a.now)
 			} else {
 				act = kit.PeopleGrid(c, &a.people, a.contacts(), &a.colors, a.now)

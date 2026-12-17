@@ -65,11 +65,14 @@ func (a *App) desktop(c *ui.Context) {
 				listWidth = 288
 			}
 		}
-		if a.view == viewRoom && listWidth > 0 {
+		if listWidth > 0 && (a.view == viewRoom || nav == kit.NavRail && a.view == viewPeople) {
 			listWidth = min(listWidth, max(216, w-desktopRoomWidth))
 		}
 	}
 	dockPanel := w-listWidth >= desktopRoomWidth+sidePanelWidth(a.panel)
+	// A narrow Rail main pane has room for the People actions on two rows.
+	const peopleHeaderMinWidth = 520
+	narrowPeople := nav == kit.NavRail && w-listWidth < peopleHeaderMinWidth
 	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		switch nav {
 		case kit.NavTabs:
@@ -83,17 +86,17 @@ func (a *App) desktop(c *ui.Context) {
 		default:
 			a.railSidebar(c, listWidth)
 		}
-		a.main(c, dockPanel)
+		a.main(c, dockPanel, narrowPeople)
 	})
 }
 
 // main is the desktop's open room, People, Settings, or search.
-func (a *App) main(c *ui.Context, dockPanel bool) {
+func (a *App) main(c *ui.Context, dockPanel, narrowPeople bool) {
 	p := kit.Of(c)
 	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Background(p.Bg).Children(func() {
 		switch a.view {
 		case viewPeople:
-			a.peopleView(c, false)
+			a.peopleView(c, false, narrowPeople)
 		case viewSettings:
 			a.settingsView(c, false)
 		case viewSearch:
@@ -334,7 +337,7 @@ func (a *App) railColumn(c *ui.Context, width float32) {
 	p := kit.Of(c)
 	ui.Column(c).Width(width).Shrink(0).Background(a.sideBg(c)).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
-		a.railSearchRow(c)
+		a.railSearchRow(c, width)
 		if cm, ok := a.communityOf(a.community); ok {
 			ui.Scroll(c.Key("cm:" + cm.ID)).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
 				a.communityHome(c, cm)
@@ -342,10 +345,8 @@ func (a *App) railColumn(c *ui.Context, width float32) {
 				a.communityRooms(c, cm)
 			})
 		} else {
-			if listHeader(c, "Chats", kit.IconPencil, "New chat") {
-				a.view = viewPeople
-			}
-			a.chatsListView(c, "chats", true)
+			listHeader(c, "Chats", nil, "")
+			a.chatsListView(c, "chats", false)
 		}
 	})
 }
@@ -490,7 +491,7 @@ func (a *App) phoneLists(c *ui.Context) {
 			case a.phoneTab == 3:
 				a.settingsView(c, false)
 			case a.phoneTab == 2:
-				a.peopleView(c, false)
+				a.peopleView(c, false, false)
 			case a.phoneTab == phoneInboxTab:
 				a.unreadInboxView(c)
 			case inbox:
