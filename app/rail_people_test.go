@@ -60,12 +60,12 @@ func TestRailPeopleOpensFromChatsAndCommunities(t *testing.T) {
 						inbox = el
 					}
 				}
-				if count != 1 || !people.Focusable {
-					t.Fatalf("%s: want one focusable People button, got %d", scope.name, count)
+				if count != 1 || !people.Focusable || people.Checked {
+					t.Fatalf("%s: want one focusable, inactive People button, got %d: %+v", scope.name, count, people)
 				}
 				search, ok := tt.AccessByRole(ui.RoleButton, "Search")
 				p, i, s := people.Bounds, inbox.Bounds, search.Bounds
-				if !ok || s.W < 90 || i.W == 0 || p.W == 0 || p.H != i.H || p.Y != i.Y || s.Y != i.Y ||
+				if !ok || s.W < 90 || i.W == 0 || p.W != i.W || p.H != i.H || p.Y != i.Y || s.Y != i.Y ||
 					s.X+s.W > i.X || i.X+i.W > p.X {
 					t.Fatalf("%s: want usable Search, Inbox, People in one row; bounds: %v, %v, %v", scope.name, s, i, p)
 				}
@@ -75,10 +75,21 @@ func TestRailPeopleOpensFromChatsAndCommunities(t *testing.T) {
 					t.Fatalf("People moved between Chats and a community: %v to %v", chatsButton, p)
 				}
 				snap(t, "rail-people-"+tc.name+"-"+scope.name, tt)
+				wantKeys := "Ctrl+Shift+P"
+				if ui.Cmd == ui.Super {
+					wantKeys = "⇧⌘P"
+				}
+				if people.KeyShortcuts == "" || people.Description != "People ("+wantKeys+")" {
+					t.Fatalf("%s: missing shortcut or tooltip: %+v", scope.name, people)
+				}
 				tt.ClickAt(p.X+p.W/2, p.Y+p.H/2)
 				settle(tt)
 				if a.view != viewPeople || a.community != scope.community {
 					t.Fatalf("%s: People did not open in the same sidebar context", scope.name)
+				}
+				active, ok := tt.AccessByRole(ui.RoleButton, "People")
+				if !ok || !active.Checked {
+					t.Fatalf("%s: People button does not expose its active state", scope.name)
 				}
 				start, ok := tt.AccessByRole(ui.RoleButton, "Start a chat")
 				if !ok || start.Bounds.W == 0 || start.Bounds.H == 0 {
@@ -102,6 +113,51 @@ func TestRailPeopleOpensFromChatsAndCommunities(t *testing.T) {
 				settle(tt)
 			}
 		})
+	}
+}
+
+func TestPeopleShortcutFromComposer(t *testing.T) {
+	a := New(mock.New(time.Now()), nil)
+	a.nav, a.community = kit.NavRail, "!design"
+	a.open("!crit")
+	tt := ui.NewTester(a.View, 1100, 780)
+	settle(tt)
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Message #design-crit")
+	if !ok || !field.Focused {
+		t.Fatal("composer should have focus before trying the People shortcut")
+	}
+	tt.Type("Keep this draft")
+	settle(tt)
+
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Start a chat"); !ok || a.view != viewPeople {
+		t.Fatal("People shortcut did not open People from the composer")
+	}
+	if a.room != "!crit" || a.community != "!design" || a.draft(a.room).DraftText() != "Keep this draft" {
+		t.Fatal("People shortcut disturbed the current room, community, or draft")
+	}
+}
+
+func TestPeopleShortcutWaitsBehindInbox(t *testing.T) {
+	a := New(mock.New(time.Now()), nil)
+	a.open("!dm-alex")
+	tt := ui.NewTester(a.View, 1100, 780)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyI)
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Unread Inbox"); !ok {
+		t.Fatal("test did not open a blocking dialog")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Unread Inbox"); !ok || a.view != viewRoom {
+		t.Fatal("People shortcut navigated behind the blocking dialog")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.view != viewRoom {
+		t.Fatal("People shortcut replayed after dismissal")
 	}
 }
 

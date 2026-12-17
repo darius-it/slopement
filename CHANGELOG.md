@@ -13,7 +13,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Appearance has an Accessibility group with optional increased contrast.
 
 ### Fixed
-- On desktop Rail, open People next to Inbox from Chats or any community.
+- Open People on desktop with Ctrl+Shift+P (⌘⇧P on Mac), or use the People icon next to Inbox in Rail from Chats or any community.
 - In the default desktop Rail layout, Switch account is at the bottom of the account card's profile popup. Hover over it or activate it to see saved accounts, followed by Add account. Account settings still shows your sign-in and lets you log out.
 - In the default Rail layout, click your avatar, name, or status to start typing a status immediately. Your own timeline name or avatar and your entry in Members open the same popup when the sidebar is shown. Edit your name without hiding your status draft, clear your status without closing the popup, and find name colours and pronouns below the status editor. You can also change or enlarge your picture. The Settings gear stays separate.
 - Quick reactions show when selecting them will remove your reaction. Unconfirmed reactions no longer reappear on restart, and the mock account shows who reacted on hover or keyboard focus.

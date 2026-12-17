@@ -39,14 +39,12 @@ func (a *App) railSearchRow(c *ui.Context, width float32) {
 			a.switcher.Toggle()
 		}
 		a.badgedInboxButton(c)
-		people := kit.Button(c.Key("rail-people"), kit.Ghost, "People", nil).PaddingX(kit.S2).
-			AccessSelected(a.view == viewPeople)
+		people := kit.IconButton(c.Key("rail-people"), kit.Ghost, kit.IconUsers, peopleHint()).
+			Label("People").KeyShortcuts(peopleMods, peopleKey).AccessSelected(a.view == viewPeople)
 		if a.view == viewPeople {
 			people.Background(kit.Of(c).AccentSubtle)
 		}
-		if people.Clicked() {
-			a.view = viewPeople
-		}
+		people.OnClick(a.openPeople)
 	})
 }
 

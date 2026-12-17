@@ -96,6 +96,21 @@ func (a *App) navGo(by int) {
 	}
 }
 
+// Ctrl+L aligns left in MyGo's rich editor off macOS, and the code editor
+// uses the primary modifier with L to select a line on all desktops.
+const peopleKey = ui.KeyP
+
+var peopleMods = ui.Cmd | ui.Shift
+
+func peopleHint() string {
+	if ui.Cmd == ui.Super {
+		return "People (⇧⌘P)"
+	}
+	return "People (Ctrl+Shift+P)"
+}
+
+func (a *App) openPeople() { a.view, a.phoneTab = viewPeople, 2 }
+
 // navKeys goes back and forward for the keys that do.
 func (a *App) navKeys(c *ui.Context) {
 	backKey, fwdKey := ui.Alt, ui.Alt

@@ -475,6 +475,9 @@ func (a *App) View(c *ui.Context) {
 	if !a.narrow && a.view == viewRoom && a.room != "" && c.Shortcut(ui.Cmd, ui.KeyP) {
 		a.togglePanel(panelPins)
 	}
+	if !a.narrow {
+		c.OnWindowShortcut(peopleMods, peopleKey, a.openPeople)
+	}
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material
 	}
@@ -526,7 +529,7 @@ func (a *App) Actions() platform.Actions {
 	open := func() (model.Room, bool) { return a.src.Room(a.room) }
 	return platform.Actions{
 		QuickSwitcher: func() { a.switcher.Toggle() },
-		NewMessage:    func() { a.view, a.phoneTab = viewPeople, 2 },
+		NewMessage:    a.openPeople,
 		NewRoom:       func() { a.openRooms(1, 0) },
 		JoinRoom:      func() { a.openRooms(0, 0) },
 		Settings: func() {
