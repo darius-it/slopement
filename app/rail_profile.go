@@ -19,22 +19,33 @@ func (a *App) editOwnStatus(s kit.Status) {
 // Keep the popover's state with its anchor rather than reopening it when
 // the sidebar, layout or account changes.
 func (a *App) railProfileButton(c *ui.Context, me model.Person) {
-	b := ui.ButtonBase(c.Key("rail-profile-avatar")).Size(36, 36).Shrink(0).Radius(kit.RadiusFull).
-		Label("Account menu").Tooltip("Account menu").HasPopup(ui.PopupDialog).FocusRing(true)
-	kit.Pressable(b)
-	b.Children(func() { kit.Avatar(c, a.avatar(me, 36)).AccessHidden(true) })
+	const avatarSize = 36
+	p := kit.Of(c)
+	s := status(me.Status)
+	details := me.Name + " · " + kit.StatusFooterDetails(s, a.now)
+	b := ui.ButtonBase(c.Key("rail-profile")).Grow(1).MinWidth(0).Height(avatarSize + kit.S3).
+		Gap(kit.S2).Radius(kit.RadiusSm).AlignItems(ui.Center).Justify(ui.Start).
+		Label("Account menu").Description(details).Tooltip(details).HasPopup(ui.PopupDialog).
+		FocusRing(true).FocusRingOffset(-2)
+	kit.RowFill(c, b, false)
+	b.Children(func() {
+		kit.Avatar(c, a.avatar(me, avatarSize)).AccessHidden(true)
+		ui.Column(c).Grow(1).MinWidth(0).Padding(kit.S05, 0, 0, 0).AccessHidden(true).Children(func() {
+			ui.Text(c, me.Name).MinWidth(0).FontSize(kit.SizeBody).FontWeight(kit.WeightSemibold).
+				TextColor(p.Text).SingleLine().Ellipsis("…")
+			kit.StatusFooter(c, s, a.now)
+		})
+	})
 	open := ui.Local(b, me.ID, func() bool { return false })
 	if b.Clicked() {
 		*open = !*open
 	}
-	p := kit.Of(c)
 	ui.PopoverBase(c, b, open, func(panel ui.Element) {
 		panel.Label("Your profile and accounts").Width(328).Margin(kit.S3, 0, 0, 0).
 			Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S05).Children(func() {
-			s := status(me.Status)
 			ui.Row(c).Padding(kit.S2).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
 				picture := ui.ButtonBase(c.Key("view-profile")).Size(44, 44).Shrink(0).Radius(kit.RadiusFull).
 					Label("View profile").Tooltip("View profile").HasPopup(ui.PopupDialog).FocusRing(true)

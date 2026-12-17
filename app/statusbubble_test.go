@@ -21,27 +21,50 @@ func TestRailStatusFooter(t *testing.T) {
 	a := New(m, picker.New(nil))
 	a.nav = kit.NavRail
 	tt := ui.NewTesterWith(a.View, 1300, 900, ui.TesterOptions{Dark: true})
-	if err := tt.Click("Set a status"); err != nil {
-		t.Fatal(err)
+	openEditor := func(action string) {
+		t.Helper()
+		if err := tt.Click("Account menu"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if err := tt.Click(action); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
 	}
+	openEditor("Set status…")
 	if !a.statusDraft.Open || a.statusDraft.Text != "" || !a.statusDraft.Status(time.Now()).Until.IsZero() {
 		t.Fatal("the empty footer didn't open an empty editor")
 	}
-	a.statusDraft.Open = false
+	tt.Type("Out for lunch")
+	settle(tt)
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := m.Me().Status; got.Text != "Out for lunch" || !got.Until.IsZero() || a.statusDraft.Open || !tt.HasText("Out for lunch") {
+		t.Fatalf("the footer did not reflect the saved status: %+v", got)
+	}
+	openEditor("Edit status…")
+	if err := tt.Click("Clear status"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := m.Me().Status; got != (model.Status{}) || a.statusDraft.Open || !tt.HasText("Set a status") || tt.HasText("Out for lunch") {
+		t.Fatalf("the footer did not reflect the cleared status: %+v", got)
+	}
+
 	m.SetStatus(model.Status{Text: "Heads down until five", Until: time.Now().Add(time.Hour)})
 	settle(tt)
 	if !tt.HasText("Heads down until five") {
 		t.Fatal("the footer didn't show a text-only status")
 	}
 	snap(t, "app-rail-status-chats", tt)
-	if err := tt.Click("Edit your status: Heads down until five"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
+	openEditor("Edit status…")
 	if !a.statusDraft.Open || a.statusDraft.Text != "Heads down until five" {
 		t.Fatalf("the press did not open the editor on the status: open %v, %q", a.statusDraft.Open, a.statusDraft.Text)
 	}
-	a.statusDraft.Open = false
+	tt.Key(0, ui.KeyEscape)
 
 	a.community = "!design"
 	tt.SetSize(800, 300)
@@ -49,8 +72,8 @@ func TestRailStatusFooter(t *testing.T) {
 	if !tt.HasText("Heads down until five") || !tt.HasText("Design Collective") {
 		t.Fatal("the short community layout lost either the footer or the list")
 	}
-	footer, ok := tt.AccessByRole(ui.RoleButton, "Edit your status: Heads down until five")
-	if !ok || !footer.Focusable || footer.Bounds.Y+footer.Bounds.H > 300 || footer.Bounds.H > 36 {
+	footer, ok := tt.AccessByRole(ui.RoleButton, "Account menu")
+	if !ok || !footer.Focusable || footer.Bounds.Y+footer.Bounds.H > 300-kit.S4 || footer.Bounds.H > 48 {
 		t.Fatalf("the footer must stay inside the short window: %+v", footer)
 	}
 	snap(t, "app-rail-status-community-short", tt)
@@ -103,10 +126,9 @@ func TestRailStatusFooterKeepsTextBesideLongEmojiPrefix(t *testing.T) {
 	a.nav = kit.NavRail
 	tt := ui.NewTester(a.View, 800, 540)
 	settle(tt)
-	label := "Edit your status: " + st.Emoji + " " + st.Text
-	footer, ok := tt.AccessByRole(ui.RoleButton, label)
-	if !ok {
-		t.Fatal("missing footer for the status with a long emoji prefix")
+	footer, ok := tt.AccessByRole(ui.RoleButton, "Account menu")
+	if !ok || !strings.Contains(footer.Description, st.Emoji+" "+st.Text+" · Until ") {
+		t.Fatalf("the accessible description should include the original status and expiry: %q", footer.Description)
 	}
 	text, ok := tt.Find(st.Text)
 	if !ok || text.W < 96 || text.X+text.W > footer.Bounds.X+footer.Bounds.W {
@@ -116,7 +138,16 @@ func TestRailStatusFooterKeepsTextBesideLongEmojiPrefix(t *testing.T) {
 		t.Fatal("the full emoji run still spills from the Rail account avatar")
 	}
 	snap(t, "app-rail-status-long-emoji", tt)
-	if err := tt.Click(label); err != nil {
+	tt.Move(text.X+text.W/2, text.Y+text.H/2)
+	settle(tt)
+	if !tt.HasText(footer.Description) {
+		t.Fatal("hovering the status did not reveal its full text and expiry")
+	}
+	if err := tt.Click(footer.Name); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Edit status…"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.statusDraft.Open || a.statusDraft.Emoji != st.Emoji || a.statusDraft.Text != st.Text {

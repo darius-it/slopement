@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,21 +29,14 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 		}
 		return item
 	}
-	status := button("Edit your status: Reading now")
-	avatar, ok := tt.Find("Account menu")
-	if !ok {
-		t.Fatal("missing account menu")
-	}
+	identity := button("Account menu")
 	gear := button("Settings")
 	if !slices.Contains(tt.Texts(), src.Me().Name) {
 		t.Fatal("display name is missing from the account card")
 	}
-	if status.Bounds.H < 24 || status.Bounds.Y+status.Bounds.H > 294 {
-		t.Fatalf("status needs a usable target and space below it: %+v", status.Bounds)
-	}
-	if avatar.X >= kit.RailWidth || !(avatar.X < status.Bounds.X && status.Bounds.X < gear.Bounds.X) ||
-		avatar.Y < gear.Bounds.Y-1 || avatar.Y > gear.Bounds.Y+1 || status.Bounds.H > 36 || status.Bounds.Y+status.Bounds.H > 300 {
-		t.Fatalf("account controls are not in one compact sidebar row: %v %v %v", avatar, status.Bounds, gear.Bounds)
+	if b, g := identity.Bounds, gear.Bounds; b.X >= kit.RailWidth || b.X+b.W > g.X ||
+		b.Y > g.Y || b.Y+b.H < g.Y+g.H || b.H > 48 || b.Y+b.H > 300-kit.S4 {
+		t.Fatalf("account controls are not in one compact sidebar row: %v %v", b, g)
 	}
 	inbox := func() ui.AccessInfo {
 		t.Helper()
@@ -60,7 +52,7 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 		return hits[0]
 	}
 	first := inbox()
-	if first.Bounds.X < kit.RailWidth || first.Bounds.Y >= status.Bounds.Y {
+	if first.Bounds.X < kit.RailWidth || first.Bounds.Y >= identity.Bounds.Y {
 		t.Fatalf("Inbox is not at the top of the list sidebar: %+v", first.Bounds)
 	}
 	a.community = "!design"
@@ -70,20 +62,7 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 		t.Fatalf("Inbox moved between Chats and community: %v to %v", first.Bounds, second.Bounds)
 	}
 	snap(t, "rail-compact-account-strip", tt)
-	for i := 0; i < 45 && !tt.Focused(status.Name); i++ {
-		tt.Key(0, ui.KeyTab)
-		tt.Frame()
-	}
-	if !tt.Focused(status.Name) {
-		t.Fatal("Tab navigation could not reach the status")
-	}
-	tt.Key(0, ui.KeyEnter)
-	settle(tt)
-	if !a.statusDraft.Open || a.statusDraft.Text != "Reading now" {
-		t.Fatal("keyboard activation did not open the current status for editing")
-	}
-	a.statusDraft.Open = false
-	settle(tt)
+
 	if err := tt.Click(second.Name); err != nil || !a.unreadPopup.open || a.view != viewRoom {
 		t.Fatalf("Inbox did not open: %v", err)
 	}
@@ -93,6 +72,9 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 		t.Fatalf("Settings did not open: %v", err)
 	}
 	settle(tt)
+	if tt.HasText("Edit profile") || a.statusDraft.Open || a.prefs.classicRailAccount {
+		t.Fatal("the gear opened the profile popup or changed Classic Rail")
+	}
 	if button("Settings").Bounds.X >= kit.RailWidth {
 		t.Fatal("Settings did not fall back to the rail when the list was hidden")
 	}
@@ -104,6 +86,8 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 func TestClassicRailAccountSettingSurvivesRestart(t *testing.T) {
 	src := mock.New(time.Now())
 	a := New(src, nil)
+	path := filepath.Join(t.TempDir(), "ui.json")
+	a.SetStatePath(path)
 	a.nav, a.view, a.settings = kit.NavRail, viewSettings, "Appearance"
 	tt := ui.NewTester(a.View, 1100, 1500)
 	settle(tt)
@@ -111,12 +95,8 @@ func TestClassicRailAccountSettingSurvivesRestart(t *testing.T) {
 	if !a.prefs.classicRailAccount {
 		t.Fatal("the appearance switch did not select classic controls")
 	}
-	state, err := json.Marshal(a.state())
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "ui.json")
-	writeState(path, state)
+	a.saveState()
+	<-a.stateWritten
 	b := New(mock.New(time.Now()), nil)
 	b.SetStatePath(path)
 	view := ui.NewTester(b.View, 1100, 700)
@@ -130,35 +110,98 @@ func TestClassicRailAccountSettingSurvivesRestart(t *testing.T) {
 	if slices.Contains(view.Texts(), "Set a status") {
 		t.Fatal("the account card is still visible in classic mode")
 	}
+	if err := view.Click("Account menu"); err != nil {
+		t.Fatal(err)
+	}
+	settle(view)
+	if !slices.Contains(view.Menu(), "View profile") || b.view != viewRoom || !b.prefs.classicRailAccount {
+		t.Fatal("the classic avatar did not open its legacy menu independently")
+	}
+	view.Key(0, ui.KeyEscape)
+	settle(view)
+	if err := view.Click("Settings"); err != nil || b.view != viewSettings || !b.prefs.classicRailAccount {
+		t.Fatalf("the classic gear did not open Settings independently: %v", err)
+	}
 }
 
-func TestRailAccountNameOpensProfileSettings(t *testing.T) {
+func TestRailIdentityCoordinatesOpenSamePopup(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		t.Run(mode, func(t *testing.T) {
+			src := mock.New(time.Now())
+			src.SetStatus(model.Status{Text: "Reading now", Until: time.Now().Add(time.Hour)})
+			a := New(src, nil)
+			a.nav, a.settings = kit.NavRail, "Appearance"
+			tt := ui.NewTesterWith(a.View, 800, 300, ui.TesterOptions{Dark: dark})
+			settle(tt)
+			room, community := a.room, a.community
+			avatar, avatarOK := tt.Find("Account menu")
+			status, statusOK := tt.Find("Reading now")
+			if !avatarOK || !statusOK || !slices.Contains(tt.Texts(), src.Me().Name) {
+				t.Fatalf("missing visible parts of the identity: %v %v", avatar, status)
+			}
+			snap(t, "rail-identity-short-"+mode, tt)
+			var popupBounds ui.Rect
+			for _, part := range []struct {
+				name string
+				x, y float32
+			}{
+				{"avatar", avatar.X + 18, avatar.Y + avatar.H/2},
+				{"name", status.X + 10, status.Y - kit.S2},
+				{"status", status.X + 10, status.Y + status.H/2},
+			} {
+				tt.ClickAt(part.x, part.y)
+				settle(tt)
+				popup, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+				if !ok || !tt.HasText("Edit profile") || !tt.HasText("Edit status…") {
+					t.Errorf("clicking the %s did not open the profile popup", part.name)
+				}
+				if part.name == "avatar" {
+					popupBounds = popup.Bounds
+				} else if ok && popup.Bounds != popupBounds {
+					t.Errorf("clicking the %s moved the popup: %v to %v", part.name, popupBounds, popup.Bounds)
+				}
+				if a.view != viewRoom || a.nav != kit.NavRail || a.room != room || a.community != community ||
+					a.settings != "Appearance" || a.prefs.classicRailAccount || a.statusDraft.Open {
+					t.Errorf("clicking the %s navigated, edited status, or changed appearance", part.name)
+				}
+				tt.Key(0, ui.KeyEscape)
+				settle(tt)
+			}
+		})
+	}
+}
+
+func TestRailIdentitySingleTabStop(t *testing.T) {
 	src := mock.New(time.Now())
 	a := New(src, nil)
-	a.nav, a.settings = kit.NavRail, "Appearance"
-	tt := ui.NewTester(a.View, 1100, 700)
+	a.nav = kit.NavRail
+	tt := ui.NewTester(a.View, 800, 300)
 	settle(tt)
-	name := "Edit profile: " + src.Me().Name
-	item, ok := tt.AccessByRole(ui.RoleButton, name)
-	if !ok || !item.Focusable || item.Bounds.H < 24 {
-		t.Fatalf("display name needs a keyboard-reachable profile button: %+v", item)
-	}
-	status, ok := tt.AccessByRole(ui.RoleButton, "Set a status")
-	if !ok || status.Bounds.Y != item.Bounds.Y+item.Bounds.H ||
-		status.Bounds.Y+status.Bounds.H != 700-kit.S4-1 {
-		t.Fatalf("profile and status should stack on the composer's bottom inset: %v %v", item.Bounds, status.Bounds)
-	}
-	for i := 0; i < 45 && !tt.Focused(name); i++ {
+	for i := 0; i < 45 && !tt.Focused("Account menu"); i++ {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 	}
-	if !tt.Focused(name) {
-		t.Fatal("Tab did not reach the display name")
+	if !tt.Focused("Account menu") {
+		t.Fatal("Tab did not reach the identity")
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("Settings") {
+		t.Fatal("Tab after the identity should go directly to the separate gear")
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("Account menu") {
+		t.Fatal("Shift+Tab from the gear should go directly to the identity")
 	}
 	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	if a.view != viewSettings || a.settings != "Account" || !tt.HasText("Profile") {
-		t.Fatal("the display name did not open the profile in Settings → Account")
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !ok {
+		t.Fatal("Enter on the identity did not open the popup")
 	}
 }
 
@@ -195,10 +238,10 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 			}
 		}
 		open()
-		avatar, _ := tt.AccessByRole(ui.RoleButton, "Account menu")
+		identity, _ := tt.AccessByRole(ui.RoleButton, "Account menu")
 		edit, ok := tt.AccessByRole(ui.RoleButton, "Edit profile")
-		if !ok || edit.Bounds.Y+edit.Bounds.H > avatar.Bounds.Y {
-			t.Fatalf("the popup should fit above the footer: edit %v, avatar %v", edit.Bounds, avatar.Bounds)
+		if !ok || edit.Bounds.Y+edit.Bounds.H > identity.Bounds.Y {
+			t.Fatalf("the popup should fit above the footer: edit %v, identity %v", edit.Bounds, identity.Bounds)
 		}
 		mode := "light"
 		if dark {
@@ -246,7 +289,7 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		tt.Key(0, ui.KeyEscape)
 		settle(tt)
 		if tt.HasText("@kai:example.net") || !tt.Focused("Account menu") {
-			t.Fatal("Escape should dismiss the popup and leave focus on the avatar")
+			t.Fatal("Escape should dismiss the popup and leave focus on the identity")
 		}
 		open()
 		if err := tt.Click("Edit status…"); err != nil || !a.statusDraft.Open || a.statusDraft.Text != "Reading now" {
