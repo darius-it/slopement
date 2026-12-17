@@ -45,6 +45,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Report an issue from Settings → About to open the GitHub issue tracker.
 - Open Inbox from any layout to find unread chats and rooms in one place.
 - Rail layout puts your account and status below the room list and keeps Inbox beside Search. You can switch back to the classic account controls in Appearance.
+- The Rail account bar is shorter. Click your name to edit your profile, or your avatar to see your Matrix ID, edit your status, and switch directly to a saved account.
 - New custom statuses default to “Don’t clear.”
 - Video attachments and standalone direct video links play in the conversation, with pause and seek controls where native playback is supported.
 - Small video attachments without a thumbnail can show their first frame before you press Play. Direct video links still load only when you press Play.

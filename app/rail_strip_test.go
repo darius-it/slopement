@@ -131,3 +131,145 @@ func TestClassicRailAccountSettingSurvivesRestart(t *testing.T) {
 		t.Fatal("the account card is still visible in classic mode")
 	}
 }
+
+func TestRailAccountNameOpensProfileSettings(t *testing.T) {
+	src := mock.New(time.Now())
+	a := New(src, nil)
+	a.nav, a.settings = kit.NavRail, "Appearance"
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
+	name := "Edit profile: " + src.Me().Name
+	item, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok || !item.Focusable || item.Bounds.H < 24 {
+		t.Fatalf("display name needs a keyboard-reachable profile button: %+v", item)
+	}
+	status, ok := tt.AccessByRole(ui.RoleButton, "Set a status")
+	if !ok || status.Bounds.Y != item.Bounds.Y+item.Bounds.H ||
+		status.Bounds.Y+status.Bounds.H != 700-kit.S4-1 {
+		t.Fatalf("profile and status should stack on the composer's bottom inset: %v %v", item.Bounds, status.Bounds)
+	}
+	for i := 0; i < 45 && !tt.Focused(name); i++ {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	if !tt.Focused(name) {
+		t.Fatal("Tab did not reach the display name")
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if a.view != viewSettings || a.settings != "Account" || !tt.HasText("Profile") {
+		t.Fatal("the display name did not open the profile in Settings → Account")
+	}
+}
+
+func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
+	src := mock.New(time.Now())
+	src.SetStatus(model.Status{Text: "Reading now"})
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	me := src.Me()
+	var switched, removed string
+	var added bool
+	a.SetAccounts(&Accounts{
+		List: func() []AccountEntry {
+			return []AccountEntry{{User: me.ID, Current: true},
+				{User: "@kai:example.org"}, {User: "@kai:example.net"}}
+		},
+		Switch: func(user string) { switched = user },
+		Add:    func() { added = true },
+		Remove: func(user string) { removed = user },
+	})
+	for _, dark := range []bool{false, true} {
+		tt := ui.NewTesterWith(a.View, 800, 300, ui.TesterOptions{Dark: dark})
+		settle(tt)
+		open := func() {
+			t.Helper()
+			if err := tt.Click("Account menu"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			for _, text := range []string{me.ID, "Edit profile", "Reading now", "@kai:example.org", "@kai:example.net", "Current"} {
+				if !slices.Contains(tt.Texts(), text) {
+					t.Fatalf("the avatar popup does not immediately show %q", text)
+				}
+			}
+		}
+		open()
+		avatar, _ := tt.AccessByRole(ui.RoleButton, "Account menu")
+		edit, ok := tt.AccessByRole(ui.RoleButton, "Edit profile")
+		if !ok || edit.Bounds.Y+edit.Bounds.H > avatar.Bounds.Y {
+			t.Fatalf("the popup should fit above the footer: edit %v, avatar %v", edit.Bounds, avatar.Bounds)
+		}
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		snap(t, "rail-account-popup-short-"+mode, tt)
+		tt.SetSize(1100, 700)
+		settle(tt)
+		snap(t, "rail-account-popup-wide-"+mode, tt)
+		row, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.org")
+		tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		settle(tt)
+		err := tt.Click("Switch to @kai:example.org")
+		settle(tt)
+		if err != nil || switched != "@kai:example.org" {
+			item, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.org")
+			t.Fatalf("one click should switch to the exact saved account: %q, %v; row=%+v", switched, err, item)
+		}
+		switched = ""
+		open()
+		err = tt.Click("Log out of @kai:example.net")
+		settle(tt)
+		if err != nil || a.removing != "@kai:example.net" || !a.removeAccount.Open || removed != "" || switched != "" {
+			t.Fatalf("Log out should only open confirmation for the chosen account: %q, %v", a.removing, err)
+		}
+		a.removing, a.removeAccount.Open = "", false
+		settle(tt)
+		open()
+		tt.SetSize(800, 300)
+		settle(tt)
+		for i := 0; i < 20 && !tt.Focused("Switch to @kai:example.net"); i++ {
+			tt.Key(0, ui.KeyTab)
+			tt.Frame()
+		}
+		if !tt.Focused("Switch to @kai:example.net") {
+			t.Fatal("the saved account is not reachable with Tab")
+		}
+		tt.Key(0, ui.KeyEnter)
+		settle(tt)
+		if switched != "@kai:example.net" || tt.HasText("@kai:example.net") || added || removed != "" {
+			t.Fatalf("wrong switch or popup not dismissed: switched=%q added=%v removed=%q", switched, added, removed)
+		}
+		switched = ""
+		open()
+		tt.Key(0, ui.KeyEscape)
+		settle(tt)
+		if tt.HasText("@kai:example.net") || !tt.Focused("Account menu") {
+			t.Fatal("Escape should dismiss the popup and leave focus on the avatar")
+		}
+		open()
+		if err := tt.Click("Edit status…"); err != nil || !a.statusDraft.Open || a.statusDraft.Text != "Reading now" {
+			t.Fatalf("popup status did not open the prefilled editor: %v", err)
+		}
+		a.statusDraft.Open = false
+		settle(tt)
+		open()
+		if err := tt.Click("Edit profile"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if a.view != viewSettings || a.settings != "Account" || tt.HasText("@kai:example.net") {
+			t.Fatal("Edit profile did not dismiss the popup and open the account settings")
+		}
+		a.view = viewRoom
+		settle(tt)
+		open()
+		err = tt.Click("View profile")
+		settle(tt)
+		if err != nil || a.profileOpen != me.ID || !a.profileSheet.Open {
+			t.Fatalf("the profile picture should still open the full profile: %v", err)
+		}
+		a.profileSheet.Open = false
+	}
+}

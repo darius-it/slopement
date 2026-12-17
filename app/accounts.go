@@ -60,6 +60,10 @@ func (a *App) openDM(person string, then func(room string)) {
 // SetAccounts gives the app its accounts.
 func (a *App) SetAccounts(acc *Accounts) { a.accounts = acc }
 
+func (a *App) openProfileSettings() {
+	a.settings, a.view = "Account", viewSettings
+}
+
 // meMenu fills the menu of the user's picture: the status, the profile, the
 // accounts of this device with one to switch to, adding one, and removing.
 func (a *App) meMenu(m *ui.Menu) {

@@ -79,18 +79,26 @@ func (a *App) railSettings(c *ui.Context, side bool) {
 func (a *App) railAccountStrip(c *ui.Context) {
 	p := kit.Of(c)
 	person := a.src.Me()
-	ui.Row(c.Key("rail-account")).Height(58).Shrink(0).AlignItems(ui.Center).PaddingX(kit.S2).Gap(kit.S2).
-		Margin(kit.S1, kit.S2, kit.S2, kit.S2).Radius(kit.RadiusMd).Border(1, p.Border).Background(p.BgInset).Children(func() {
-		a.meButton(c, 36, false)
+	// Let the two 24-DIP actions set the height. Use the composer's bottom
+	// inset so the two surfaces share a baseline.
+	ui.Row(c.Key("rail-account")).Shrink(0).AlignItems(ui.Center).PaddingX(kit.S15).Gap(kit.S2).
+		Margin(0, kit.S3, kit.S4, kit.S3).Radius(kit.RadiusMd).Border(1, p.Border).Background(p.BgInset).Children(func() {
+		a.railProfileButton(c, person)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, person.Name).FontSize(kit.SizeBody).FontWeight(kit.WeightSemibold).
-				TextColor(p.Text).SingleLine().Ellipsis("…")
+			name := ui.ButtonBase(c.Key("rail-profile")).Height(24).MinWidth(0).Radius(kit.RadiusSm).
+				AlignItems(ui.Center).Justify(ui.Start).Label("Edit profile: " + person.Name).
+				Tooltip(person.Name).FocusRing(true).FocusRingOffset(-2)
+			kit.RowFill(c, name, false)
+			name.Children(func() {
+				ui.Text(c, person.Name).Grow(1).MinWidth(0).FontSize(kit.SizeBody).FontWeight(kit.WeightSemibold).
+					TextColor(p.Text).SingleLine().Ellipsis("…").AccessHidden(true)
+			})
+			if name.Clicked() {
+				a.openProfileSettings()
+			}
 			me := status(person.Status)
 			if kit.StatusFooter(c, me, a.now).Clicked() {
-				if !me.Set(a.now) {
-					me = kit.Status{}
-				}
-				a.statusDraft.Edit(me)
+				a.editOwnStatus(me)
 			}
 		})
 		a.railSettings(c, false)
