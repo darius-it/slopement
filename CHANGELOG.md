@@ -21,7 +21,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Opening the last account no longer shows a second sign-in choice while the account loads.
 - A reply hidden in the thread panel no longer takes the Sent check off the last message in the main chat.
 - Editing messages works in the mock account, using the message menu or Up in the empty composer.
-- Linux message notifications include a profile, room, or community picture when available.
+- Linux message notifications include a profile, room, or community picture when available, and still show the message if the picture is too large, unreadable, or in WebP format.
 - Arch packages use versioned icon filenames so cached icons from older releases do not fail checksum checks.
 - On phones, invite people directly from the room's More menu.
 - The invite dialog shows one Close button, and invite search no longer lets you select someone from a previous search while the new one loads.

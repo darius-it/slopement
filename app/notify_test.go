@@ -1,6 +1,12 @@
 package app
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -313,31 +319,104 @@ func TestSystemSoundOnTheBanner(t *testing.T) {
 	}
 }
 
-func TestNotificationImagesDoNotReplaceNewerBanners(t *testing.T) {
+func TestNotificationThumbnailBanners(t *testing.T) {
+	// A 16×16 solid red lossless WebP, encoded with ffmpeg's libwebp.
+	webp, err := base64.StdEncoding.DecodeString("UklGRhwAAABXRUJQVlA4TA8AAAAvD8ADAAcQ9Y/+ByKi/wEA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 40, 30)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want image.Point
+	}{
+		{name: "avatar", data: noticeTestPNG(t, 96, 72), want: image.Pt(96, 72)},
+		{name: "JPEG avatar", data: jpg.Bytes(), want: image.Pt(40, 30)},
+		{name: "resize", data: noticeTestPNG(t, 512, 256), want: image.Pt(256, 128)},
+		{name: "large photo", data: noticeTestPNG(t, 1200, 900)},
+		{name: "unreadable", data: []byte("not an image")},
+		{name: "animated avatar", data: twoFrameGIF(), want: image.Pt(24, 16)},
+		{name: "WebP avatar", data: webp},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var shown []mygo.NotificationOptions
+			old := showNotification
+			showNotification = func(n mygo.NotificationOptions) { shown = append(shown, n) }
+			t.Cleanup(func() { showNotification = old })
+			a, src, n := noticeImageApp(t)
+			a.desktopNotice(n, true, true)
+			if len(src.done) != 1 {
+				t.Fatalf("got %d thumbnail requests, want one", len(src.done))
+			}
+			src.done[0](tc.data)
+			if len(shown) != 1 || shown[0].ID != n.Room || shown[0].Group != n.Room || shown[0].Title != n.Title || shown[0].Body != n.Body || !shown[0].Silent {
+				t.Fatal("expected one banner with unchanged notification details")
+			}
+			data := shown[0].Image
+			if tc.want == (image.Point{}) {
+				if len(data) != 0 {
+					t.Fatal("expected a text-only banner")
+				}
+				return
+			}
+			pic, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("expected a still PNG: %v", err)
+			}
+			if got := pic.Bounds().Size(); got != tc.want {
+				t.Errorf("banner image size %v, want %v", got, tc.want)
+			}
+			if tc.name == "animated avatar" && color.GrayModel.Convert(pic.At(0, 0)) != (color.Gray{Y: 255}) {
+				t.Error("expected the first frame of the GIF")
+			}
+		})
+	}
+}
+
+func noticeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func noticeImageApp(t *testing.T) (*App, *noticeImageSource, model.Notice) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := testApp()
 	src := &noticeImageSource{avatarSource: avatarSource{Source: a.src}}
 	a.src = src
 	a.runUI = func(f func()) { f() }
-	a.focused = false
-	a.prefs.notifySound = false
+	room, _ := a.src.Room("!dm-alex")
+	return a, src, model.Notice{Room: room.ID, Sender: room.Partner, DM: true, Title: "Alex", Body: "hi"}
+}
+
+func TestNotificationImagesDoNotReplaceNewerBanners(t *testing.T) {
+	a, src, n := noticeImageApp(t)
 	old := showNotification
 	defer func() { showNotification = old }()
 	var shown []mygo.NotificationOptions
 	showNotification = func(n mygo.NotificationOptions) { shown = append(shown, n) }
-	sender, _ := a.src.Room("!dm-alex")
-	n := model.Notice{Room: "!dm-alex", Sender: sender.Partner, DM: true, Body: "old"}
+	n.Body = "old"
 	a.desktopNotice(n, true, true)
 	n.Body = "new"
 	a.desktopNotice(n, true, true)
 	if len(src.done) != 2 || len(shown) != 0 {
 		t.Fatalf("thumbnail requests=%d, notifications=%d", len(src.done), len(shown))
 	}
-	src.done[1]([]byte("thumbnail"))
-	src.done[0]([]byte("stale"))
-	if len(shown) != 1 || shown[0].Body != "new" || string(shown[0].Image) != "thumbnail" || !shown[0].Silent {
-		t.Fatalf("notifications: %+v", shown)
+	src.done[1](noticeTestPNG(t, 8, 8))
+	src.done[0](noticeTestPNG(t, 16, 16))
+	if len(shown) != 1 || shown[0].Body != "new" || len(shown[0].Image) == 0 || !shown[0].Silent {
+		t.Fatal("expected only the newer banner, with its image")
 	}
-	if got := src.url; got != "mxc://example.org/"+sender.Partner {
+	if got := src.url; got != "mxc://example.org/"+n.Sender {
 		t.Fatalf("thumbnail URL %q", got)
 	}
 	a.desktopNotice(n, true, true)
