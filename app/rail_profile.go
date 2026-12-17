@@ -100,6 +100,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				d.Edit(kit.Status{})
 				cleared = true
 			}
+			a.railPresence(c.Key("sync-presence"))
 			a.railProfileDetails(c.Key("details"), me)
 			if acc != nil && acc.List != nil {
 				entries = acc.List()

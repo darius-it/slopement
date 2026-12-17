@@ -11,6 +11,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Added
 - Start a chat from People with a full Matrix ID or `@name` on your homeserver.
 - Appearance has an Accessibility group with optional increased contrast.
+- In the desktop Rail profile popup, choose how this session advertises presence when it syncs. Passive keeps you connected and doesn't make you invisible.
 
 ### Fixed
 - Open People on desktop with Ctrl+Shift+P (⌘⇧P on Mac), or use the People icon next to Inbox in Rail from Chats or any community.
