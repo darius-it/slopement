@@ -259,8 +259,7 @@ type ProfileSpec struct {
 // ProfileAction is what the card asked for.
 type ProfileAction struct {
 	Message, Call, Verify, EditStatus bool
-	SaveNickname, SaveNote            bool
-	Detail                            string // the edited text, including an intentional empty value
+	EditNote                          bool
 	// OpenPicture: the profile picture was clicked, to see it enlarged.
 	OpenPicture bool
 	// Ignore and Unignore are explicit, not a toggle: a card may be built
@@ -317,6 +316,12 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 			})
 		}
 
+		if s.Note != "" {
+			ui.Column(c.Key("note")).Gap(1).Padding(S2, S3).Radius(RadiusMd).Background(p.BgInset).Children(func() {
+				ui.Text(c, "Your note").FontSize(SizeCaption).FontWeight(WeightMedium).TextColor(p.TextMuted)
+				ui.Text(c, s.Note).FontSize(SizeSmall).MaxLines(6)
+			})
+		}
 		if s.Recolor {
 			ui.Column(c.Key("recolor")).Gap(S1).Children(func() {
 				label, selected := "Custom…", s.ColorIndex
@@ -348,7 +353,15 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 			a.Call = IconButton(c, Secondary, IconPhone, "Call").Clicked()
 		})
 		if s.Noteable && !s.Self {
-			profileDetails(c, card, s, &a)
+			label := "Add a nickname or note"
+			if s.Nickname != "" || s.Note != "" {
+				label = "Edit nickname and note"
+			}
+			ui.Row(c).Justify(ui.Center).Children(func() {
+				if Button(c, Ghost, label, IconPencil).Height(26).Clicked() {
+					a.EditNote = true
+				}
+			})
 		}
 		if s.Ignorable && !s.Self {
 			label := "Ignore"

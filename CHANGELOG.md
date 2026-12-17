@@ -32,7 +32,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Long drafts scroll inside the composer in short windows so recent messages stay visible.
 - Message menus scroll when there is too little room to show every action.
 - Restoring an old draft no longer tells other people you’re typing.
-- Saving a nickname and note in quick succession no longer loses the later change.
+
 - One contact’s hidden presence no longer prevents other statuses from loading at startup.
 - Startup no longer replaces a status set in another Matrix client before checking it.
 - A slow status update no longer undoes a newer status change or clear.
@@ -59,7 +59,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Appearance groups link previews, animation, and timeline events separately; the GIFs page now holds the choice to send GIFs as files.
 - The latest pinned message appears above the chat. Select it to jump to the message.
 - Pick a name colour visually or enter a hex code from anyone’s profile. It follows that person across chats and spaces on this device.
-- Edit nicknames and private notes directly in the profile, and clear either without removing the other.
+
 - See earlier versions of an edited message from its message menu.
 - Create a room directly inside a community from its menu.
 - Explore can search another homeserver’s public room directory and shows which server listed the results.

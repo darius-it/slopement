@@ -150,7 +150,9 @@ func videoPictureInput(c *ui.Context, picture ui.Element, player *ui.VideoPlayer
 	}
 	if clicked {
 		*pending = now.Add(videoDoubleClickWait)
-		c.After(videoDoubleClickWait)
+	}
+	if !pending.IsZero() {
+		c.After(pending.Sub(now))
 	}
 }
 

@@ -105,6 +105,7 @@ type App struct {
 	unreadInboxLS    ui.ListState                        // compact Inbox's scroll
 	unreadPopup      unreadInboxPopupState
 	chatsLS          ui.ListState                        // the Chats list's scroll (lists.go)
+	noteEd           noteEditor                          // private nickname and note dialog
 	railLS           ui.ListState                        // communities between the fixed rail controls
 	nameColorEd      nameColorEditor                     // the selected profile's hex colour (namecolor.go)
 	roomNickEd       roomNickEditor                      // a room's private name (roomnick.go)

@@ -44,18 +44,19 @@ func (s *Source) SetPersonNote(mxid string, n model.PersonNote) {
 		next[mxid] = n
 	}
 	s.personNotes = next
-	if cli := s.cli; cli != nil {
-		snapshot := make(map[string]storedNote, len(next))
-		for k, v := range next {
-			snapshot[k] = storedNote{v.Nick, v.Note}
-		}
-		s.noteSaves.put(snapshot, func(notes map[string]storedNote) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			_ = cli.SetAccountData(ctx, personNotesData, notes)
-		})
-	}
 	s.changed()
+	if s.cli == nil {
+		return
+	}
+	snapshot := make(map[string]storedNote, len(next))
+	for k, v := range next {
+		snapshot[k] = storedNote{v.Nick, v.Note}
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = s.cli.SetAccountData(ctx, personNotesData, snapshot)
+	}()
 }
 
 // onPersonNotes is the nicknames and notes as the account has them.

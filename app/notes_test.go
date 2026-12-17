@@ -58,77 +58,59 @@ func TestPrivateNicknameAndNote(t *testing.T) {
 	}
 }
 
-func TestProfileClearsNicknameWithoutRemovingNote(t *testing.T) {
+func TestTimelineProfileShowsAndEditsPrivateNote(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := mock.New(time.Now())
-	const id = "@alex:example.com"
-	m.SetPersonNote(id, model.PersonNote{Nick: "Lex", Note: "Likes green tea"})
+	const person = "@alex:example.com"
+	m.SetPersonNote(person, model.PersonNote{Note: "Private note fixture"})
 	a := New(m, nil)
 	a.open("!dm-alex")
+	for i, ev := range m.Timeline("!dm-alex") {
+		if i > 0 && ev.Sender == person && m.Timeline("!dm-alex")[i-1].Sender != person {
+			a.profileMsg = ev.ID
+			break
+		}
+	}
 	tt := ui.NewTester(a.View, 1200, 800)
 	settle(tt)
-	clickProfileHeader(t, tt, "Lex", 352)
-	settle(tt)
-	snap(t, "profile-personal-details", tt)
-	if err := tt.Click("Edit nickname"); err != nil {
+	if !tt.HasText("Your note") || !tt.HasText("Private note fixture") {
+		t.Fatal("saved note is missing from timeline profile")
+	}
+	if err := tt.Click("Edit nickname and note"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if tt.HasText("Nickname and note") || !tt.HasText("Name colour") || !tt.HasText("Likes green tea") {
-		t.Fatal("editing a nickname should keep the same profile visible, including the saved note")
+	if a.profileMsg != "" || !a.noteEd.Sheet.Open || a.noteEd.ID != person || a.noteEd.Note != "Private note fixture" {
+		t.Fatal("timeline profile did not hand off to the populated note editor")
 	}
-	snap(t, "edit-personal-details", tt)
-	if err := tt.Click("Clear nickname"); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// The editor saves both, and the card button opens it.
+func TestNoteEditorSaves(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := mock.New(time.Now())
+	m.Delay = 0
+	a := New(m, picker.New(nil))
+	a.nav = kit.NavRail
+	tt := ui.NewTesterWith(a.View, 1300, 900, ui.TesterOptions{Dark: true})
 	settle(tt)
-	if got := m.PersonNotes()[id]; got.Nick != "Lex" {
-		t.Fatalf("clearing a draft changed the saved nickname: %+v", got)
+	a.openNoteEditor("@mira:matrix.org")
+	settle(tt)
+	if !tt.HasText("Nickname and note") {
+		t.Fatal("the editor did not open")
 	}
+	a.noteEd.Nick, a.noteEd.Note = "  Mimi ", " likes tea "
+	settle(tt)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if got := m.PersonNotes()[id]; got != (model.PersonNote{Note: "Likes green tea"}) {
-		t.Fatalf("clearing the nickname changed the note: %+v", got)
+	n := m.PersonNotes()["@mira:matrix.org"]
+	if n.Nick != "Mimi" || n.Note != "likes tea" {
+		t.Fatalf("saved %+v", n)
 	}
-}
-
-func TestProfileSheetEditsNoteInPlace(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m := mock.New(time.Now())
-	const id = "@alex:example.com"
-	m.SetPersonNote(id, model.PersonNote{Nick: "Lex"})
-	a := New(m, nil)
-	a.profileOpen, a.profileSheet.Open = id, true
-	tt := ui.NewTesterWith(a.View, 390, 665, ui.TesterOptions{Dark: true})
-	settle(tt)
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		settle(tt)
-	}
-	click("Add note")
-	if !tt.HasText("Name colour") || !a.profileSheet.Open {
-		t.Fatal("editing should leave the profile sheet open")
-	}
-	tt.Type("  likes tea  ")
-	settle(tt)
-	snap(t, "compact-profile-edit-note", tt)
-	click("Save")
-	want := model.PersonNote{Nick: "Lex", Note: "likes tea"}
-	if got := m.PersonNotes()[id]; got != want {
-		t.Fatalf("saved %+v, want %+v", got, want)
-	}
-	click("Edit note")
-	click("Clear note")
-	click("Cancel")
-	if got := m.PersonNotes()[id]; got != want || !tt.HasText("likes tea") {
-		t.Fatalf("canceling changed the note: %+v", got)
-	}
-	if !a.profileSheet.Open {
-		t.Fatal("canceling closed the profile sheet")
+	if a.noteEd.Sheet.Open {
+		t.Fatal("the editor stayed open")
 	}
 }

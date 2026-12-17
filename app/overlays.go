@@ -71,6 +71,7 @@ func (a *App) overlays(c *ui.Context) {
 	a.sourceDialogView(c)
 	a.editHistoryView(c)
 	a.updateDialogView(c)
+	a.noteEditorView(c)
 	a.nameColorEditorView(c)
 	a.roomNickView(c)
 	a.forwardDialogView(c)

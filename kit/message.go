@@ -212,7 +212,7 @@ func profilePopover(c *ui.Context, anchor ui.Element, m MessageData, colors *Use
 		a.ProfileAct = ProfileCard(c, *m.Profile, colors, time.Now())
 	})
 	if !open || a.ProfileAct.Message || a.ProfileAct.Call || a.ProfileAct.Verify || a.ProfileAct.EditStatus ||
-		a.ProfileAct.EditColor || a.ProfileAct.Ignore || a.ProfileAct.Unignore {
+		a.ProfileAct.EditColor || a.ProfileAct.EditNote || a.ProfileAct.Ignore || a.ProfileAct.Unignore {
 		a.ProfileClosed = true
 	}
 }

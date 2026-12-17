@@ -450,7 +450,7 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 	case act.ProfileClosed:
 		a.profileMsg = ""
 		a.profileActs(ev.Sender, act.ProfileAct)
-	case act.ProfileAct.SetColor || act.ProfileAct.SaveNickname || act.ProfileAct.SaveNote:
+	case act.ProfileAct.SetColor:
 		a.profileActs(ev.Sender, act.ProfileAct)
 	}
 }
@@ -468,8 +468,8 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 	case act.EditColor:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
 		a.openNameColor(person)
-	case act.SaveNickname, act.SaveNote:
-		a.saveProfileDetail(person, act)
+	case act.EditNote:
+		a.openNoteEditor(person)
 	case act.Message:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
 		a.openDM(person, a.open)

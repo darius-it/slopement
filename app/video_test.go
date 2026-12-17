@@ -164,7 +164,8 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 		t.Fatal("native video test requires ffmpeg to generate its local fixture")
 	}
 	clip := filepath.Join(t.TempDir(), "pattern.mp4")
-	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=5", "-c:v", "mpeg4", clip).CombinedOutput(); err != nil {
+	// Keep enough clip after the 67% seek for a slow fullscreen and click test.
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=12", "-c:v", "mpeg4", clip).CombinedOutput(); err != nil {
 		t.Fatalf("generate test video: %v: %s", err, out)
 	}
 	data, err := os.ReadFile(clip)
@@ -250,11 +251,11 @@ func testNativeVideoControls(t *testing.T, data []byte, width, height int, suffi
 					t.Fatalf("missing usable seek slider: %+v", seek)
 				}
 				tt.ClickAt(seek.Bounds.X+seek.Bounds.W*0.67, seek.Bounds.Y+seek.Bounds.H/2)
-				for until := time.Now().Add(2 * time.Second); v.player.Position() < 3*time.Second && time.Now().Before(until); {
+				for until := time.Now().Add(2 * time.Second); v.player.Position() < 7*time.Second && time.Now().Before(until); {
 					tt.Frame()
 					time.Sleep(20 * time.Millisecond)
 				}
-				if v.player.Position() < 3*time.Second || v.player.Playing() {
+				if v.player.Position() < 7*time.Second || v.player.Playing() {
 					t.Fatalf("seeking did not advance the paused playhead: %v", v.player.Position())
 				}
 				if err := tt.Click("Play video"); err != nil || !v.player.Playing() {
