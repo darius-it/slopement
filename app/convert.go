@@ -421,6 +421,7 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			}
 			m.Label, m.W, m.H = "Video", 16, 9
 			a.videoTile(&m, model.Media{URL: e.MediaURL})
+			m.Video.BrowserURL = e.URL // the original link, not a rewritten playback source
 			return nil, append([]kit.MediaSpec{m}, media...), nil
 		}
 		if gif {

@@ -14,9 +14,12 @@ import (
 )
 
 type playingVideo struct {
-	id      string
-	player  *ui.VideoPlayer
-	message string
+	id            string
+	player        *ui.VideoPlayer
+	message       string
+	fullscreen    bool
+	windowOwned   bool // restore only fullscreen that the video requested
+	windowEntered bool // native transitions can be asynchronous
 }
 
 const (
@@ -65,10 +68,50 @@ func (a *App) sweepVideoPosters(all bool) (removed bool) {
 
 func (a *App) closeInlineVideo() {
 	if v := a.playingVideo; v != nil {
+		a.setVideoFullscreen(v, false)
 		a.playingVideo = nil
 		if v.player != nil {
 			v.player.Close()
 		}
+	}
+}
+
+func (a *App) setVideoFullscreen(v *playingVideo, open bool) {
+	if a.playingVideo != v || v.fullscreen == open {
+		return
+	}
+	v.fullscreen = open
+	if open {
+		if a.win != nil && !kit.PhoneOS() && !a.win.IsFullScreen() {
+			v.windowOwned = true
+			a.win.Update(func() {
+				if a.playingVideo == v && v.fullscreen && v.windowOwned {
+					a.win.SetFullScreen(true)
+				}
+			})
+		}
+	} else if v.windowOwned {
+		v.windowOwned, v.windowEntered = false, false
+		a.win.Update(func() { a.win.SetFullScreen(false) })
+	}
+}
+
+func (a *App) syncVideoFullscreen() {
+	if v := a.playingVideo; v != nil && v.windowOwned {
+		// The OS can leave fullscreen independently (e.g. its title bar).
+		if a.win.IsFullScreen() {
+			v.windowEntered = true
+		} else if v.windowEntered {
+			v.fullscreen, v.windowOwned, v.windowEntered = false, false, false
+		}
+	}
+}
+
+func (a *App) videoFullscreenView(c *ui.Context) {
+	if v := a.playingVideo; v != nil && v.fullscreen && v.player != nil {
+		kit.FullscreenVideo(c.Key("fullscreen:"+v.id), v.player, func() {
+			a.setVideoFullscreen(v, false)
+		})
 	}
 }
 
@@ -95,6 +138,10 @@ func (a *App) videoTile(spec *kit.MediaSpec, m model.Media) {
 			return false, nil, ""
 		},
 		Start: func() { a.startInlineVideo(key, m) },
+	}
+	if v := a.playingVideo; v != nil && v.id == key {
+		spec.Video.Expanded = v.fullscreen
+		spec.Video.Expand = func() { a.setVideoFullscreen(v, true) }
 	}
 	// A direct video link is only opened on Play. Only speculate on
 	// bounded local/Matrix attachments, never unknown-size downloads.

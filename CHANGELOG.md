@@ -48,6 +48,7 @@ would notice; when you tag a release, rename that heading to the tag
 - New custom statuses default to “Don’t clear.”
 - Video attachments and standalone direct video links play in the conversation, with pause and seek controls where native playback is supported.
 - Small video attachments without a thumbnail can show their first frame before you press Play. Direct video links still load only when you press Play.
+- Click a playing video's picture to pause or resume it, double-click for fullscreen, or use the controls to change playback speed. Direct video links can also open in your browser.
 - Appearance groups link previews, animation, and timeline events separately; the GIFs page now holds the choice to send GIFs as files.
 - The latest pinned message appears above the chat. Select it to jump to the message.
 - Pick a name colour visually or enter a hex code from anyone’s profile. It follows that person across chats and spaces on this device.

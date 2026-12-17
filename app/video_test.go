@@ -75,6 +75,50 @@ func TestDirectVideoLinkDoesNotOfferAPreload(t *testing.T) {
 	}
 }
 
+func TestDirectVideoBrowserHandoffUsesCurrentLink(t *testing.T) {
+	const first = "https://example.invalid/first.mp4?token=abc%2Bdef"
+	const second = "https://example.invalid/second.mp4?token=xyz%2B123"
+	src := &inlineVideoTestSource{Source: mock.New(time.Now()), link: first}
+	a := New(src, nil)
+	a.open("!crit")
+	tt := ui.NewTester(a.View, 1100, 780)
+	settle(tt)
+	if len(tt.OpenedURLs()) != 0 || a.playingVideo != nil {
+		t.Fatal("rendering the direct link opened it")
+	}
+	button, ok := tt.AccessByRole(ui.RoleButton, "Open in browser")
+	if !ok {
+		t.Fatal("direct video has no browser fallback before playback")
+	}
+	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	tt.Press(x, y)
+	src.link = second
+	a.srcGen++
+	settle(tt)
+	tt.Release(x, y)
+	if len(tt.OpenedURLs()) != 0 {
+		t.Fatal("a stale press opened a replaced video link")
+	}
+	if err := tt.Click("Open in browser"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != second || a.playingVideo != nil {
+		t.Fatalf("browser handoff opened %v, playback=%v", got, a.playingVideo != nil)
+	}
+	if err := tt.Click("Video"); err != nil || a.playingVideo == nil {
+		t.Fatalf("could not start inline video: %v", err)
+	}
+	// Headless dispatch is disabled, so no request is made to the fixture URL.
+	a.playingVideo.message = "Could not play this video."
+	settle(tt)
+	if err := tt.Click("Open in browser"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.OpenedURLs(); len(got) != 2 || got[1] != second {
+		t.Fatalf("browser fallback after decode failure opened %v", got)
+	}
+}
+
 func TestVideoPosterLimitIncludesOutOfViewDownloads(t *testing.T) {
 	src := &inlineVideoTestSource{Source: mock.New(time.Now()), url: "mxc://example.org/clip", size: 1024}
 	a := New(src, nil)
@@ -127,6 +171,14 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("desktop", func(t *testing.T) { testNativeVideoControls(t, data, 1100, 780, "") })
+	t.Run("phone-width", func(t *testing.T) {
+		defer kit.SetPhoneOS(kit.SetPhoneOS(true))
+		testNativeVideoControls(t, data, 360, 740, "-phone")
+	})
+}
+
+func testNativeVideoControls(t *testing.T, data []byte, width, height int, suffix string) {
 	seed := mock.New(time.Now())
 	src := &inlineVideoTestSource{Source: seed, clip: data}
 	a := New(src, nil)
@@ -134,7 +186,7 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 	a.runUI = func(f func()) { updates <- f }
 	a.open("!crit")
 	t.Cleanup(a.Detach)
-	tt := ui.NewTester(a.View, 1100, 780)
+	tt := ui.NewTester(a.View, width, height)
 	settle(tt)
 	for until := time.Now().Add(5 * time.Second); !hasVideoPattern(tt); {
 		if time.Now().After(until) {
@@ -163,7 +215,7 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 	if poster.Position() != position || poster.Playing() {
 		t.Fatal("the poster advanced before Play")
 	}
-	snap(t, "slopement-video-poster", tt)
+	snap(t, "slopement-video-poster"+suffix, tt)
 	if err := tt.Click("Test pattern.mp4"); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +241,7 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 				if w, h := v.player.Size(); w != 320 || h != 180 {
 					t.Fatalf("wrong rendered dimensions: %dx%d", w, h)
 				}
-				snap(t, "slopement-video-playing", tt)
+				snap(t, "slopement-video-playing"+suffix, tt)
 				if err := tt.Click("Pause video"); err != nil || v.player.Playing() {
 					t.Fatalf("pause failed: %v", err)
 				}
@@ -207,6 +259,57 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 				}
 				if err := tt.Click("Play video"); err != nil || !v.player.Playing() {
 					t.Fatalf("resume failed: %v", err)
+				}
+				if err := tt.Click("Enter fullscreen"); err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := tt.Access("Exit fullscreen"); !ok || a.playingVideo != v || !v.player.Playing() {
+					t.Fatal("fullscreen did not preserve the playing video")
+				}
+				if dialog, ok := tt.AccessByRole(ui.RoleDialog, "Fullscreen video"); !ok || dialog.Bounds.W != float32(width) || dialog.Bounds.H != float32(height) {
+					t.Fatalf("fullscreen video did not fill the window: %+v", dialog.Bounds)
+				}
+				snap(t, "slopement-video-fullscreen"+suffix, tt)
+				if err := tt.Click("Playback speed"); err != nil {
+					t.Fatal(err)
+				}
+				if err := tt.Click("1.5×"); err != nil || v.player.Rate() != 1.5 {
+					t.Fatalf("changing fullscreen playback speed: rate=%v, click=%v", v.player.Rate(), err)
+				}
+				tt.Key(0, ui.KeyEscape)
+				if _, ok := tt.Access("Enter fullscreen"); !ok || a.playingVideo != v || v.player.Rate() != 1.5 {
+					t.Fatal("Escape did not restore the inline video")
+				}
+				tt.Advance(time.Second)
+				if err := tt.Click("Video picture"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(501 * time.Millisecond)
+				if v.player.Playing() || v.fullscreen {
+					t.Fatal("single picture click did not pause inline playback")
+				}
+				if err := tt.Click("Video picture"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(501 * time.Millisecond)
+				if !v.player.Playing() || v.fullscreen {
+					t.Fatal("single picture click did not resume inline playback")
+				}
+				for i := 0; i < 2; i++ {
+					if err := tt.Click("Video picture"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tt.Advance(501 * time.Millisecond)
+				if _, ok := tt.Access("Exit fullscreen"); !ok || !v.player.Playing() {
+					t.Fatal("double click did not enter fullscreen without toggling playback")
+				}
+				tt.Key(0, ui.KeyBack)
+				if v.fullscreen || a.room != "!crit" || a.playingVideo != v {
+					t.Fatal("Back should leave fullscreen, not leave the conversation")
+				}
+				if err := tt.Click("Enter fullscreen"); err != nil {
+					t.Fatal(err)
 				}
 				a.open("!trip")
 				settle(tt)
@@ -247,6 +350,7 @@ func hasVideoPattern(tt *ui.Tester) bool {
 
 type inlineVideoTestSource struct {
 	*mock.Source
+	link    string
 	clip    []byte
 	spoiler bool
 	url     string
@@ -263,6 +367,10 @@ func (s *inlineVideoTestSource) LoadMediaBounded(m model.Media, _ int64, done fu
 func (s *inlineVideoTestSource) Timeline(room string) []model.Event {
 	if room != "!crit" {
 		return s.Source.Timeline(room)
+	}
+	if s.link != "" {
+		return []model.Event{{ID: "$test-clip", Room: room, Sender: s.Me().ID, Time: time.Now(),
+			Kind: model.EventText, Body: s.link}}
 	}
 	return []model.Event{{ID: "$test-clip", Room: room, Sender: s.Me().ID, Time: time.Now(),
 		Kind: model.EventMedia, Body: "Test pattern.mp4",

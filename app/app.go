@@ -428,6 +428,7 @@ func (a *App) View(c *ui.Context) {
 		c.SetZoom(uiSizes[i].Zoom)
 	}
 	a.narrow = kit.Compact(c)
+	a.syncVideoFullscreen()
 	a.receiptsSync()
 	a.traySync()
 	a.voiceGuard()
@@ -462,6 +463,9 @@ func (a *App) View(c *ui.Context) {
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material
 	}
+	// Match the tile's presentation for this build. A double-click during
+	// the room build may change fullscreen, but the next build moves the player.
+	videoInOverlay := a.playingVideo != nil && a.playingVideo.fullscreen
 	root := ui.Column(c).Fill()
 	root.Children(func() {
 		// The window's controls sit in one thin bar across the top.
@@ -481,6 +485,9 @@ func (a *App) View(c *ui.Context) {
 		}
 	})
 	a.overlays(c)
+	if videoInOverlay {
+		a.videoFullscreenView(c)
+	}
 	a.badgeSync()
 	kit.Toasts(c)
 	if a.toast != "" {
