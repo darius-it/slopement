@@ -208,6 +208,9 @@ func mediaOf(c *event.MessageEventContent) (model.Media, bool) {
 		}
 	case event.MsgVideo:
 		m.Kind = model.MediaVideo
+		if c.Info != nil && c.Info.ThumbnailFile == nil && m.Secret == "" {
+			m.Thumb = string(c.Info.ThumbnailURL)
+		}
 		if c.Info != nil && c.Info.MauGIF {
 			m.Kind = model.MediaGIF
 		}

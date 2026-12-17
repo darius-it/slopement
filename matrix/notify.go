@@ -58,5 +58,5 @@ func (s *Source) noticeOf(r *room, e model.Event, senderName string) {
 	if title == "" {
 		title = senderName
 	}
-	s.notify(model.Notice{Room: r.id, Event: e.ID, Title: title, Body: body, Sender: e.Sender, DM: r.dm, Mention: e.Mentions})
+	s.notify(model.Notice{Room: r.id, Event: e.ID, ThreadRoot: e.ThreadRoot, Title: title, Body: body, Sender: e.Sender, DM: r.dm, Mention: e.Mentions})
 }

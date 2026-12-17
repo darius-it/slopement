@@ -21,6 +21,10 @@ func (a *App) aboutPage(c *ui.Context) {
 		ui.Text(c, "Version "+appVersion()).FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 		ui.Text(c, "A super early alpha of a Matrix client. Not recommended for daily use yet.").
 			FontSize(kit.SizeSmall).TextColor(p.TextMuted).TextAlign(ui.Center)
+		if kit.Button(c.Key("report-issue"), kit.Secondary, "Report an issue", kit.IconLink).
+			Margin(kit.S2, 0, 0, 0).Description("Opens the GitHub issue tracker in your browser.").Clicked() {
+			a.openURL = "https://github.com/darius-it/slopement/issues"
+		}
 	})
 	a.updatesGroup(c)
 	group(c, "Also used", "Not part of the app's code, but part of what it does.", func() {

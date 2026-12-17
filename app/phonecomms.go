@@ -178,49 +178,16 @@ func (a *App) peekRooms(ids []string) []model.Room {
 	return rooms[:min(len(rooms), phoneCommunityPeek)]
 }
 
-// phoneRoomRow is a room in a folded card: # and its name, its last message
-// under it, when, and what is waiting — as a chat in the Chats list.
+// phoneRoomRow uses the same preview row as Chats.
 func (a *App) phoneRoomRow(c *ui.Context, r model.Room) {
-	p := kit.Of(c)
-	unread := (r.Unread > 0 || r.Mentions > 0) && !r.Muted
-	b := ui.ButtonBase(c.Key("peek:"+r.ID)).MinHeight(56).PaddingX(kit.S2).Gap(kit.S3).Radius(kit.RadiusSm).
-		AlignItems(ui.Center).Justify(ui.Start).Label(r.Name)
-	kit.Pressable(b)
-	b.Children(func() {
-		ui.Box(c).Size(36, 36).Radius(kit.RadiusMd).Background(p.BgInset).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, kit.IconHash).Size(16, 16).TextColor(p.TextMuted)
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
-				w, fg := kit.WeightMedium, p.Text
-				if unread {
-					w = kit.WeightSemibold
-				}
-				ui.Text(c, r.Name).FontSize(kit.SizeBody).FontWeight(w).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-				ui.Text(c, timeLabel(r.LastActivity, a.now)).FontSize(kit.SizeCaption).FontFeatures("tnum").TextColor(p.TextMuted).Shrink(0)
-			})
-			ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
-				prev := r.Preview
-				if prev == "" {
-					prev = "No messages yet"
-				}
-				ui.Text(c, prev).FontSize(kit.SizeSmall).TextColor(p.TextMuted).SingleLine().Grow(1).MinWidth(0)
-				switch {
-				case r.Call:
-					ui.Icon(c, kit.IconPhone).Size(13, 13).TextColor(p.Success).Label("Call in progress")
-				case r.Muted:
-					ui.Icon(c, kit.IconBellOff).Size(13, 13).TextColor(p.TextFaint).Label("Muted")
-				case r.Mentions > 0:
-					kit.Count(c, r.Mentions, true)
-				case r.Unread > 0:
-					kit.Count(c, r.Unread, false)
-				}
-			})
-		})
-	})
+	d := a.row(r)
+	if d.Preview == "" {
+		d.Preview = "No messages yet"
+	}
 	id := r.ID
-	kit.ContextMenu(c, b, func(m *ui.Menu) { a.roomAction(id, kit.RoomMenu(m, a.menuState(r), a.now)) })
-	if b.Clicked() {
+	if kit.RoomRow(c.Key("peek:"+id), d, false, func(m *ui.Menu) {
+		a.roomAction(id, kit.RoomMenu(m, a.menuState(r), a.now))
+	}).Clicked() {
 		a.open(id)
 	}
 }

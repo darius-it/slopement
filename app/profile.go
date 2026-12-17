@@ -120,6 +120,7 @@ func (a *App) syncColors() {
 // chooseColor gives a name a color (an index of the palette; -1 for the
 // automatic one): kept with the account where the source can, else here.
 func (a *App) chooseColor(mxid string, index int) {
+	delete(a.colors.Custom, mxid)
 	if uc, ok := a.src.(model.UserColors); ok {
 		uc.SetUserColor(mxid, index)
 		return

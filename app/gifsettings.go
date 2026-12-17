@@ -16,6 +16,9 @@ import (
 // whose pictures the GIF picker offers beside KLIPY's (not on phones), and
 // the favorites.
 func (a *App) gifsPage(c *ui.Context) {
+	group(c, "Sending GIFs", "", func() {
+		switchRow(c, "Send GIFs as files", "Upload the GIF instead of sending a link, so recipients can play it without link previews.", &a.prefs.gifFiles)
+	})
 	a.klipyGroup(c)
 	if !kit.PhoneOS() { // a phone's apps cannot read the user's folders
 		a.gifFoldersGroup(c)

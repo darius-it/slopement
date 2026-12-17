@@ -25,7 +25,8 @@ const (
 	viewRoom view = iota
 	viewPeople
 	viewSettings
-	viewSearch // message search (search.go)
+	viewSearch      // message search (search.go)
+	viewUnreadInbox // independent of the navigation layout
 )
 
 // panel is the right panel beside the room; it stays open across rooms.
@@ -57,7 +58,7 @@ type App struct {
 	tab       int    // Tabs: 0 Chats, 1 Communities
 	filter    int    // One inbox: All, People, Communities, Unread
 	expanded  map[string]bool
-	phoneTab  int  // compact: Chats, Communities, People, Settings
+	phoneTab  int  // compact: Chats, Communities, People, Settings, Inbox
 	pushed    bool // compact: the room is pushed over the lists
 	panel     panel
 	sidebar   bool // the list column is shown (desktop)
@@ -78,12 +79,14 @@ type App struct {
 	statePath    string
 	stateLast    string
 	statePending bool
+	stateWritten chan struct{}
 	// Tests' file dialogs (dialogs.go), and the key storage dialog (keys.go).
 	pickFileFn       func(title, ext string, done func(path string))
 	saveFileFn       func(title, name string, done func(path string))
 	saveCopyFn       func(path, name string) (string, error) // a phone's picker (download.go)
 	keys             keysDialog
 	source           eventSource                         // "View source" (source.go)
+	editHistory      *editHistory                        // versions of one edited message
 	testRowHook      func(*model.Event)                  // tests: runs inside each timeline row (to make one panic)
 	rowPanics        []string                            // what a timeline row panicked with (a row shows as broken, not the view)
 	previewFetcher   *linkpreview.Client                 // fetches previews from this device (previews.go)
@@ -99,9 +102,10 @@ type App struct {
 	membersLS        ui.ListState                        // the Members panel's scroll (panels.go)
 	membersRoom      string                              // whose it is
 	inboxLS          ui.ListState                        // One inbox's scroll
+	unreadInboxLS    ui.ListState                        // unread Inbox's scroll
 	chatsLS          ui.ListState                        // the Chats list's scroll (lists.go)
 	railLS           ui.ListState                        // communities between the fixed rail controls
-	noteEd           noteEditor                          // a person's private nickname and note (notes.go)
+	nameColorEd      nameColorEditor                     // the selected profile's hex colour (namecolor.go)
 	roomNickEd       roomNickEditor                      // a room's private name (roomnick.go)
 	shareIn          Share                               // what other apps handed over, collected (shareto.go)
 	shareWait        bool                                // the burst is being waited out
@@ -118,11 +122,11 @@ type App struct {
 	popFrom          float32                             // where the room was as a swipe back let go: the slide out starts there
 	popAt            time.Time                           // when that slide began
 	swipeOut         bool                                // the app slides the room out after a swipe back (phonenav.go: mygo loses the finger's place)
-	navPop           bool                               // the router was just sent back: the slide out is a curve (phonenav.go)
-	navStarted       bool                               // the router has shown a page (the first may come at once)
-	blurSink         ui.Handle                          // takes the focus as a room closes, so the keyboard goes (blur.go)
+	navPop           bool                                // the router was just sent back: the slide out is a curve (phonenav.go)
+	navStarted       bool                                // the router has shown a page (the first may come at once)
+	blurSink         ui.Handle                           // takes the focus as a room closes, so the keyboard goes (blur.go)
 	wasInRoom        bool                                // a room was shown last frame
-	focusRoom        string                             // a room just opened: its composer takes the focus (room.go)
+	focusRoom        string                              // a room just opened: its composer takes the focus (room.go)
 	klipyDraft       string                              // the KLIPY key being typed (gifsettings.go)
 	gifFolders       []string                            // folders of pictures the GIF picker also offers (gifsettings.go)
 	files            map[string][]model.File             // per room, waiting in the composer (files.go)
@@ -130,9 +134,9 @@ type App struct {
 	noPreview        map[string]bool                     // messages whose preview the user dismissed
 	msgPop           msgPopState                         // phones: a message's menu, over the blurred chat (msgmenu.go)
 	msgRoom, msgID   string
-	failRoom         string          // the room whose failed messages are known (haptics.go)
-	failSeen         map[string]bool // and which they are
-	readMarked       map[string]string// per room, the last event marked read while open (readmark.go)
+	failRoom         string            // the room whose failed messages are known (haptics.go)
+	failSeen         map[string]bool   // and which they are
+	readMarked       map[string]string // per room, the last event marked read while open (readmark.go)
 	jumpRoom, jumpID string            // a jump to a message asked for (jump.go)
 	jumpSince        time.Time         // when that jump was asked for (it pages history in until found)
 	jumpAt           time.Time         // the target's time when known (zero if not)
@@ -148,9 +152,10 @@ type App struct {
 
 	// Attachments: decoded pictures by mxc URL (bounded, oldest out),
 	// and the ones being fetched.
-	stills     map[string]ui.ImageSource
-	stillOrder []string
-	stillBusy  map[string]bool
+	stills       map[string]ui.ImageSource
+	stillOrder   []string
+	stillBusy    map[string]bool
+	tenorPosters map[string]*ui.Bitmap // first frames for cached Tenor players; evicted with them
 	// Maps of shared places, by place and size (maps.go): drawn from OpenStreetMap's
 	// tiles when the user allowed it, bounded, oldest out.
 	maps      map[string]*ui.Bitmap
@@ -209,49 +214,51 @@ type App struct {
 	clips    map[string]*clip // audio messages played or being loaded, by event (audio.go)
 	// Join / create / explore, and inviting (rooms.go); a room to open as
 	// soon as the sync has it.
-	re            roomEdit              // editing a room or community (roomedit.go)
-	hier          map[string]*hierState // what each community's hierarchy offers (spaces.go)
-	justJoined    map[string]bool       // joined from a hierarchy list before the sync lands
-	rd            roomsDialog
-	inv           inviteDialog
-	pendingOpen   string
-	pendingOpenBy time.Time
-	sessionsAsked bool   // the devices were asked for this visit to Security
-	openURL       string // a page for the next frame to open in the browser
-	removing      string
-	removeAccount kit.SheetState
-	picker        kit.PickerState
-	pickerRoom    string
-	viewer        bool
-	viewerItems   []kit.MediaSpec
-	viewerAt      int
-	people        kit.PeopleState
-	call          kit.CallState
-	inCall        string          // the room whose call the user is in
-	tray          *mygo.Tray      // the tray icon, while "Minimize to tray" is on (tray.go)
-	badge         int             // the unread count shown on the icons (traybadge.go)
-	badgeTray     *mygo.Tray      // the tray that count was put on
-	rec           *recording      // the voice message being recorded (voice.go)
-	quitting      atomic.Bool    // the app is quitting: closing the window then really closes it (tray.go)
-	holdOnClose   atomic.Bool     // closing the window hides it in the tray instead
-	noticeOpen    map[string]bool // Settings → About: which licenses are open (about.go)
-	callHeight    float32         // the call page's height on desktop: dragged by its divider (room.go)
-	callSess      *callSession    // the real call, when the source can run one (callsession.go)
-	verify        kit.SheetState
-	verifyStep    int    // 0 the flow; 1 the Security Key entry
-	verifyKey     string // the key being typed
-	verifier      model.Verify
-	verifyAsked   bool // the once-a-run prompt has shown
-	toast         string
-	reactTo       string            // the message the picker reacts to
-	replyTo       map[string]string // per room: the event replied to
-	edit          *inlineEdit       // the message edited in place (actions.go)
-	roomInfo      kit.SheetState    // phones: room info
-	roomSheet     kit.SheetState    // phones: a room's actions
-	panelSheet    kit.SheetState    // phones: the pins or a thread, where wide windows have a side panel
-	panelShown    panel             // the panel the sheet was opened for
-	roomSheetID   string
-	prefs         settingsPrefs
+	re              roomEdit              // editing a room or community (roomedit.go)
+	hier            map[string]*hierState // what each community's hierarchy offers (spaces.go)
+	justJoined      map[string]bool       // joined from a hierarchy list before the sync lands
+	rd              roomsDialog
+	inv             inviteDialog
+	pendingOpen     string
+	pendingOpenBy   time.Time
+	sessionsAsked   bool   // the devices were asked for this visit to Security
+	openURL         string // a page for the next frame to open in the browser
+	removing        string
+	removeAccount   kit.SheetState
+	picker          kit.PickerState
+	pickerRoom      string
+	viewer          bool
+	viewerItems     []kit.MediaSpec
+	playingVideo    *playingVideo
+	inlineVideoSeen bool
+	viewerAt        int
+	people          kit.PeopleState
+	call            kit.CallState
+	inCall          string          // the room whose call the user is in
+	tray            *mygo.Tray      // the tray icon, while "Minimize to tray" is on (tray.go)
+	badge           int             // the unread count shown on the icons (traybadge.go)
+	badgeTray       *mygo.Tray      // the tray that count was put on
+	rec             *recording      // the voice message being recorded (voice.go)
+	quitting        atomic.Bool     // the app is quitting: closing the window then really closes it (tray.go)
+	holdOnClose     atomic.Bool     // closing the window hides it in the tray instead
+	noticeOpen      map[string]bool // Settings → About: which licenses are open (about.go)
+	callHeight      float32         // the call page's height on desktop: dragged by its divider (room.go)
+	callSess        *callSession    // the real call, when the source can run one (callsession.go)
+	verify          kit.SheetState
+	verifyStep      int    // 0 the flow; 1 the Security Key entry
+	verifyKey       string // the key being typed
+	verifier        model.Verify
+	verifyAsked     bool // the once-a-run prompt has shown
+	toast           string
+	reactTo         string            // the message the picker reacts to
+	replyTo         map[string]string // per room: the event replied to
+	edit            *inlineEdit       // the message edited in place (actions.go)
+	roomInfo        kit.SheetState    // phones: room info
+	roomSheet       kit.SheetState    // phones: a room's actions
+	panelSheet      kit.SheetState    // phones: the pins or a thread, where wide windows have a side panel
+	panelShown      panel             // the panel the sheet was opened for
+	roomSheetID     string
+	prefs           settingsPrefs
 
 	noticeImages  map[string]uint64 // pending notification thumbnails by room
 	noticeImageID uint64
@@ -364,6 +371,7 @@ func (a *App) Attach(w *mygo.Window) {
 // app.
 func (a *App) Detach() {
 	a.detached = true
+	a.closeInlineVideo()
 	a.closeClips()
 }
 
@@ -375,6 +383,7 @@ func (a *App) open(id string) {
 	}
 	if a.room != id {
 		a.stopTyping(a.room) // they left the room they were typing in
+		a.closeInlineVideo()
 	}
 	a.room, a.view, a.pushed = id, viewRoom, true
 	a.focusRoom = id   // the composer takes the keyboard when the room is built (not on phones)
@@ -394,6 +403,12 @@ func (a *App) open(id string) {
 func (a *App) View(c *ui.Context) {
 	a.frameStart()
 	defer a.frameEnd()
+	a.inlineVideoSeen = false
+	defer func() {
+		if !a.inlineVideoSeen || a.viewer || a.view != viewRoom {
+			a.closeInlineVideo()
+		}
+	}()
 	a.now = time.Now()
 	a.updatesAtStart() // only if the user turned it on (Settings → About)
 	a.typingTick()
@@ -447,6 +462,9 @@ func (a *App) View(c *ui.Context) {
 		}
 		a.offlineBar(c) // no connection: said at the top, until it is back
 		if kit.Compact(c) {
+			if !a.pushed || a.view != viewRoom || a.room != a.inCall {
+				a.callReturnBar(c, model.Room{})
+			}
 			a.blurStep(a.pushed && a.view == viewRoom)
 			a.blurSinkView(c)
 			a.phone(c)

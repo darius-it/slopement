@@ -49,6 +49,12 @@ func (a *App) messageItems(ev model.Event) []msgItem {
 	if st.HasText {
 		add(kit.IconCopy, "Copy text", kit.MsgCopyText)
 	}
+	if st.CopyImage {
+		add(kit.IconCopy, "Copy image", kit.MsgCopyImage)
+	}
+	if st.CopyFile {
+		add(kit.IconCopy, "Copy file", kit.MsgCopyFile)
+	}
 	add(kit.IconLink, "Copy message link", kit.MsgCopyLink)
 	if st.Sticker {
 		add(kit.IconPlus, "Add to my emoji", kit.MsgAddToPack)
@@ -63,6 +69,9 @@ func (a *App) messageItems(ev model.Event) []msgItem {
 	}
 	if st.Source {
 		add(kit.IconCode, "View source", kit.MsgViewSource)
+	}
+	if st.EditHistory {
+		add(nil, "View edit history", kit.MsgEditHistory)
 	}
 	if st.Mine {
 		if st.HasText {
@@ -89,6 +98,9 @@ func (a *App) messageMenuChoice(ev model.Event, ch kit.MessageChoice) {
 func msgMenuLayout(at ui.Rect, menuH, screenH, safeTop, safeBottom float32) (top, bubbleH, menuTop float32) {
 	topLimit := safeTop + msgMenuMargin
 	botLimit := screenH - safeBottom - msgMenuMargin
+	if menuH >= botLimit-topLimit {
+		return topLimit, 0, topLimit
+	}
 	bubbleH = max(min(at.H, botLimit-topLimit-menuH-msgMenuGap), 0)
 	top = at.Y
 	if top+bubbleH+msgMenuGap+menuH > botLimit {
@@ -125,7 +137,7 @@ func (a *App) messageMenuView(c *ui.Context) {
 	if at.W <= 0 || at.H <= 0 { // its place is not known yet: the middle, until it is
 		at = ui.Rect{X: 0, Y: h * 0.35, W: w, H: 56}
 	}
-	menuH := float32(len(items)*msgMenuRowH + len(items) - 1)
+	menuH := min(float32(len(items)*msgMenuRowH+len(items)-1), max(h-safeTop-safeBottom-2*msgMenuMargin, 0))
 	top, bubbleH, menuTop := msgMenuLayout(at, menuH, h, safeTop, safeBottom)
 
 	// The card is on the message's side: under its left edge for a message on
@@ -149,18 +161,20 @@ func (a *App) messageMenuView(c *ui.Context) {
 		}
 
 		// The message, where it was, sharp over the blur.
-		ui.Column(c.Key("lift")).Absolute().Top(top).Left(at.X).Width(at.W).MaxHeight(bubbleH).Clip().Children(func() {
-			rows := a.rows(r.ID)
-			for i := range rows {
-				if rows[i].ev != nil && rows[i].ev.ID == a.msgID {
-					a.bubbleRowAs(c, r, rows, i, true)
-					break
+		if bubbleH > 0 {
+			ui.Column(c.Key("lift")).Absolute().Top(top).Left(at.X).Width(at.W).MaxHeight(bubbleH).Clip().Children(func() {
+				rows := a.rows(r.ID)
+				for i := range rows {
+					if rows[i].ev != nil && rows[i].ev.ID == a.msgID {
+						a.bubbleRowAs(c, r, rows, i, true)
+						break
+					}
 				}
-			}
-		})
+			})
+		}
 
 		// Its options, extending down from it.
-		card := ui.Column(c.Key("options")).Absolute().Top(menuTop).Left(menuLeft).Width(msgMenuW).
+		card := ui.Scroll(c.Key("options:"+ev.ID)).Absolute().Top(menuTop).Left(menuLeft).Size(msgMenuW, menuH).
 			Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).Shadow(0, 12, 32, -6, p.Shadow).Clip().
 			TransformOrigin(origin, 0).
 			Transition(ui.ElementTransition{Duration: kit.DurFast, Ease: kit.EaseOut, ExitDuration: kit.DurExit,
@@ -168,13 +182,13 @@ func (a *App) messageMenuView(c *ui.Context) {
 		card.Children(func() {
 			for i, it := range items {
 				if i > 0 {
-					ui.Box(c).Height(1).Background(p.Border)
+					ui.Box(c).Height(1).Shrink(0).Background(p.Border)
 				}
 				fg := p.Text
 				if it.danger {
 					fg = p.Danger
 				}
-				b := ui.ButtonBase(c.Key("opt:" + it.title)).Height(msgMenuRowH).PaddingX(kit.S4).Gap(kit.S3).
+				b := ui.ButtonBase(c.Key("opt:" + it.title)).Height(msgMenuRowH).Shrink(0).PaddingX(kit.S4).Gap(kit.S3).
 					AlignItems(ui.Center).AlignSelf(ui.Stretch).Label(it.title)
 				if b.Pressed() {
 					b.Background(p.Pressed)

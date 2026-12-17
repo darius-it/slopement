@@ -117,9 +117,10 @@ func (a *App) roomView(c *ui.Context, back bool) {
 	col := ui.Column(c.Key("room:" + r.ID)).Grow(1).MinWidth(0)
 	col.Children(func() {
 		a.roomHeader(c, r, back)
+		a.pinnedBanner(c, r, false)
 		a.findBar(c) // ⌘F, under the header
 		a.callReturnBar(c, r)
-		if r.Call {
+		if r.Call && !(kit.PhoneOS() && a.inCall == r.ID) {
 			if kit.CallBanner(c, r.CallCount, a.inCall == r.ID) {
 				a.joinCall(r)
 			}
@@ -188,8 +189,10 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			if a.callHeight <= 0 {
 				a.callHeight = 440
 			}
-			a.callArea(c, r, a.callHeight)
-			a.callGrip(c)
+			minH, maxH := callHeightLimits(c)
+			height := min(max(a.callHeight, minH), maxH)
+			a.callArea(c, r, height)
+			a.callGrip(c, height, minH, maxH)
 		}
 		body()
 	})
@@ -249,15 +252,13 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			Radius(kit.RadiusSm).Label(r.Name)
 		kit.PressFill(c, who)
 		who.Children(func() {
-			av := kit.AvatarSpec{Name: r.Name, ID: r.ID, Size: 28, Colors: &a.colors, Square: r.Kind == model.KindGroup}
+			av := kit.AvatarSpec{Name: r.Name, ID: r.ID, Size: 28, Colors: &a.colors, Square: !dm}
 			if dm {
 				av = a.avatar(partner, 28)
-			}
-			if r.Kind == model.KindRoom {
-				ui.Icon(c, kit.IconHash).Size(18, 18).TextColor(p.TextMuted)
 			} else {
-				kit.Avatar(c, av)
+				av.Image = a.avatarPic(r.Avatar)
 			}
+			kit.RoomIdentity(c, av, isChannel(r))
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c).Gap(kit.S15).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, r.Name).FontSize(kit.SizeLabel).FontWeight(kit.WeightSemibold).SingleLine().Shrink(1)
@@ -356,7 +357,7 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
 	me := ev.Sender == a.src.Me().ID
 	m := kit.MessageData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Time: ev.Time.Format("15:04"), TimeFull: fullTime(ev.Time, a.now), First: tr.first,
 		Highlight: ev.Mentions, Flash: ev.ID == a.flash, FlashOut: ev.ID == a.flashOut, Edited: ev.Edited, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID), Undecryptable: ev.Kind == model.EventUndecryptable,
-		Reactions: reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo), Reveals: a.reveals, Quick: a.quickReactions(),
+		Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo), Reveals: a.reveals, Quick: a.quickReactions(),
 		Avatar: a.avatar(sender, 36), Unverified: sender.Trust == model.TrustWarning, ReadBy: a.readers(ev),
 		Sent: ev.ID == a.rs.sentID && a.rs.sentID != ""}
 	if ev.Thread != nil && a.threadsOn() && !a.inThread {
@@ -373,7 +374,10 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
 			m.Audio = a.audioData(ev, am) // it plays; the file card stays for saving it
 		}
 		if m.YouTube == nil && len(m.Media) == 0 {
-			m.Embed = a.linkCard(ev, m.Doc)
+			m.Embed, m.Media = a.timelinePreview(ev, m.Doc)
+			if len(m.Media) != 0 {
+				m.Doc = nil // a sole Tenor link resolved to a native GIF
+			}
 		}
 	}
 	m.Menu = a.msgMenu(ev)
@@ -403,8 +407,7 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 			rt.Retry(room, ev.ID)
 		}
 	case act.React != "":
-		a.src.React(room, ev.ID, act.React)
-		a.noteReaction(ev, act.React)
+		a.react(room, ev.ID, act.React)
 	case act.OpenEmoji:
 		a.reactTo = ev.ID
 		a.picker.Open, a.picker.Tab = true, kit.TabEmoji
@@ -431,7 +434,9 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 	case act.DismissPreview:
 		a.noPreview[ev.ID] = true
 	case act.PlayVideo:
-		a.toast = "Inline YouTube playback comes later"
+		if _, _, yt := a.content(ev); yt != nil {
+			a.openURL = "https://www.youtube.com/watch?v=" + yt.ID
+		}
 	case act.Vote >= 0:
 		a.src.Vote(room, ev.ID, act.Vote)
 	case act.EndPoll:
@@ -442,10 +447,10 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 		} else {
 			a.profileMsg = ev.ID
 		}
-	case act.ProfileAct.SetColor && !act.ProfileClosed: // chosen with the card still open
-		a.chooseColor(ev.Sender, act.ProfileAct.Color)
 	case act.ProfileClosed:
 		a.profileMsg = ""
+		a.profileActs(ev.Sender, act.ProfileAct)
+	case act.ProfileAct.SetColor || act.ProfileAct.SaveNickname || act.ProfileAct.SaveNote:
 		a.profileActs(ev.Sender, act.ProfileAct)
 	}
 }
@@ -460,9 +465,11 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 		a.setIgnore(person, act.Ignore)
 	case act.OpenPicture:
 		a.openProfilePicture(person)
-	case act.EditNote:
+	case act.EditColor:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
-		a.openNoteEditor(person)
+		a.openNameColor(person)
+	case act.SaveNickname, act.SaveNote:
+		a.saveProfileDetail(person, act)
 	case act.Message:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
 		a.openDM(person, a.open)
@@ -580,8 +587,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		ch := a.pick.Handle(&a.picker, pr)
 		switch {
 		case ch.Emoji != "" && a.reactTo != "":
-			a.src.React(r.ID, a.reactTo, ch.Emoji)
-			a.pick.UsedReaction(ch.Emoji)
+			a.react(r.ID, a.reactTo, ch.Emoji)
 			a.reactTo, a.picker.Open = "", false
 		case ch.Emoji != "":
 			st.Text += ch.Emoji
@@ -630,6 +636,12 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 func (a *App) phoneRoom(c *ui.Context) {
 	p := kit.Of(c)
 	r, _ := a.roomByID(a.room)
+	if pins, ok := a.src.(model.Pins); ok {
+		pins.RefreshPins(r.ID)
+	}
+	if cs, ok := a.src.(model.CallStates); ok {
+		cs.RefreshCall(r.ID)
+	}
 	col := ui.Column(c).Grow(1).MinHeight(0).Background(p.Wallpaper)
 	// Where the page is (its bounds, a frame behind), for a swipe back that is
 	// let go: the app slides it out from there (phonenav.go). Not while it is
@@ -670,7 +682,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		h := kit.PhoneChatHeader(c, kit.ChatHeader{Title: r.Name, Status: sub, Avatar: av, Unread: unread, Muted: r.Muted})
 		switch {
 		case h.Back:
-			a.pushed = false
+			a.backToPhoneLists()
 		case h.Call:
 			a.joinCall(r)
 		case h.Info:
@@ -682,11 +694,18 @@ func (a *App) phoneRoom(c *ui.Context) {
 		case h.More:
 			a.roomSheet.Open, a.roomSheetID = true, r.ID
 		}
+		a.pinnedBanner(c, r, true)
 		if a.find.Open && a.find.Room == r.ID {
 			a.findBar(c) // the same bar as wide windows, under the header
 		}
 		if a.inCall == r.ID {
-			a.callArea(c, r, 320)
+			// Keep the call controls and composer reachable when the phone
+			// rotates or the keyboard leaves a short viewport.
+			_, h := c.Size()
+			top, _, bottom, _ := c.SafeArea()
+			a.callArea(c, r, min(8*kit.TouchTarget, max(2*kit.TouchTarget, h-top-bottom-3*kit.TouchTarget)))
+		} else if r.Call && kit.CallBanner(c, r.CallCount, false) {
+			a.joinCall(r)
 		}
 		rows := a.rows(r.ID)
 		a.rs = a.receiptStateOf(r.ID)
@@ -768,7 +787,7 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 	sender, _ := a.person(ev.Sender)
 	last := i == len(rows)-1 || rows[i+1].ev == nil || rows[i+1].first
 	b := kit.BubbleData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Avatar: a.avatar(sender, 0), Out: ev.Sender == me,
-		Time: ev.Time.Format("15:04"), Reactions: reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo),
+		Time: ev.Time.Format("15:04"), Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo),
 		First: tr.first, Last: last, Direct: r.Kind == model.KindDM, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, Edited: ev.Edited, MaxWidth: 300,
 		CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID)}
 	// On the bubble's side, as on desktop: the hollow circle on your last
@@ -786,7 +805,10 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 			b.Doc = nil // the card says what the message does
 		}
 		if yt == nil && len(b.Media) == 0 {
-			b.Embed = a.linkCard(ev, b.Doc)
+			b.Embed, b.Media = a.timelinePreview(ev, b.Doc)
+			if len(b.Media) != 0 {
+				b.Doc = nil
+			}
 		}
 	}
 	b.Menu = a.msgMenu(ev)

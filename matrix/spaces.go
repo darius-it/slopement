@@ -120,6 +120,7 @@ func (s *Source) SpaceRooms(space string, done func([]model.PublicRoom, string))
 		// The space's own entry says where each child belongs: the order
 		// field of its m.space.child, and when it was listed.
 		order, listed := map[string]string{}, map[string]int64{}
+		via := map[string][]string{}
 		for _, info := range resp.Rooms {
 			if info.RoomID.String() != space {
 				continue
@@ -131,6 +132,7 @@ func (s *Source) SpaceRooms(space string, done func([]model.PublicRoom, string))
 				_ = ev.Content.ParseRaw(ev.Type)
 				if c := ev.Content.AsSpaceChild(); c != nil {
 					order[*ev.StateKey] = c.Order
+					via[*ev.StateKey] = c.Via
 				}
 				listed[*ev.StateKey] = ev.Timestamp
 			}
@@ -144,6 +146,7 @@ func (s *Source) SpaceRooms(space string, done func([]model.PublicRoom, string))
 			pr := model.PublicRoom{
 				ID: info.RoomID.String(), Alias: info.CanonicalAlias.String(), Name: info.Name, Topic: info.Topic,
 				Members: info.NumJoinedMembers, Avatar: string(info.AvatarURL), Space: info.RoomType == event.RoomTypeSpace,
+				Via: via[info.RoomID.String()],
 			}
 			if pr.Name == "" {
 				pr.Name = pr.Alias

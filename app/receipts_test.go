@@ -110,6 +110,28 @@ func TestReceiptState(t *testing.T) {
 	}
 }
 
+func TestHiddenThreadReplyDoesNotTakeMainTimelineSentCheck(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := testApp()
+	room, _ := dmWithReader(t, a)
+	me := a.src.Me().ID
+	a.src = &thrSource{timeline: timeline{a.src, []model.Event{
+		{ID: "$root", Sender: room.Partner, Kind: model.EventText},
+		{ID: "$main", Sender: me, Kind: model.EventText},
+		{ID: "$reply", Sender: me, Kind: model.EventText, ThreadRoot: "$root"},
+	}}}
+	if !a.threadsOn() {
+		t.Fatal("fixture must show thread replies only in the thread")
+	}
+	if st := a.receiptStateOf(room.ID); st.sentID != "$main" {
+		t.Fatalf("visible last message has no Sent check; check went to %q", st.sentID)
+	}
+	a.narrow = true // phone timelines include replies inline
+	if st := a.receiptStateOf(room.ID); st.sentID != "$reply" {
+		t.Fatalf("inline reply has no Sent check; check went to %q", st.sentID)
+	}
+}
+
 // The hollow check on the user's unread last message, on desktop and phone
 // (a snapshot with SNAP_DIR).
 func TestSentCheckRenders(t *testing.T) {

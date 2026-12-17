@@ -154,24 +154,25 @@ func TestPreviewsFromThisDevice(t *testing.T) {
 	m.Delay = 0
 	src := &countingPreviewSource{Source: m}
 	a := New(src, picker.New(nil))
-	a.runUI = func(f func()) { f() }
+	queued := make(chan func(), 4)
+	a.runUI = func(f func()) { queued <- f }
 	a.previewFetcher = &linkpreview.Client{AllowPrivate: true} // the test server is on this machine
 	link := srv.URL + "/article"
 	doc := format.Parse("worth a read " + link)
 	ev := model.Event{ID: "$m1", Room: "!crit", Body: "worth a read " + link}
-	wait := func(what string, ok func() bool) {
+	update := func(what string) {
 		t.Helper()
-		for i := 0; i < 300; i++ {
-			if ok() {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
+		select {
+		case f := <-queued:
+			f() // the test owns the same state that the window would own
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for %s", what)
 		}
-		t.Fatalf("timed out waiting for %s", what)
 	}
 
 	// Off: the homeserver is asked, the page is not touched.
 	a.linkCard(ev, doc)
+	update("the homeserver card")
 	if got := a.linkCard(ev, doc); got == nil || got.Title != "From the homeserver" || src.asked.Load() != 1 || hits.Load() != 0 {
 		t.Fatalf("via the homeserver: card %+v, asked %d, page hits %d", got, src.asked.Load(), hits.Load())
 	}
@@ -179,22 +180,21 @@ func TestPreviewsFromThisDevice(t *testing.T) {
 	// On: it is asked again, from this device.
 	a.prefs.previewsDirect = true
 	a.linkCard(ev, doc)
-	wait("the card from the page", func() bool { c := a.linkCard(ev, doc); return c != nil && c.Title == "From the page" })
+	update("the card from the page")
 	c := a.linkCard(ev, doc)
-	if c.Description != "Its words" || src.asked.Load() != 1 {
+	if c == nil || c.Title != "From the page" || c.Description != "Its words" || src.asked.Load() != 1 {
 		t.Fatalf("card %+v, the homeserver was asked %d times", c, src.asked.Load())
 	}
 	// Its picture comes from the site, by the same setting.
-	if c.Image.Still == nil {
-		wait("the picture", func() bool { c = a.linkCard(ev, doc); return c.Image.Still != nil })
-	}
-	if _, ok := a.stills[srv.URL+"/cover.png"]; !ok {
+	update("the picture")
+	if c := a.linkCard(ev, doc); c == nil || c.Image.Still == nil || hits.Load() != 2 {
 		t.Fatal("the picture was not fetched from the site")
 	}
 
 	// Off again: the homeserver once more, and the remote picture is not loaded.
 	a.prefs.previewsDirect = false
 	a.linkCard(ev, doc)
+	update("the homeserver card again")
 	if got := a.linkCard(ev, doc); got == nil || got.Title != "From the homeserver" || src.asked.Load() != 2 {
 		t.Fatalf("back to the homeserver: %+v, asked %d", got, src.asked.Load())
 	}

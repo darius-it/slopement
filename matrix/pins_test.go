@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/event"
 
 	"slopement/model"
 )
@@ -47,5 +48,16 @@ func TestRefreshPinsFetchesWhatIsNotHeld(t *testing.T) {
 	s.RefreshPins("!a") // once per run: no second ask
 	if !r.pinsAsked {
 		t.Fatal("not marked as asked")
+	}
+}
+
+func TestRedactionRemovesFetchedPin(t *testing.T) {
+	s, _ := testSynced()
+	r := s.roomOf("!a")
+	r.pinned = []string{"$old"}
+	r.pinEvents = map[string]model.Event{"$old": {ID: "$old", Body: "text removed by the sender"}}
+	s.onRedaction(nil, &event.Event{RoomID: "!a", Type: event.EventRedaction, Redacts: "$old"})
+	if len(s.PinnedEvents("!a")) != 0 {
+		t.Fatal("the pin still contained the redacted message")
 	}
 }

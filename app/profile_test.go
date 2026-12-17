@@ -52,8 +52,7 @@ func profApp(t *testing.T) (*App, *profSource) {
 	return a, ps
 }
 
-// Settings → Account on an account that can change its profile: the name
-// is editable and saved, and the name's color is kept with the account.
+// Settings → Account can change the display name, but colours live on profiles.
 func TestAccountPageEditsProfile(t *testing.T) {
 	a, ps := profApp(t)
 	a.view, a.settings = viewSettings, "Account"
@@ -71,18 +70,8 @@ func TestAccountPageEditsProfile(t *testing.T) {
 		t.Fatalf("names saved: %v", ps.names)
 	}
 
-	// A color for the user's own name goes to the account, and the view's
-	// resolver follows it.
-	if err := tt.Click("Teal"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	me := a.src.Me().ID
-	if ps.colors[me] != 4 {
-		t.Fatalf("colors kept: %v", ps.colors)
-	}
-	if a.colors.UserIndex(me) != 4 {
-		t.Fatalf("the view does not use the account's color: %d", a.colors.UserIndex(me))
+	if tt.HasText("Your name's colour") || tt.HasText("Hex colour") {
+		t.Fatal("name colour controls belong on the profile card, not in settings")
 	}
 }
 

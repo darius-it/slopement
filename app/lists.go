@@ -190,6 +190,9 @@ func (a *App) communityMenu(cm model.Community, m *ui.Menu) {
 		}
 	}
 	m.Separator()
+	if _, ok := a.roomManager(); ok && m.Item("Create room here…").Chosen() {
+		a.openCreateInSpace(cm.ID)
+	}
 	if m.Item("Community settings").Chosen() {
 		a.openRoomEdit(cm.ID)
 	}
@@ -292,44 +295,12 @@ func (a *App) communityRoomIDs(cm model.Community, depth int) []string {
 	return ids
 }
 
-// roomLine is a community's room: # and its name, quiet unless unread,
-// with its menu on right click.
+// roomLine is the compact form of a chat row for desktop community lists.
 func (a *App) roomLine(c *ui.Context, r model.Room, selected bool) ui.Element {
-	p := kit.Of(c)
-	b := ui.ButtonBase(c.Key("room:" + r.ID)).Height(32).PaddingX(kit.S2).Gap(kit.S2).Radius(kit.RadiusSm).
-		AlignItems(ui.Center).Justify(ui.Start).Label(r.Name).AccessSelected(selected)
-	if kit.Touch(c) {
-		b.Height(44)
-	}
-	unread := (r.Unread > 0 || r.Mentions > 0) && !r.Muted
-	bg, fg, w := ui.Transparent, p.TextMuted, kit.WeightRegular
-	switch {
-	case selected:
-		bg, fg, w = p.AccentSubtle, p.AccentStrong, kit.WeightMedium
-	case b.Pressed():
-		bg, fg = p.Pressed, p.Text
-	case b.Hovered():
-		bg, fg = p.Hover, p.Text
-	}
-	if unread && !selected {
-		fg, w = p.Text, kit.WeightSemibold
-	}
-	b.Background(b.AnimateColor("bg", bg, kit.Color))
-	b.Children(func() {
-		ui.Icon(c, kit.IconHash).Size(15, 15).TextColor(fg)
-		ui.Text(c, r.Name).FontSize(kit.SizeBody).FontWeight(w).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-		switch {
-		case r.Call:
-			ui.Icon(c, kit.IconPhone).Size(13, 13).TextColor(p.Success).Label("Call in progress")
-		case r.Muted:
-			ui.Icon(c, kit.IconBellOff).Size(13, 13).TextColor(p.TextFaint).Label("Muted")
-		case r.Mentions > 0:
-			kit.Count(c, r.Mentions, true)
-		}
-	})
 	id := r.ID
-	kit.ContextMenu(c, b, func(m *ui.Menu) { a.roomAction(id, kit.RoomMenu(m, a.menuState(r), a.now)) })
-	return b
+	return kit.CompactRoomRow(c.Key("room:"+id), a.row(r), selected, func(m *ui.Menu) {
+		a.roomAction(id, kit.RoomMenu(m, a.menuState(r), a.now))
+	})
 }
 
 // communitiesTab is the Tabs layout's Communities: cards, or the one

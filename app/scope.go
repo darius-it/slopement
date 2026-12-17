@@ -41,6 +41,9 @@ func (a *App) scopeSync() {
 		return
 	}
 	a.scope = a.community
+	if a.view == viewUnreadInbox {
+		return // Back to Inbox must not reopen the last room of that space.
+	}
 	if a.restoreRoom != "" || a.restoreCommunity != "" { // the last run's place is still being put back
 		return
 	}

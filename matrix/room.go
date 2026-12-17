@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/format"
 	"slopement/model"
@@ -34,6 +35,11 @@ type room struct {
 
 	unread, mentions              int
 	favourite, lowPriority, muted bool
+	// Evidence for mentions the server cannot see, ordered by /sync, not
+	// by the rendered timeline. Neither is persisted across a restart.
+	megolmOrder  []id.EventID
+	megolmUnread map[id.EventID]megolmUnread
+	synced       bool // seen in joined /sync, not just a local join/create placeholder
 	// mutedUntil is when a timed mute ends (zero while muted for good);
 	// markedUnread is m.marked_unread: unread by the user's own choice.
 	mutedUntil   time.Time
@@ -45,10 +51,10 @@ type room struct {
 	cannotPost, powerAsked bool
 	// polls are the votes and ends of the room's polls, by poll event
 	// (polls.go): kept apart from the events, which show the tally.
-	polls map[string]*pollState
-	last  time.Time
-	preview                       string
-	typing                        []string
+	polls   map[string]*pollState
+	last    time.Time
+	preview string
+	typing  []string
 
 	// events holds the timeline, newest last, capped. reactions indexes
 	// the reaction events by the event they decorate; raw keeps the
@@ -60,7 +66,7 @@ type room struct {
 	reactions map[string]map[string]reactionRec // event ID → reaction event ID → who and which key
 	reactSeq  int                               // orders the reactions as they were made
 	reactTxn  map[string]string                 // transaction ID → local ID, of reactions the user is sending
-	raw       map[string]*rawEvent         // event ID → still encrypted
+	raw       map[string]*rawEvent              // event ID → still encrypted
 	children  []spaceChild
 	parent    string // a m.space.parent claim, canonical ones alone
 	// reads is where each other person's public read receipt is: the
@@ -138,13 +144,24 @@ type rawEvent struct {
 // fromMe says whether the sender is the user: their own messages don't
 // count unread.
 func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
+	if r.putEvent(e, senderName, fromMe) && e.Kind != model.EventSystem && !fromMe {
+		r.unread++
+		if e.Mentions {
+			r.mentions++
+		}
+	}
+}
+
+// putEvent updates the timeline and preview without touching any badge.
+// It reports whether it added a row rather than replacing one.
+func (r *room) putEvent(e model.Event, senderName string, fromMe bool) bool {
 	if mark, ok := r.edits[e.ID]; ok && e.Kind != model.EventUndecryptable && e.Kind != model.EventSystem {
 		mark.apply(&e) // an edit that came before the event could take it
 	}
 	for i := range r.events {
 		if r.events[i].ID == e.ID {
 			if e.Kind == model.EventUndecryptable && r.events[i].Kind != model.EventUndecryptable {
-				return // a lock tile never replaces what is already readable
+				return false // a lock tile never replaces what is already readable
 			}
 			e.Reactions = r.events[i].Reactions // what the room collected stays
 			r.events[i] = e
@@ -156,7 +173,7 @@ func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
 				}
 				r.preview = who + ": " + previewText(e)
 			}
-			return
+			return false
 		}
 	}
 	r.events = append(r.events, e)
@@ -172,13 +189,8 @@ func (r *room) appendEvent(e model.Event, senderName string, fromMe bool) {
 		if !lockedForNow(e) { // a lock that may open in a second is not a preview
 			r.preview = who + ": " + previewText(e)
 		}
-		if !fromMe {
-			r.unread++
-			if e.Mentions {
-				r.mentions++
-			}
-		}
 	}
+	return true
 }
 
 // insertOlder puts an event loaded from the room's history in its place by
@@ -352,12 +364,13 @@ func (m editMark) apply(e *model.Event) {
 type reactionRec struct {
 	Sender, Key string
 	Seq         int
+	Timestamp   int64 `json:",omitempty"`
 }
 
 // react records a reaction — the event that is the reaction, by its ID (or
 // a local ID while it is being sent) — of sender's key on target. The same
 // reaction event arriving twice (an echo of one shown at once) is one.
-func (r *room) react(target, reactionID, sender, key string) {
+func (r *room) react(target, reactionID, sender, key string, timestamp int64) {
 	if key == "" || reactionID == "" {
 		return
 	}
@@ -369,11 +382,15 @@ func (r *room) react(target, reactionID, sender, key string) {
 		byID = map[string]reactionRec{}
 		r.reactions[target] = byID
 	}
-	if _, have := byID[reactionID]; have {
+	if rec, have := byID[reactionID]; have {
+		if timestamp != 0 && rec.Timestamp != timestamp {
+			rec.Timestamp = timestamp
+			byID[reactionID] = rec
+		}
 		return
 	}
 	r.reactSeq++
-	byID[reactionID] = reactionRec{Sender: sender, Key: key, Seq: r.reactSeq}
+	byID[reactionID] = reactionRec{Sender: sender, Key: key, Seq: r.reactSeq, Timestamp: timestamp}
 }
 
 // unreact takes a reaction away, by the ID of the event that was the
@@ -432,25 +449,25 @@ func (r *room) reactionList(eventID, me string) []model.Reaction {
 		return nil
 	}
 	counts := map[string]*model.Reaction{}
-	first := map[string]int{}
+	records := make([]reactionRec, 0, len(byID))
 	for _, rec := range byID {
+		records = append(records, rec)
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].Seq < records[j].Seq })
+	var keys []string
+	for _, rec := range records {
 		it := counts[rec.Key]
 		if it == nil {
 			it = &model.Reaction{Key: rec.Key}
 			counts[rec.Key] = it
-			first[rec.Key] = rec.Seq
+			keys = append(keys, rec.Key)
 		}
 		it.Count++
+		it.People = append(it.People, model.ReactionPerson{Sender: rec.Sender, Timestamp: rec.Timestamp})
 		if rec.Sender == me {
 			it.Mine = true
 		}
-		first[rec.Key] = min(first[rec.Key], rec.Seq)
 	}
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool { return first[keys[i]] < first[keys[j]] })
 	out := make([]model.Reaction, len(keys))
 	for i, k := range keys {
 		out[i] = *counts[k]

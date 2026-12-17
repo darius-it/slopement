@@ -134,9 +134,11 @@ until the user picks one:
 | Layout | Desktop | Phone |
 |---|---|---|
 | **Rail** (desktop default) | Chats first on the rail, then the communities; each shows only its own rooms | shown as Tabs (the rail needs room) |
-| **Tabs** (phone default) | a Chats / Communities switch over the list | tab bar: Chats / Communities / People / Settings |
-| **One inbox** | one list with filters (All · People · Communities · Unread); communities unfold to their rooms in place | the same, with Inbox / People / Calls / Settings |
+| **Tabs** (phone default) | a Chats / Communities switch over the list | tab bar: Chats / Communities / Inbox / People / Settings |
+| **One inbox** | one list with filters (All · People · Communities · Unread); communities unfold to their rooms in place | shown as Tabs |
 
+- The standalone Inbox shows all unread, unmuted conversations without
+  switching layouts. It opens beside Search on desktop or from the phone tab bar.
 - Also in the menu bar under View → Layout, with the current one checked.
 - Stored in account data (`com.slopement.layout`) so it follows the user
   across devices of the same kind (desktop vs phone, kept separately).
@@ -490,6 +492,8 @@ so Element and FluffyChat messages look right too.
   (`com.slopement.user_colors`).
 - **Per-viewer first:** the core feature is choosing how *others* look to
   *you* (private account data, synced across your devices).
+- Choose a preset, use the visual picker, or enter a hex colour on anyone's
+  profile card. Custom colours stay on this device and apply in every room and space.
 - Publishing your own colour is optional, as a profile field
   (`org.slopement.color`, MSC4133). Only clients that read it will show it,
   and the viewer's own override wins.

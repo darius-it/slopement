@@ -19,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"maunium.net/go/mautrix"
 
 	"slopement/app"
 	"slopement/gallery"
@@ -203,7 +204,7 @@ func main() {
 				cur.acc.Close()
 				cur = nil
 			}
-			var openAccount func(s *matrix.Session)
+			var openAccount func(s *matrix.Session, client *mautrix.Client)
 			find := func(user string) *matrix.Session {
 				sessions, _ := matrix.Sessions()
 				for _, s := range sessions {
@@ -217,7 +218,7 @@ func main() {
 				List: func() []app.AccountEntry { return entries },
 				Switch: func(user string) {
 					if s := find(user); s != nil {
-						openAccount(s)
+						openAccount(s, nil)
 					}
 				},
 				Add: func() {
@@ -251,8 +252,8 @@ func main() {
 			// openAccount shows an account: the stores, the client and the
 			// sync loop are opened off the UI thread, then the window swaps
 			// to the app on the account, with the loop running.
-			openAccount = func(s *matrix.Session) {
-				lg.EndAdd()
+			openAccount = func(s *matrix.Session, client *mautrix.Client) {
+				lg.BeginOpen()
 				stop()
 				signed = false
 				go func() {
@@ -266,11 +267,14 @@ func main() {
 						lg.Fail("Opening the account failed: " + err.Error())
 						return
 					}
-					cli, err := matrix.Dial(ctx, s)
-					if err != nil {
-						acc.Close()
-						lg.Fail("Reaching the server failed: " + err.Error())
-						return
+					cli := client
+					if cli == nil {
+						cli, err = matrix.Dial(ctx, s)
+						if err != nil {
+							acc.Close()
+							lg.Fail("Opening the saved login failed: " + err.Error())
+							return
+						}
 					}
 					src, err := matrix.NewSynced(ctx, acc, cli)
 					if err != nil {
@@ -294,6 +298,7 @@ func main() {
 						cur = &live{src: src, acc: acc, cancel: cancel, user: string(s.UserID)}
 						refresh()
 						a.SetAccounts(accounts)
+						lg.EndAdd()
 						lg.Reload()
 						signed = true
 						setMenu()

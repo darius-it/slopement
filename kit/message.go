@@ -12,9 +12,10 @@ import (
 
 // Reaction is a reaction key on a message with its count.
 type Reaction struct {
-	Key   string
-	Count int
-	Mine  bool
+	Key     string
+	Count   int
+	Mine    bool
+	Details string
 }
 
 // Quote is the message a reply answers.
@@ -210,7 +211,8 @@ func profilePopover(c *ui.Context, anchor ui.Element, m MessageData, colors *Use
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(PopIn()).AttachedOrigin()
 		a.ProfileAct = ProfileCard(c, *m.Profile, colors, time.Now())
 	})
-	if !open || a.ProfileAct.Message || a.ProfileAct.Call || a.ProfileAct.Verify || a.ProfileAct.EditStatus || a.ProfileAct.EditNote || a.ProfileAct.Ignore || a.ProfileAct.Unignore {
+	if !open || a.ProfileAct.Message || a.ProfileAct.Call || a.ProfileAct.Verify || a.ProfileAct.EditStatus ||
+		a.ProfileAct.EditColor || a.ProfileAct.Ignore || a.ProfileAct.Unignore {
 		a.ProfileClosed = true
 	}
 }
@@ -505,7 +507,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 		}
 	})
 	if !m.Menu.Off && m.Editor == nil {
-		ContextMenu(c, row,func(mm *ui.Menu) { a.chose(MessageMenu(mm, m.Menu)) })
+		ContextMenu(c, row, func(mm *ui.Menu) { a.chose(MessageMenu(mm, m.Menu)) })
 	}
 	return a
 }
@@ -590,7 +592,11 @@ func reactionLabel(r Reaction) string {
 	if strings.HasPrefix(key, "mxc://") {
 		key = "Custom emoji"
 	}
-	return key + " " + strconv.Itoa(r.Count)
+	label := key + " " + strconv.Itoa(r.Count)
+	if r.Details != "" {
+		label += ": " + strings.ReplaceAll(r.Details, "\n", "; ")
+	}
+	return label
 }
 
 // ReactionPill is a reaction under a message: its key and count, tinted
@@ -611,6 +617,9 @@ func ReactionPill(c *ui.Context, r Reaction) ui.Element {
 	b.Height(24).PaddingX(S2).Gap(S1).Radius(RadiusFull).AlignItems(ui.Center).
 		Background(bg).Border(1, b.AnimateColor("bd", border, Color)).Checked(r.Mine).
 		Label(reactionLabel(r))
+	if r.Details != "" {
+		b.Tooltip(r.Details)
+	}
 	Pressable(b)
 	b.Children(func() {
 		reactionKey(c, r.Key)

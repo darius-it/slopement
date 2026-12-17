@@ -23,6 +23,8 @@ func (s Status) Set(now time.Time) bool {
 // StatusMaxLen is the longest status text.
 const StatusMaxLen = 80
 
+const clearNever = 5
+
 // ClearAfter are when a status can clear itself (Slack's and Discord's).
 var ClearAfter = []string{"30 minutes", "1 hour", "4 hours", "Today", "This week", "Don't clear"}
 
@@ -62,7 +64,7 @@ type StatusDraft struct {
 // Edit loads s into the draft and opens it.
 func (d *StatusDraft) Edit(s Status) {
 	// No emoji is a status too: it stays empty until one is chosen.
-	d.Emoji, d.Text, d.Clear, d.Open = s.Emoji, s.Text, 3, true
+	d.Emoji, d.Text, d.Clear, d.Open = s.Emoji, s.Text, clearNever, true
 }
 
 // Status returns the draft as a status set at now.
@@ -242,12 +244,13 @@ type ProfileSpec struct {
 	// one chosen now (-1 automatic).
 	Recolor    bool
 	ColorIndex int
+	NameColor  string // the written hex, if it overrides the palette
 	// Ignorable shows Ignore (or Unignore, when Ignored) under the buttons.
 	Ignorable, Ignored bool
 	// Picture: they have a profile picture, which a click on it enlarges.
 	Picture bool
 	// Nickname and Note are what the user privately calls them, and a note
-	// about them; Noteable shows the button to edit both. With a nickname, Name
+	// about them; Noteable allows editing them in the card. With a nickname, Name
 	// is their own display name, shown under it.
 	Nickname, Note string
 	Noteable       bool
@@ -256,8 +259,8 @@ type ProfileSpec struct {
 // ProfileAction is what the card asked for.
 type ProfileAction struct {
 	Message, Call, Verify, EditStatus bool
-	// EditNote: the button for the nickname and note was pressed.
-	EditNote bool
+	SaveNickname, SaveNote            bool
+	Detail                            string // the edited text, including an intentional empty value
 	// OpenPicture: the profile picture was clicked, to see it enlarged.
 	OpenPicture bool
 	// Ignore and Unignore are explicit, not a toggle: a card may be built
@@ -265,15 +268,17 @@ type ProfileAction struct {
 	Ignore, Unignore bool
 	// SetColor: the name's color was chosen (Color: an index of the
 	// palette, -1 for automatic).
-	SetColor bool
-	Color    int
+	SetColor  bool
+	Color     int
+	EditColor bool
 }
 
 // ProfileCard is the card a user's avatar or name opens: their picture,
 // name, ID, status, trust, and quick actions. A popover on desktops.
 func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time) (a ProfileAction) {
 	p := Of(c)
-	ui.Column(c.Key("profile:" + s.MXID)).Width(300).Gap(S3).Children(func() {
+	card := ui.Column(c.Key("profile:" + s.MXID)).Width(300).MaxWidthPercent(100).Gap(S3)
+	card.Children(func() {
 		ui.Row(c).Gap(S3).AlignItems(ui.Center).Children(func() {
 			av := s.Avatar
 			av.Size, av.Name, av.ID, av.Colors, av.Trust = 56, s.Name, s.MXID, colors, s.Trust
@@ -311,17 +316,18 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 				StatusLine(c, s.Status, now, false).Grow(1)
 			})
 		}
-		if s.Note != "" {
-			// What the user wrote about them, in a soft box: private to them.
-			ui.Column(c.Key("note")).Gap(1).Padding(S2, S3).Radius(RadiusMd).Background(p.BgInset).Children(func() {
-				ui.Text(c, "Your note").FontSize(SizeCaption).FontWeight(WeightMedium).TextColor(p.TextMuted)
-				ui.Text(c, s.Note).FontSize(SizeSmall).MaxLines(6)
-			})
-		}
+
 		if s.Recolor {
-			ui.Row(c.Key("recolor")).Gap(S2).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Name colour").FontSize(SizeSmall).TextColor(p.TextMuted).Grow(1).SingleLine()
-				if i, ok := ColorDots(c, s.ColorIndex, s.MXID); ok {
+			ui.Column(c.Key("recolor")).Gap(S1).Children(func() {
+				label, selected := "Custom…", s.ColorIndex
+				if s.NameColor != "" {
+					label, selected = s.NameColor, -2 // a custom colour is not a preset
+				}
+				ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Name colour").FontSize(SizeSmall).TextColor(p.TextMuted).Grow(1).SingleLine()
+					a.EditColor = Button(c.Key("custom-colour"), Ghost, label, nil).Label("Custom name colour").Clicked()
+				})
+				if i, ok := ColorDots(c, selected, s.MXID); ok {
 					a.SetColor, a.Color = true, i
 				}
 			})
@@ -342,15 +348,7 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 			a.Call = IconButton(c, Secondary, IconPhone, "Call").Clicked()
 		})
 		if s.Noteable && !s.Self {
-			label := "Add a nickname or note"
-			if s.Nickname != "" || s.Note != "" {
-				label = "Edit nickname and note"
-			}
-			ui.Row(c).Justify(ui.Center).Children(func() {
-				if Button(c, Ghost, label, IconPencil).Height(26).Clicked() {
-					a.EditNote = true
-				}
-			})
+			profileDetails(c, card, s, &a)
 		}
 		if s.Ignorable && !s.Self {
 			label := "Ignore"
@@ -369,4 +367,27 @@ func ProfileCard(c *ui.Context, s ProfileSpec, colors *UserColors, now time.Time
 		}
 	})
 	return a
+}
+
+func privateDetail(c *ui.Context, title, value, add, edit string, disabled bool) bool {
+	p := Of(c)
+	label := edit
+	if value == "" {
+		label = add
+	}
+	b := ui.ButtonBase(c).MinHeight(controlHeight(c)).Radius(RadiusSm).Padding(S1, S2).
+		Gap(S2).AlignItems(ui.Center).Justify(ui.Start).Label(label).Disabled(disabled)
+	RowFill(c, b, false)
+	b.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			if value == "" {
+				ui.Text(c, add).FontSize(SizeSmall).TextColor(p.TextMuted)
+			} else {
+				ui.Text(c, title).FontSize(SizeCaption).TextColor(p.TextMuted)
+				ui.Text(c, value).FontSize(SizeSmall).TextColor(p.Text).MaxLines(2)
+			}
+		})
+		ui.Icon(c, IconPencil).Size(14, 14).TextColor(p.TextMuted)
+	})
+	return b.Clicked()
 }

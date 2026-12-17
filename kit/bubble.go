@@ -377,6 +377,9 @@ func bubbleReaction(c *ui.Context, r Reaction) ui.Element {
 	}
 	b.Height(24).PaddingX(S15).Gap(3).Radius(RadiusFull).AlignItems(ui.Center).
 		Background(bg).Border(2, bd).Checked(r.Mine).Label(reactionLabel(r))
+	if r.Details != "" {
+		b.Tooltip(r.Details)
+	}
 	Pressable(b)
 	b.Children(func() {
 		reactionKey(c, r.Key)
@@ -540,7 +543,7 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 					pill.Border(1, p.Border)
 				}
 				pill.Children(func() {
-					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, 6, Touch(c)).MarginY(10)
+					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, roomComposerLines(c, SizeBodyTouch, 6), Touch(c)).MarginY(10)
 					r.EmojiButton = roundIcon(c, IconSmile, "Emoji, GIFs and stickers", ui.Transparent, p.TextMuted)
 					r.GIFButton = r.EmojiButton
 					r.Emoji, r.Unified = r.EmojiButton.Clicked(), true

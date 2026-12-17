@@ -29,6 +29,13 @@ func TestParseTarget(t *testing.T) {
 		{in: "https://matrix.to/#/!abc:example.org?via=one.org&via=two.org", want: "!abc:example.org", via: "one.org,two.org"},
 		{in: "matrix:r/room:example.org", want: "#room:example.org"},
 		{in: "matrix:roomid/abc:example.org?via=x.org", want: "!abc:example.org", via: "x.org"},
+		{in: "!aBc_dEf-01", want: "!aBc_dEf-01"},
+		{in: "matrix:roomid/aBc_dEf-01?via=Example.ORG%3A8448", want: "!aBc_dEf-01", via: "Example.ORG:8448"},
+		{in: "matrix:roomid/%61Bc_dEf-01?via=remote.example", want: "!aBc_dEf-01", via: "remote.example"},
+		{in: "https://matrix.to/#/%21aBc_dEf-01?via=remote.example", want: "!aBc_dEf-01", via: "remote.example"},
+		{in: "!bad id", bad: true},
+		{in: "!", bad: true},
+		{in: "!id:", bad: true},
 		{in: "", bad: true},
 		{in: "just words", bad: true},
 		{in: "#nocolon", bad: true},
@@ -123,6 +130,14 @@ func (f *roomsServer) handler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	p := r.URL.Path
 	switch {
+	case strings.HasSuffix(strings.TrimSuffix(p, "/"), "/state/m.room.power_levels"):
+		if strings.Contains(p, "!readonly:") || strings.Contains(p, "!creator:") {
+			_, _ = w.Write([]byte(`{}`))
+		} else {
+			_, _ = w.Write([]byte(`{"users":{"@me:example.org":100}}`))
+		}
+	case strings.HasSuffix(p, "/state") && strings.Contains(p, "!creator:"):
+		_, _ = w.Write([]byte(`[{"type":"m.room.create","state_key":"","sender":"@me:example.org","content":{"room_version":"12","type":"m.space"}}]`))
 	case strings.HasSuffix(p, "/createRoom"):
 		if strings.Contains(string(body), `"room_alias_name":"taken"`) {
 			w.WriteHeader(400)
@@ -248,6 +263,52 @@ func TestCreateRooms(t *testing.T) {
 	s.CreateRoom(model.RoomSpec{Name: "taken", Public: true}, done)
 	if r := wait(t, ch); r.room != "" || !strings.Contains(r.err, "taken") {
 		t.Fatalf("address in use: %+v", r)
+	}
+}
+
+func TestCreateRoomInSpace(t *testing.T) {
+	s, f := roomsSetup(t)
+	s.roomOf("!space:example.org").space = true
+	ch := make(chan result, 1)
+	s.CreateRoom(model.RoomSpec{Name: "Book club", ParentSpace: "!space:example.org"}, func(room, err string) {
+		ch <- result{room, err}
+	})
+	if r := wait(t, ch); r.room != "!new:example.org" || r.err != "" {
+		t.Fatalf("create in space: %+v", r)
+	}
+	body, ok := f.find("PUT", "/rooms/", "m.space.child", "new")
+	if !ok || !strings.Contains(body, `"via":["example.org"]`) {
+		t.Fatalf("no valid space child link: %s", body)
+	}
+	if r, _ := s.Room("!new:example.org"); r.Community != "!space:example.org" {
+		t.Fatalf("new room not in the space: %+v", r)
+	}
+}
+
+func TestCreateRoomInSpaceWithoutPermissionDoesNotCreate(t *testing.T) {
+	s, f := roomsSetup(t)
+	s.roomOf("!readonly:example.org").space = true
+	ch := make(chan result, 1)
+	s.CreateRoom(model.RoomSpec{Name: "Book club", ParentSpace: "!readonly:example.org"}, func(room, err string) {
+		ch <- result{room, err}
+	})
+	if r := wait(t, ch); r.room != "" || !strings.Contains(r.err, "permission") {
+		t.Fatalf("create without permissions: %+v", r)
+	}
+	if _, ok := f.find("POST", "/createRoom"); ok {
+		t.Fatal("created a standalone room after the parent rejected the permission check")
+	}
+}
+
+func TestCreateRoomInVersion12SpaceAsCreator(t *testing.T) {
+	s, _ := roomsSetup(t)
+	s.roomOf("!creator:example.org").space = true
+	ch := make(chan result, 1)
+	s.CreateRoom(model.RoomSpec{Name: "Book club", ParentSpace: "!creator:example.org"}, func(room, err string) {
+		ch <- result{room, err}
+	})
+	if r := wait(t, ch); r.room == "" || r.err != "" {
+		t.Fatalf("creator's implicit power was ignored: %+v", r)
 	}
 }
 

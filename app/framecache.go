@@ -31,6 +31,10 @@ type srcCache struct {
 	onlineOK [2]bool
 	tabs     [2]tabCount // Chats, Communities
 	tabsOK   bool
+
+	unreadInbox      []unreadInboxLine
+	unreadInboxScope string
+	unreadInboxOK    bool
 }
 
 // tabCount is what a phone's tab bar says is waiting in a tab: how many

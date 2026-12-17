@@ -216,6 +216,11 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   first two rooms and "See all N rooms".
 - One inbox: filter chips on top; a community is a row with a chevron that
   unfolds its rooms, indented to the text column (collapse transition).
+- The unread Inbox is a destination, not a layout. Put it beside Search in
+  desktop layouts and in the phone tab bar.
+  List unread conversations once, with the current community and direct
+  chats first when a community is selected. Muted rooms stay out. Opening
+  Inbox doesn't mark anything read.
 - A community's **More to join** mirrors its space tree in the space's
   curated order (each child's `order` field, then when it was listed, then
   ID — MSC1772, the rule the joined tree follows): channels as rows with a
@@ -254,6 +259,9 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 - **When a status clears is private.** "· until 17:00" shows only on your
   own status (the editor and your own line); everyone else sees just the
   emoji and text.
+- Rail: the account card and status live in a fixed footer below Chats or
+  the community list. The list scrolls above it. When the sidebar is hidden
+  or classic controls are enabled, the spaces rail holds the account controls.
 - People on desktop: a grid of 168 DIP tiles (avatar 64, name, Online /
   Away / last seen). A status floats over the avatar as a comic thought
   bubble (a Raised pill and a trail of three shrinking dots): the emoji at
@@ -277,6 +285,12 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 
 ## References (Mobbin)
 
+- Issue reporting: [Notion web support](https://mobbin.com/explore/screens/f6acddfc-612a-4cb7-8f27-b06a170c45d3) keeps help separate from everyday actions; [Clubhouse iOS issue reporting](https://mobbin.com/explore/screens/69898deb-a370-427c-90f6-1d2be7ef7ab1) names the action directly. Slopement puts the action in About and leaves the reporting form to GitHub.
+- Calls on phones: [Messenger iOS return banner](https://mobbin.com/explore/screens/41a50ec8-18df-4415-b571-3402c5d138b9), [Discord iOS controls](https://mobbin.com/explore/screens/06e4243f-897d-4faf-b537-3a8db64a2821), and [Discord Web video call](https://mobbin.com/explore/screens/886cc986-2ba3-4b71-8ef6-f22fbfe51b69). Keep Return and Leave available while browsing, and let the call panel shrink when the phone has less vertical space.
+- Unread Inbox: [Slack iOS](https://mobbin.com/explore/screens/8e65f9c9-5b08-4303-8a56-ef403676143e) and [Workable web](https://mobbin.com/explore/screens/f0a8ba1b-62a5-4192-8c7f-c6eec66f9f07). Take the inbox idea from [Discord](https://support.discord.com/hc/en-us/articles/360045027712-Inbox-FAQ), but open it as a page rather than a popover.
+- Latest pin: [GroupMe iOS](https://mobbin.com/explore/screens/98606630-a2eb-41d5-9c93-795a9d37f81f), [Fanatics Live iOS](https://mobbin.com/explore/screens/5b18817c-a54a-4e32-a878-da4804211708), and [Slack web](https://mobbin.com/explore/screens/00e5234f-cdca-4ab6-8502-1c462ce84f38). A single quiet, clickable row above chat, as in [Element Web](https://github.com/element-hq/element-web/commit/d16ab09866dae02538903ec63b457ef92ad1fec5); the Pins panel still lists them all.
+- Rail status footer: [Discord web navigation](https://mobbin.com/explore/screens/3fc51709-dead-44fe-a8de-c07be78979df), [Slack iOS status flow](https://mobbin.com/explore/flows/b1a9388e-6b5f-4e1a-822d-5206472b885e).
+- Shared room rows: [Discord web channel density](https://mobbin.com/explore/screens/f047957a-888f-4cf5-b996-bba8751f5467), [Slack iOS message previews](https://mobbin.com/explore/screens/e077f262-c4f7-4ea6-ae23-2c96c8e25f90). DMs stay round; rooms are square, with a `#` fallback for channels. Desktop community rows omit timestamps and previews; phone community cards keep them.
 - Polls: [WhatsApp create](https://mobbin.com/screens/b8955f9d-1adc-440e-be93-273c66d13306), [Discord duration](https://mobbin.com/screens/9d7bfe95-b746-4008-9eaf-10a92f201f72), [LinkedIn](https://mobbin.com/screens/34eca806-f9ba-4b4a-9371-0e4febf090fe), [Discord in chat](https://mobbin.com/screens/2adbcb98-7214-4e69-8100-5347ac24baf3), [WhatsApp in chat](https://mobbin.com/screens/7cb91cb0-89b4-4299-8955-dad4d3feca27)
 - Status: [Discord](https://mobbin.com/screens/69d20cc9-bd41-40db-9882-31e678f7d1ea), [Campsite](https://mobbin.com/screens/ad1431c1-dfa0-4550-adba-3d9be21c35a6), [ClickUp](https://mobbin.com/screens/7339030f-2aba-4f8a-b67f-0f076f9e0ebe)
 
@@ -285,11 +299,13 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 - Desktop 3-pane + rail: [Discord](https://mobbin.com/screens/b7b4fcc2-1a55-436e-911b-232f0df05df3), [Slack](https://mobbin.com/screens/de9d3a84-c9d5-41ff-88a2-9e78c96d0969), [hilos](https://mobbin.com/screens/29033e86-48e7-4549-bd13-72819aba1675), [Threads DMs](https://mobbin.com/screens/6344257e-afc6-4bc3-868e-4b78592d25b8)
 - Space tree / More to join (category titles over joinable channels; Element's Rooms & spaces explorer is the behaviour reference): [Discord](https://mobbin.com/screens/4fbd8bed-a678-441b-ae61-1d8f2b58eaf4), [Slack](https://mobbin.com/screens/3b9ee7a8-2187-4c9b-9462-d414c3fb00fb)
 - Phone chat list: [WhatsApp](https://mobbin.com/screens/14fcc4ed-fecf-4f61-b99a-2b2b76b7332b), [Behance](https://mobbin.com/screens/e293f8e5-cc43-4616-8574-37b65251f8f6)
+- Public room discovery: keep the server choice alongside the search, as in [Slack's web channel list](https://mobbin.com/explore/screens/df404c7a-864b-422c-ad12-8222f2d064cc), inside the existing join flow ([Discord iOS join/create](https://mobbin.com/explore/screens/74278248-a59f-417a-a96e-8518f4c8da22)). Label the directory that listed the results, not a supposed home server for each room.
 - Mute durations: [Discord](https://mobbin.com/screens/4461d5d6-e667-4d90-bbad-b00315386583), [WhatsApp](https://mobbin.com/screens/e05de48f-29dc-429f-8cf6-7765c375717d), [OpenPhone](https://mobbin.com/screens/1d7fc0d7-feeb-4043-b8e4-723343942c06)
 - Room context menu: [Slack](https://mobbin.com/screens/3f11b305-42f6-4e72-beaa-38be7b86fcc3), [Slite](https://mobbin.com/screens/ee47887f-d41a-4c57-8c9e-9b22d532a000), [Dropbox Dash](https://mobbin.com/screens/ee4a3806-4b05-469c-aab1-6555cfab2347)
 - Quick switcher: [Devin](https://mobbin.com/screens/e37a4e69-9a61-4f36-803d-edbd89c1229d), [StackAI](https://mobbin.com/screens/bbcc94bb-f535-4dca-8532-56b135fce5c3), [Claude](https://mobbin.com/screens/34fc112f-9de9-44ed-9f79-0808c005fca0)
 - GIF picker: [Discord](https://mobbin.com/screens/a5cbf61d-26ad-436c-b99d-8884c994d1c4), [Tinder](https://mobbin.com/screens/ba3bb9b2-614c-4634-8c6c-66e6ccdf8a1e)
 - Search filters: [Front](https://mobbin.com/screens/de479d33-58b7-4b13-b96e-7be6520dcf9e), [Upwork](https://mobbin.com/screens/290953d1-c5fa-44d4-abc8-a3e677deb2ae)
 - Profile picture: [Remote](https://mobbin.com/screens/d0d7fd26-3f17-4a3e-a4cc-18fc55620984), [CREME](https://mobbin.com/screens/0ea9ec59-7840-4b05-85a9-2a778798a1b0)
+- Profile controls: [Discord web profile colours](https://mobbin.com/explore/screens/66b7547e-296b-44d1-8840-65a15e84e66c), [Discord iOS profile sheet](https://mobbin.com/explore/screens/9abe1823-cb6c-4ef6-9cc4-d2562990001d), [Telegram iOS labelled profile fields](https://mobbin.com/explore/screens/52d29b21-9e35-45c9-ae18-1b6a0c893a82), and [Telegram iOS colour picker with hex input](https://mobbin.com/explore/screens/f8b2cebd-3adf-485f-9405-afa6c008786b). Keep the swatches on the profile card and edit each private detail in its own row. The spectrum in the colour picker is a control, not a decorative gradient.
 - Conversation: [Feeld](https://mobbin.com/screens/1092b7c8-61ac-449d-971a-869e9d107ec0), [Badoo](https://mobbin.com/screens/1c10debf-44e2-499d-a408-c21c41ef50b4)
 - Login (centered single-column sign-ins, one primary action per step, errors as one quiet line): [Nutmeg](https://mobbin.com/screens/2d0e03fb-6e8e-4232-a4c4-6cd1a0b06c0d), [Centr](https://mobbin.com/screens/bf438ccb-6402-47bf-8ef2-e3b9c6ff2ab7), [Tana](https://mobbin.com/screens/1fa0617c-01bc-4d19-91d7-cce7dd7ba445), [Plain](https://mobbin.com/screens/b9ff7441-defd-4155-a73e-ec088c14eff3); the collection: [slopement login references](https://mobbin.com/collections/0c4f397e-8995-412d-9e85-b9369d420b35)

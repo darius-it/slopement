@@ -119,6 +119,36 @@ func TestTypingStopsWhenLeavingOrTurnedOff(t *testing.T) {
 	}
 }
 
+func TestRestoringDraftDoesNotAnnounceTyping(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := testApp()
+	const id = "!dm-alex"
+	path := t.TempDir() + "/ui.json"
+	a.SetStatePath(path)
+	a.open(id)
+	a.prefs.typing = true
+	a.draft(id).Text = "left over from yesterday"
+	a.SaveState()
+
+	b := testApp()
+	src := &typist{Source: b.src}
+	b.src = src
+	b.SetStatePath(path)
+	tt := ui.NewTester(b.View, 1100, 800)
+	settle(tt)
+	if !b.prefs.typing || b.room != id || b.draft(id).Text != "left over from yesterday" {
+		t.Fatal("saved room and draft were not restored")
+	}
+	if len(src.calls) != 0 {
+		t.Fatalf("restoring an untouched draft announced typing: %v", src.calls)
+	}
+	tt.Type("!")
+	settle(tt)
+	if len(src.calls) != 1 || src.calls[0] != id+":true" {
+		t.Fatalf("typing in the restored draft did not announce typing: %v", src.calls)
+	}
+}
+
 // The setting is a real switch again, not a "Soon".
 func TestTypingSettingIsASwitch(t *testing.T) {
 	a := testApp()

@@ -544,7 +544,7 @@ func (s *Source) noteCallMember(evt *event.Event) {
 	})
 }
 
-// RefreshCall reads who is in a room's call once a run (the sync does not
+// RefreshCall asks who is in a room's call once a run (the sync does not
 // resend state it has already given, so a call begun before the app started
 // would otherwise go unseen). UI thread; the answer arrives through the update.
 func (s *Source) RefreshCall(room string) {
@@ -558,11 +558,8 @@ func (s *Source) RefreshCall(room string) {
 		defer cancel()
 		state, err := s.cli.State(ctx, id.RoomID(room))
 		if err != nil {
-			s.post(func() {
-				if r, ok := s.rooms[room]; ok {
-					r.callAsked = false
-				}
-			})
+			// This is a one-shot read of existing state. Sync still tells us
+			// about changes. Don't redraw and immediately retry a refusal.
 			return
 		}
 		found := map[string]string{}

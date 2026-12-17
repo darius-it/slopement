@@ -3,6 +3,7 @@ package matrix
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -121,7 +122,7 @@ func (s *Source) fetchPinsTry(room string, try int) {
 		}
 		locked := false
 		evt, err := s.cli.GetEvent(ctx, id.RoomID(room), pid)
-		if err != nil {
+		if err != nil || evt == nil || evt.Unsigned.RedactedBecause != nil {
 			continue // gone, or not readable by this account
 		}
 		evt.RoomID = id.RoomID(room)
@@ -154,7 +155,10 @@ func (s *Source) fetchPinsTry(room string, try int) {
 			stillLocked = true
 		}
 		s.post(func() {
-			if r, ok := s.rooms[room]; ok {
+			if r, ok := s.rooms[room]; ok && slices.Contains(r.pinned, ev.ID) {
+				if old, ok := r.pinEvents[ev.ID]; ok && old.ID == "" {
+					return // redacted while the fetch was in flight
+				}
 				if r.pinEvents == nil {
 					r.pinEvents = map[string]model.Event{}
 				}
@@ -163,6 +167,17 @@ func (s *Source) fetchPinsTry(room string, try int) {
 			}
 		})
 	}
+}
+
+// An empty entry keeps a redacted pin hidden even if a fetch is in flight.
+func (r *room) hideRedactedPin(id string) {
+	if _, ok := r.pinEvents[id]; !ok && !slices.Contains(r.pinned, id) {
+		return
+	}
+	if r.pinEvents == nil {
+		r.pinEvents = map[string]model.Event{}
+	}
+	r.pinEvents[id] = model.Event{}
 }
 
 // PinnedEvents are a room's pinned messages in the order they were pinned:
@@ -176,10 +191,14 @@ func (s *Source) PinnedEvents(room string) []model.Event {
 	}
 	var out []model.Event
 	for _, pid := range r.pinned {
+		cached, have := r.pinEvents[pid]
+		if have && cached.ID == "" {
+			continue
+		}
 		if i := r.indexOf(pid); i >= 0 {
 			out = append(out, r.events[i])
-		} else if e, ok := r.pinEvents[pid]; ok {
-			out = append(out, e)
+		} else if have {
+			out = append(out, cached)
 		}
 	}
 	return out

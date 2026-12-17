@@ -105,6 +105,9 @@ func TestSpaceRooms(t *testing.T) {
 	if by["!out:x"].Alias != "#join:x" || by["!out:x"].Topic != "come in" || by["!out:x"].Members != 7 {
 		t.Fatalf("details: %+v", by["!out:x"])
 	}
+	if got := by["!out:x"].Via; !reflect.DeepEqual(got, []string{"x"}) {
+		t.Fatalf("the hierarchy lost the servers for joining a room: %v", got)
+	}
 	if !strings.Contains(query, "max_depth=1") {
 		t.Fatalf("only one level asked for: %q", query)
 	}

@@ -20,6 +20,10 @@ func (a *App) msgMenu(ev model.Event) kit.MessageMenuState {
 		Off: ev.Pending || ev.Failed || ev.Kind == model.EventUndecryptable || ev.Kind == model.EventSystem,
 	}
 	st.HasText = (ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote) && strings.TrimSpace(ev.Body) != ""
+	if m, ok := a.copyableAttachment(ev); ok && !st.Off {
+		st.CopyImage = copyAsImage(m)
+		st.CopyFile = !st.CopyImage && !kit.PhoneOS()
+	}
 	st.Mine = ev.Sender == a.src.Me().ID
 	st.Thread = a.threadsOn()
 	if _, ok := a.src.(model.Packs); ok && !st.Off && len(ev.Media) > 0 && ev.Media[0].Sticker && strings.HasPrefix(ev.Media[0].URL, "mxc://") {
@@ -29,6 +33,9 @@ func (a *App) msgMenu(ev model.Event) kit.MessageMenuState {
 		st.Pinned = acts.IsPinned(ev.Room, ev.ID)
 	}
 	_, st.Source = a.src.(model.EventSourcer)
+	if _, ok := a.src.(model.EditHistorian); ok {
+		st.EditHistory = ev.Edited && st.HasText && !st.Off
+	}
 	if _, ok := a.src.(model.Forwarder); ok && !st.Off {
 		st.Forward = ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote || ev.Kind == model.EventMedia
 	}
@@ -46,10 +53,16 @@ func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 		a.msgRoom, a.msgID = room, ev.ID
 	case kit.MsgCopyText:
 		a.copyToClipboard(ev.Body, "Copied")
+	case kit.MsgCopyImage:
+		a.copyAttachment(ev, true)
+	case kit.MsgCopyFile:
+		a.copyAttachment(ev, false)
 	case kit.MsgCopyLink:
 		a.copyToClipboard("https://matrix.to/#/"+room+"/"+ev.ID, "Link copied")
 	case kit.MsgViewSource:
 		a.openSource(room, ev.ID)
+	case kit.MsgEditHistory:
+		a.openEditHistory(room, ev.ID)
 	case kit.MsgForward:
 		a.openForward(room, ev.ID)
 	case kit.MsgAddToPack:
@@ -205,12 +218,16 @@ func (a *App) pinnedEvents(room string) []model.Event {
 	if !ok {
 		return nil
 	}
+	ids := acts.Pinned(room)
+	if len(ids) == 0 {
+		return nil
+	}
 	held := map[string]model.Event{}
 	for _, e := range a.src.Timeline(room) {
 		held[e.ID] = e
 	}
 	var out []model.Event
-	for _, id := range acts.Pinned(room) {
+	for _, id := range ids {
 		if e, ok := held[id]; ok {
 			out = append(out, e)
 		}
@@ -225,14 +242,57 @@ func pinText(ev model.Event) string {
 	if ev.Kind == model.EventUndecryptable {
 		return "Encrypted message, loading…"
 	}
+	for _, m := range ev.Media {
+		if m.Spoiler {
+			return "Spoiler attachment"
+		}
+	}
 	body := ev.Body
 	if ev.Formatted != "" {
 		body = format.Plain(format.ParseHTML(ev.Formatted)) // what it says, not how it was typed
+	} else if !ev.Plain {
+		body = format.Plain(format.Parse(body))
 	}
 	if text := strings.Join(strings.Fields(body), " "); text != "" {
 		return text
 	}
 	return "Attachment"
+}
+
+// pinnedBanner shows the last displayable pin, in the order in the pin list.
+func (a *App) pinnedBanner(c *ui.Context, r model.Room, compact bool) {
+	// In short tiles and with a phone keyboard up, leave the space to the
+	// timeline and composer. The room's Pins action remains available.
+	if _, height := c.Size(); height < 6*kit.RowHeight {
+		return
+	}
+	pins := a.pinnedEvents(r.ID)
+	if len(pins) == 0 {
+		return
+	}
+	ev := pins[len(pins)-1]
+	text := snippet(pinText(ev), nil, 120)
+	p := kit.Of(c)
+	height := float32(kit.S8 + kit.S2)
+	if compact {
+		height = kit.TouchTarget
+	}
+	b := ui.ButtonBase(c.Key("pinned-banner:"+r.ID)).Height(height).Shrink(0).
+		PaddingX(kit.S3).Gap(kit.S2).AlignItems(ui.Center).Justify(ui.Start).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Label("Go to pinned message: " + text)
+	kit.RowFill(c, b, false)
+	b.Children(func() {
+		ui.Icon(c, kit.IconPin).Size(kit.S4, kit.S4).TextColor(p.TextMuted)
+		ui.Text(c, "Pinned").FontSize(kit.SizeSmall).FontWeight(kit.WeightSemibold)
+		ui.Text(c, text).FontSize(kit.SizeSmall).TextColor(p.TextMuted).MinWidth(0).Grow(1).SingleLine()
+	})
+	if b.Clicked() {
+		if ev.ThreadRoot != "" && a.threadsOn() {
+			a.openThread(r.ID, ev)
+		} else {
+			a.jumpToEvent(r.ID, ev)
+		}
+	}
 }
 
 // pinsPanel is the side panel of pinned messages: each with who and what,

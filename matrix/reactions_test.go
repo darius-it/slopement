@@ -38,13 +38,19 @@ func TestIncomingReactionsAndRedaction(t *testing.T) {
 	r := s.roomOf("!a")
 	r.appendEvent(model.Event{ID: "$m", Sender: "@ada:example.org", Kind: model.EventText, Body: "hi", Time: at(1)}, "Ada", false)
 
-	s.onReaction(nil, reactionEvent("$r1", "!a", "@kai:example.org", "$m", "🔥", ""))
+	first := reactionEvent("$r1", "!a", "@kai:example.org", "$m", "🔥", "")
+	first.Timestamp = at(2).UnixMilli()
+	s.onReaction(nil, first)
 	s.onReaction(nil, reactionEvent("$r2", "!a", "@sam:example.org", "$m", "🔥", ""))
 	s.onReaction(nil, reactionEvent("$r3", "!a", "@sam:example.org", "$m", "👍", ""))
 	s.onReaction(nil, reactionEvent("$r3", "!a", "@sam:example.org", "$m", "👍", "")) // the same event again
 	got := reactionsOf(s, "$m")
 	if got["🔥"].Count != 2 || got["👍"].Count != 1 {
 		t.Fatalf("reactions = %+v", got)
+	}
+	people := got["🔥"].People
+	if len(people) != 2 || people[0].Sender != "@kai:example.org" || people[0].Timestamp != first.Timestamp || people[1].Sender != "@sam:example.org" {
+		t.Fatalf("reactors did not retain order or time: %+v", people)
 	}
 	// In the order they were made, every time.
 	for i := 0; i < 20; i++ {
@@ -72,7 +78,9 @@ func TestMyReactionShowsAtOnceAndToggles(t *testing.T) {
 	s, r, done := actionSource(t, fake)
 	defer done()
 
-	s.React("!a", "$other", "🔥")
+	if !s.React("!a", "$other", "🔥") {
+		t.Fatal("the source did not report the new reaction")
+	}
 	if got := reactionsOf(s, "$other"); got["🔥"].Count != 1 || !got["🔥"].Mine {
 		t.Fatalf("not shown at once: %+v", got)
 	}
@@ -92,7 +100,9 @@ func TestMyReactionShowsAtOnceAndToggles(t *testing.T) {
 		t.Fatalf("the echo doubled it: %+v", got)
 	}
 
-	s.React("!a", "$other", "🔥") // again: take it back
+	if s.React("!a", "$other", "🔥") { // again: take it back
+		t.Fatal("taking back the reaction was reported as another addition")
+	}
 	if got := reactionsOf(s, "$other"); got["🔥"].Count != 0 {
 		t.Fatalf("not taken back at once: %+v", got)
 	}

@@ -25,6 +25,143 @@ func cached(t *testing.T, a *Account, device id.DeviceID) *Source {
 	return s
 }
 
+func TestReadSyncDoesNotRestoreUnreadBadgeFromCache(t *testing.T) {
+	openTest(t)
+	ctx := context.Background()
+	a, err := Open(ctx, testUser, testDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	s := cached(t, a, testDevice)
+	s.roomOf("!a").unread = 4
+	s.token, s.tokenDirty = "before", true
+	s.persistNow()
+	a.Cache.flush()
+
+	s = cached(t, a, testDevice)
+	if !s.loadCache(ctx) || s.rooms["!a"].unread != 4 {
+		t.Fatal("fixture did not restore the previous badge")
+	}
+	b := &batchSyncer{DefaultSyncer: mautrix.NewDefaultSyncer(), src: s}
+	b.OnSync(func(_ context.Context, resp *mautrix.RespSync, _ string) bool {
+		s.onSync(resp)
+		return true
+	})
+	b.OnEventType(event.EventMessage, s.onMessage)
+	var resp mautrix.RespSync
+	if err := json.Unmarshal([]byte(`{
+		"next_batch":"after",
+		"rooms":{"join":{"!a":{
+			"unread_notifications":{"notification_count":0,"highlight_count":0},
+			"timeline":{"events":[{"type":"m.room.message","event_id":"$read","sender":"@sender:example.org",
+			"origin_server_ts":1000,"content":{"msgtype":"m.text","body":"Already read"}}]}
+		}}}
+	}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ProcessResponse(ctx, &resp, s.token); err != nil {
+		t.Fatal(err)
+	}
+	s.persistNow()
+	a.Cache.flush()
+
+	resumed := cached(t, a, testDevice)
+	if !resumed.loadCache(ctx) || resumed.token != "after" {
+		t.Fatal("fixture did not restore the new sync token")
+	}
+	rooms := resumed.Rooms()
+	if len(rooms) != 1 || rooms[0].Unread != 0 || rooms[0].Mentions != 0 || len(resumed.Timeline("!a")) != 1 {
+		t.Fatalf("restored a stale badge or lost the message: %+v", rooms)
+	}
+}
+
+func TestMegolmCacheDoesNotInventUnreadOnUnlock(t *testing.T) {
+	for _, readBeforeRestart := range []bool{false, true} {
+		name := "unconfirmed after restart"
+		if readBeforeRestart {
+			name = "read before restart"
+		}
+		t.Run(name, func(t *testing.T) {
+			openTest(t)
+			ctx := context.Background()
+			a, err := Open(ctx, testUser, testDevice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if a != nil {
+					a.Close()
+				}
+			})
+			s := cached(t, a, testDevice)
+			f := newMegolmBadgeFixture(t, s)
+			f.seed()
+			e := f.locked("$cached", true, "@sender:example.org", "")
+			zero := &mautrix.UnreadNotificationCounts{}
+			f.response("seed", "live", false, zero, []*event.Event{e})
+			f.badges(0, 0)
+			if readBeforeRestart {
+				f.response("live", "read", false, zero, nil, f.receipt("$cached", event.ReceiptTypeReadPrivate, ""))
+			}
+			s.persistNow()
+			a.Cache.flush()
+			if err := a.Close(); err != nil {
+				t.Fatal(err)
+			}
+			a, err = Open(ctx, testUser, testDevice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resumed := cached(t, a, testDevice)
+			if !resumed.loadCache(ctx) || resumed.token != s.token {
+				t.Fatal("fixture did not resume the saved sync")
+			}
+			g := newMegolmBadgeFixture(t, resumed)
+			g.in = f.in
+			g.giveKey()
+			g.decryptHeld("$cached")
+			g.readable("$cached")
+			g.badges(0, 0)
+
+			// A genuinely new event after the saved token must count on
+			// this room's very first incremental response. The cached
+			// replay in the same response still contributes nothing.
+			fresh := f.locked("$fresh", true, "@sender:example.org", "")
+			g.response(s.token, "resumed", false, zero, []*event.Event{e, fresh})
+			g.readable("$fresh")
+			g.badges(1, 1)
+		})
+	}
+}
+
+func TestMegolmCachedPlaceholderDoesNotMakeFirstTimelineUnread(t *testing.T) {
+	openTest(t)
+	ctx := context.Background()
+	a, err := Open(ctx, testUser, testDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	s := cached(t, a, testDevice)
+	s.roomOf(badgeRoomID.String()) // local room creation has not synced yet
+	s.token, s.tokenDirty = "before-join", true
+	s.Flush()
+
+	resumed := cached(t, a, testDevice)
+	if !resumed.loadCache(ctx) || resumed.token != "before-join" {
+		t.Fatal("fixture did not resume the cached placeholder")
+	}
+	f := newMegolmBadgeFixture(t, resumed)
+	f.giveKey()
+	old := f.locked("$old", true, "@sender:example.org", "")
+	f.response(resumed.token, "joined", false, &mautrix.UnreadNotificationCounts{}, []*event.Event{old})
+	f.readable("$old")
+	f.badges(0, 0)
+}
+
 // What a run learned is what the next run starts with: rooms, timelines,
 // the encrypted events still waiting, the people, the DMs — and the token.
 func TestCacheRoundTrip(t *testing.T) {
@@ -44,7 +181,7 @@ func TestCacheRoundTrip(t *testing.T) {
 	r.children = []spaceChild{{room: "!b", order: "x"}}
 	r.appendEvent(model.Event{ID: "$1", Sender: "@kai:example.org", Body: "hi", Kind: model.EventText}, "kai", false)
 	r.appendEvent(model.Event{ID: localPrefix + "9", Pending: true, Body: "never sent"}, "You", true)
-	r.react("$1", "$r1", "@me:example.org", "👍")
+	r.react("$1", "$r1", "@me:example.org", "👍", 0)
 	enc := &event.Event{ID: "$enc", RoomID: "!a", Sender: "@kai:example.org", Type: event.EventEncrypted,
 		Content: event.Content{Parsed: &event.EncryptedEventContent{SessionID: "sess", Algorithm: id.AlgorithmMegolmV1}}}
 	r.raw = map[string]*rawEvent{"$enc": {evt: enc, tile: undecryptable(enc)}}

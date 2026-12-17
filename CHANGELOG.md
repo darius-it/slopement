@@ -9,20 +9,60 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Fixed
+- On phones, join an ongoing call from the room and return to it from the chat list. Call controls and the composer stay above the keyboard in both narrow and wide layouts.
+- Live calls are temporarily unavailable on Android while the embedded call page's media permission handling is corrected.
+- A failed call-status lookup no longer retries each time the room redraws.
+- Deleted messages no longer linger in the pins list or banner.
+- Opening the last account no longer shows a second sign-in choice while the account loads.
+- A reply hidden in the thread panel no longer takes the Sent check off the last message in the main chat.
+- Editing messages works in the mock account, using the message menu or Up in the empty composer.
 - Linux message notifications include a profile, room, or community picture when available.
 - Arch packages use versioned icon filenames so cached icons from older releases do not fail checksum checks.
 - On phones, invite people directly from the room's More menu.
+- The invite dialog shows one Close button, and invite search no longer lets you select someone from a previous search while the new one loads.
 - The tray unread count updates as soon as you read a chat.
 - A late read receipt no longer clears newer unread messages in a chat.
 - The desktop space rail scrolls in short windows instead of squeezing its controls.
+- Long drafts scroll inside the composer in short windows so recent messages stay visible.
+- Message menus scroll when there is too little room to show every action.
+- Restoring an old draft no longer tells other people you’re typing.
+- Saving a nickname and note in quick succession no longer loses the later change.
+- One contact’s hidden presence no longer prevents other statuses from loading at startup.
+- Startup no longer replaces a status set in another Matrix client before checking it.
+- A slow status update no longer undoes a newer status change or clear.
+- A delayed sync can no longer wipe a newly set status or its expiry.
+- Join links accept newer Matrix room IDs without a server name, and joining from a space keeps its routing hints.
+- Narrow desktop windows give the chat more room and open room details over it instead of squeezing it.
+- Tenor share links sent on their own play inline when the preview can safely load the GIF. They animate only on screen and respect Animate GIFs; other Tenor links keep their website cards and available still thumbnails.
+- Already-read messages no longer add to unread badges when a room or DM syncs.
+- New mentions in encrypted chats still show a badge when the server can't see them.
+- A new message can notify you when the chat is hidden behind the chat list,
+  the full-screen media viewer, or another thread.
 - A message you sent yourself no longer shows up as unread in an encrypted
   chat when you leave the chat right after sending it.
 
 ### Changed
+- Report an issue from Settings → About to open the GitHub issue tracker.
+- Open Inbox from any layout to find unread chats and rooms in one place.
+- Rail layout puts your account and status below the room list and keeps Inbox beside Search. You can switch back to the classic account controls in Appearance.
+- New custom statuses default to “Don’t clear.”
+- Video attachments and standalone direct video links play in the conversation, with pause and seek controls where native playback is supported.
+- Appearance groups link previews, animation, and timeline events separately; the GIFs page now holds the choice to send GIFs as files.
+- The latest pinned message appears above the chat. Select it to jump to the message.
+- Pick a name colour visually or enter a hex code from anyone’s profile. It follows that person across chats and spaces on this device.
+- Edit nicknames and private notes directly in the profile, and clear either without removing the other.
+- See earlier versions of an edited message from its message menu.
+- Create a room directly inside a community from its menu.
+- Explore can search another homeserver’s public room directory and shows which server listed the results.
+- Hover over a reaction to see who added it and when, where the details are available.
+- Copy pictures or file attachments to the clipboard from their message menus. Copying a file is available on desktop.
 - Press Escape to jump to the latest message when reading older messages.
+- Quick reactions show the emoji you use most often, with more recent ones first when tied.
 - Reordering communities by drag now shows a line where it will land, on the
   edge of the community under the pointer, instead of outlining that
   community.
+- Room lists show room pictures and use the same unread, mention, and mute
+  markers as direct chats, while desktop community rows stay compact.
 - Chats with unread messages stand out more in the lists: their last message
   is in full-strength text and the time takes the accent color.
 - Coming back to the window puts the cursor in the open chat's message box, so

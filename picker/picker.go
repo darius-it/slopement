@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -88,28 +89,57 @@ type Controller struct {
 
 // saved is what persists across runs.
 type saved struct {
-	CustomerID     string       `json:"customer_id"`
-	KlipyKey       string       `json:"klipy_key,omitempty"` // the user's own, from Settings → GIFs
-	Favorites      []klipy.Item `json:"favorites"`
-	RecentEmoji    []string     `json:"recent_emoji"`
-	RecentStickers []klipy.Item `json:"recent_stickers"`
-	// RecentReactions are the emoji the user reacted with, newest first: the
-	// hover toolbar offers them.
-	RecentReactions []string `json:"recent_reactions,omitempty"`
+	CustomerID      string        `json:"customer_id"`
+	KlipyKey        string        `json:"klipy_key,omitempty"` // the user's own, from Settings → GIFs
+	Favorites       []klipy.Item  `json:"favorites"`
+	RecentEmoji     []string      `json:"recent_emoji"`
+	RecentStickers  []klipy.Item  `json:"recent_stickers"`
+	RecentReactions []string      `json:"recent_reactions,omitempty"` // pre-count history, newest first
+	ReactionUses    []reactionUse `json:"reaction_uses,omitempty"`    // ranked by count, then recency
 }
 
-// RecentReactions are the emoji the user reacted with lately, newest first.
-func (c *Controller) RecentReactions() []string { return c.saved.RecentReactions }
+type reactionUse struct {
+	Emoji string `json:"emoji"`
+	Count uint64 `json:"count"`
+}
+
+// TopReactions returns up to limit of the user's most-used quick reactions.
+func (c *Controller) TopReactions(limit int) []string {
+	var out []string
+	for _, use := range c.saved.ReactionUses[:min(max(limit, 0), len(c.saved.ReactionUses))] {
+		out = append(out, use.Emoji)
+	}
+	return out
+}
 
 // UsedReaction notes an emoji the user reacted with (a custom emoji, an
 // mxc:// key, is not kept here: the toolbar shows plain emoji).
 func (c *Controller) UsedReaction(key string) {
-	if key == "" || strings.HasPrefix(key, "mxc://") {
+	if !quickReactionKey(key) {
 		return
 	}
-	c.saved.RecentReactions = kit.PushRecent(c.saved.RecentReactions, key, 12)
+	uses := c.saved.ReactionUses
+	use := reactionUse{Emoji: key, Count: 1}
+	if i := slices.IndexFunc(uses, func(u reactionUse) bool { return u.Emoji == key }); i >= 0 {
+		use.Count = uses[i].Count + 1
+		uses = slices.Delete(uses, i, i+1)
+	}
+	// Put the newest use before other emoji with the same count.
+	i, _ := slices.BinarySearchFunc(uses, use, func(a, b reactionUse) int {
+		switch {
+		case a.Count > b.Count:
+			return -1
+		case a.Count < b.Count:
+			return 1
+		default:
+			return 0
+		}
+	})
+	c.saved.ReactionUses = slices.Insert(uses, i, use)
 	c.save()
 }
+
+func quickReactionKey(key string) bool { return key != "" && !strings.HasPrefix(key, "mxc://") }
 
 // New returns a controller over the user's saved favorites and recents,
 // kept in their config directory, as the app uses it.
@@ -195,6 +225,18 @@ func (c *Controller) load() {
 	if err == nil {
 		json.Unmarshal(b, &c.saved)
 	}
+	if len(c.saved.ReactionUses) == 0 {
+		// Old data says each emoji was used, but not how often. Seed a
+		// tie in the recorded order rather than discarding those choices.
+		seen := map[string]bool{}
+		for _, key := range c.saved.RecentReactions {
+			if quickReactionKey(key) && !seen[key] {
+				c.saved.ReactionUses = append(c.saved.ReactionUses, reactionUse{Emoji: key, Count: 1})
+				seen[key] = true
+			}
+		}
+	}
+	c.saved.RecentReactions = nil
 	for i := range c.saved.Favorites {
 		f := &c.saved.Favorites[i]
 		f.Full.URL = originalFormat(unproxy(f.Full.URL)) // imported as a WebP, which cannot be shown: the GIF

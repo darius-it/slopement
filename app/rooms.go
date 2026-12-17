@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -18,16 +19,20 @@ import (
 
 // roomsDialog is "Join or create": three tabs, Join (an address or link),
 // Create (a private room, a public one, a community) and Explore (the
-// homeserver's directory).
+// chosen server's public directory).
 type roomsDialog struct {
+	openID      uint64
 	Sheet       kit.SheetState
 	Tab         int // 0 join, 1 create, 2 explore
 	Target      string
 	Name, Topic string
+	ParentSpace string
 	Kind        int // 0 private room, 1 public room, 2 community
 	Query       string
+	Server      string // empty uses the account's homeserver
+	ListedOn    string // the server that returned Found, not the text being edited
 	Found       []model.PublicRoom
-	Asked       string // the query Found answers; searched again when it differs
+	Searched    bool
 	Busy        bool
 	Err         string
 }
@@ -38,9 +43,17 @@ const noSearch = "\x00"
 // openRooms opens the dialog on a tab (and, for Create, a kind).
 func (a *App) openRooms(tab, kind int) {
 	d := &a.rd
+	d.openID++
 	d.Tab, d.Kind, d.Err, d.Busy = tab, kind, "", false
-	d.Target, d.Name, d.Topic, d.Query, d.Found, d.Asked = "", "", "", "", nil, noSearch
+	d.ParentSpace = ""
+	d.Target, d.Name, d.Topic, d.Query, d.Found, d.Searched = "", "", "", "", nil, false
+	d.Server, d.ListedOn = "", ""
 	d.Sheet.Open = true
+}
+
+func (a *App) openCreateInSpace(space string) {
+	a.openRooms(1, 0)
+	a.rd.ParentSpace = space
 }
 
 // roomManager is the source's room management, if it has any.
@@ -103,14 +116,19 @@ func (a *App) roomsDialogView(c *ui.Context) {
 	}
 	p := kit.Of(c)
 	rm, ok := a.roomManager()
+	title := "Join or create"
+	if cm, ok := a.communityOf(d.ParentSpace); ok {
+		title = "Create a room in " + cm.Name
+	}
 	body := func() {
 		ui.Column(c).Gap(kit.S3).Width(420).MaxWidthPercent(100).Children(func() {
-			kit.SheetTitle(c, "Join or create", &d.Sheet.Open)
 			if !ok {
 				ui.Text(c, "This account can't join or create rooms here.").FontSize(kit.SizeBody).TextColor(p.TextMuted)
 				return
 			}
-			kit.Tabs(c.Key("rooms-tabs"), &d.Tab, "By address", "New", "Explore")
+			if d.ParentSpace == "" {
+				kit.Tabs(c.Key("rooms-tabs"), &d.Tab, "By address", "New", "Explore")
+			}
 			switch d.Tab {
 			case 0:
 				a.joinTab(c, rm)
@@ -125,9 +143,9 @@ func (a *App) roomsDialogView(c *ui.Context) {
 		})
 	}
 	if kit.Compact(c) {
-		kit.Sheet(c, &d.Sheet, "", body)
+		kit.Sheet(c, &d.Sheet, title, body)
 	} else {
-		kit.Dialog(c, &d.Sheet.Open, "", 460, body)
+		kit.Dialog(c, &d.Sheet.Open, title, 460, body)
 	}
 }
 
@@ -156,7 +174,11 @@ func (a *App) joinTab(c *ui.Context, rm model.RoomManager) {
 func (a *App) createTab(c *ui.Context, rm model.RoomManager) {
 	d := &a.rd
 	p := kit.Of(c)
-	kit.Tabs(c.Key("create-kind"), &d.Kind, "Private room", "Public room", "Community")
+	if d.ParentSpace != "" {
+		kit.Tabs(c.Key("create-kind"), &d.Kind, "Private room", "Public room")
+	} else {
+		kit.Tabs(c.Key("create-kind"), &d.Kind, "Private room", "Public room", "Community")
+	}
 	note := []string{
 		"Invite-only and end-to-end encrypted.",
 		"Anyone can find and join it. It gets an address from its name.",
@@ -171,14 +193,19 @@ func (a *App) createTab(c *ui.Context, rm model.RoomManager) {
 	}
 	if (kit.Button(c, kit.Primary, label, nil).Clicked() || name.Submitted() || topic.Submitted()) && !d.Busy && strings.TrimSpace(d.Name) != "" {
 		d.Busy, d.Err = true, ""
-		spec := model.RoomSpec{Name: d.Name, Topic: d.Topic, Space: d.Kind == 2, Public: d.Kind == 1}
+		spec := model.RoomSpec{Name: d.Name, Topic: d.Topic, Space: d.Kind == 2, Public: d.Kind == 1, ParentSpace: d.ParentSpace}
 		rm.CreateRoom(spec, func(room, err string) {
 			d.Busy = false
-			if err != "" {
+			if err != "" && room == "" {
 				d.Err = err
 				return
 			}
 			d.Sheet.Open = false
+			if err != "" {
+				a.toast = err // the room exists: do not invite a second create attempt
+			} else if spec.ParentSpace != "" {
+				a.community = spec.ParentSpace
+			}
 			a.enter(room, spec.Space)
 		})
 	}
@@ -191,25 +218,33 @@ func (a *App) exploreTab(c *ui.Context, rm model.RoomManager) {
 	d := &a.rd
 	p := kit.Of(c)
 	in := kit.TextField(c.Key("explore-q"), &d.Query, "Search the directory", "name or topic")
-	if (kit.Button(c, kit.Secondary, "Search", kit.IconSearch).Clicked() || in.Submitted()) && !d.Busy {
-		d.Asked = noSearch
-	}
-	if d.Asked != d.Query && d.Asked == noSearch && !d.Busy {
-		d.Busy, d.Err = true, ""
-		q := d.Query
-		rm.PublicRooms(q, "", func(rooms []model.PublicRoom, err string) {
-			d.Busy, d.Asked, d.Found, d.Err = false, q, rooms, err
+	serverIn := kit.TextField(c.Key("explore-server"), &d.Server, "Directory server (optional)", "Your homeserver").
+		Autocorrect(false).Capitalize(ui.CapitalizeNone)
+	search := kit.Button(c, kit.Secondary, "Search", kit.IconSearch).Disabled(d.Busy).Clicked() || in.Submitted() || serverIn.Submitted()
+	if d.Sheet.Open && !d.Busy && (!d.Searched || search) {
+		d.Busy, d.Searched, d.Err = true, true, ""
+		d.Found, d.ListedOn = nil, ""
+		q, server := d.Query, strings.TrimSpace(d.Server)
+		openID := d.openID
+		rm.PublicRooms(q, server, func(rooms []model.PublicRoom, err string) {
+			if a.detached || !d.Sheet.Open || d.openID != openID {
+				return
+			}
+			d.Busy, d.Found, d.Err = false, rooms, err
+			d.ListedOn = server
 		})
 	}
 	if d.Busy {
 		ui.Text(c, "Looking…").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
-	} else if len(d.Found) == 0 && d.Err == "" && d.Asked != noSearch {
+	} else if len(d.Found) == 0 && d.Err == "" && d.Searched {
 		ui.Text(c, "Nothing found.").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
+	} else if len(d.Found) != 0 && d.ListedOn != "" {
+		ui.Text(c, "Listed on "+d.ListedOn).FontSize(kit.SizeSmall).TextColor(p.TextMuted).SingleLine()
 	}
 	ui.Scroll(c.Key("explore-list")).MaxHeight(320).Gap(kit.S1).Children(func() {
 		for _, r := range d.Found {
 			r := r
-			ui.Row(c.Key("pub:"+r.ID)).Gap(kit.S3).AlignItems(ui.Center).Padding(kit.S2).Radius(kit.RadiusSm).Children(func() {
+			ui.Row(c.Key("pub:" + r.ID)).Gap(kit.S3).AlignItems(ui.Center).Padding(kit.S2).Radius(kit.RadiusSm).Children(func() {
 				kit.Avatar(c, kit.AvatarSpec{Name: r.Name, ID: r.ID, Size: 36, Square: true, Colors: &a.colors, Image: a.avatarPic(r.Avatar)})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 					title := r.Name
@@ -226,13 +261,17 @@ func (a *App) exploreTab(c *ui.Context, rm model.RoomManager) {
 				switch {
 				case r.Joined:
 					ui.Text(c, "Joined").FontSize(kit.SizeSmall).TextColor(p.TextFaint)
-				case kit.Button(c, kit.Secondary, "Join", nil).Height(28).Label("Join "+r.Name).Clicked():
+				case kit.Button(c, kit.Secondary, "Join", nil).Height(28).Label("Join " + r.Name).Clicked():
 					target := r.Alias
 					if target == "" {
-						target = r.ID
+						target = roomIDJoinTarget(r.ID, d.ListedOn)
 					}
 					d.Err = ""
+					openID := d.openID
 					rm.JoinRoom(target, func(room, err string) {
+						if a.detached || !d.Sheet.Open || d.openID != openID {
+							return
+						}
 						if err != "" {
 							d.Err = err
 							return
@@ -246,11 +285,29 @@ func (a *App) exploreTab(c *ui.Context, rm model.RoomManager) {
 	})
 }
 
+func roomIDJoinTarget(id string, via ...string) string {
+	if !strings.HasPrefix(id, "!") {
+		return id
+	}
+	q := url.Values{}
+	for _, server := range via {
+		if server != "" {
+			q.Add("via", server)
+		}
+	}
+	if len(q) == 0 {
+		return id
+	}
+	return "matrix:roomid/" + url.PathEscape(id[1:]) + "?" + q.Encode()
+}
+
 // ---- Inviting people and starting chats ----------------------------------------
 
 // inviteDialog finds people to ask into a room, or (Chat) to start a chat
 // with.
 type inviteDialog struct {
+	openID uint64 // distinguishes a reopened dialog from its unfinished requests
+
 	Sheet kit.SheetState
 	Room  string // the room to invite to; "" with Chat
 	Chat  bool   // start a chat instead
@@ -264,6 +321,7 @@ type inviteDialog struct {
 
 func (a *App) openInvite(room string) {
 	d := &a.inv
+	d.openID++
 	d.Room, d.Chat, d.Query, d.Found, d.Asked, d.Err, d.Sent, d.Busy = room, false, "", nil, noSearch, "", "", false
 	d.Sheet.Open = true
 }
@@ -287,7 +345,6 @@ func (a *App) inviteDialogView(c *ui.Context) {
 	}
 	body := func() {
 		ui.Column(c).Gap(kit.S3).Width(420).MaxWidthPercent(100).Children(func() {
-			kit.SheetTitle(c, title, &d.Sheet.Open)
 			if !ok {
 				ui.Text(c, "This account can't invite people here.").FontSize(kit.SizeBody).TextColor(p.TextMuted)
 				return
@@ -296,29 +353,43 @@ func (a *App) inviteDialogView(c *ui.Context) {
 			// Search as the text changes (one at a time; the latest text is
 			// searched again when an answer was for an older one).
 			q := strings.TrimSpace(d.Query)
-			if q != d.Asked && !d.Busy {
+			if d.Sheet.Open && q != d.Asked && !d.Busy {
+				d.Found, d.Err, d.Sent = nil, "", ""
 				if len(q) < 2 {
-					d.Found, d.Asked = nil, q
+					d.Asked = q
 				} else {
 					d.Busy, d.Asked = true, q
+					openID := d.openID
 					rm.SearchPeople(q, func(people []model.Person, err string) {
-						d.Busy, d.Found, d.Err = false, people, err
+						if a.detached || !d.Sheet.Open || d.openID != openID {
+							return
+						}
+						d.Busy = false
+						if current := strings.TrimSpace(d.Query); current != q {
+							d.Asked = noSearch
+							return
+						}
+						d.Found, d.Err = people, err
 					})
 				}
 			}
+			found := d.Found
+			if !d.Sheet.Open || q != d.Asked || d.Busy {
+				found = nil
+			}
 			ui.Scroll(c.Key("invite-list")).MaxHeight(300).Gap(kit.S1).Children(func() {
-				for _, pe := range d.Found {
+				for _, pe := range found {
 					pe := pe
 					if pe.ID == a.src.Me().ID {
 						continue
 					}
-					ui.Row(c.Key("who:"+pe.ID)).Gap(kit.S3).AlignItems(ui.Center).Padding(kit.S2).Children(func() {
+					ui.Row(c.Key("who:" + pe.ID)).Gap(kit.S3).AlignItems(ui.Center).Padding(kit.S2).Children(func() {
 						kit.Avatar(c, a.avatar(pe, 32))
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 							ui.Text(c, pe.Name).FontSize(kit.SizeBody).FontWeight(kit.WeightMedium).SingleLine()
 							ui.Text(c, pe.ID).FontSize(kit.SizeSmall).TextColor(p.TextMuted).SingleLine()
 						})
-						if kit.Button(c, kit.Secondary, action, nil).Height(28).Clicked() {
+						if kit.Button(c, kit.Secondary, action, nil).Height(28).Clicked() && d.Sheet.Open && strings.TrimSpace(d.Query) == q {
 							a.pickPerson(rm, pe)
 						}
 					})
@@ -337,9 +408,9 @@ func (a *App) inviteDialogView(c *ui.Context) {
 		})
 	}
 	if kit.Compact(c) {
-		kit.Sheet(c, &d.Sheet, "", body)
+		kit.Sheet(c, &d.Sheet, title, body)
 	} else {
-		kit.Dialog(c, &d.Sheet.Open, "", 460, body)
+		kit.Dialog(c, &d.Sheet.Open, title, 460, body)
 	}
 }
 
@@ -353,7 +424,11 @@ func (a *App) pickPerson(rm model.RoomManager, pe model.Person) {
 		a.openDM(pe.ID, a.open)
 		return
 	}
+	openID := d.openID
 	rm.Invite(d.Room, pe.ID, func(err string) {
+		if a.detached || !d.Sheet.Open || d.openID != openID {
+			return
+		}
 		if err != "" {
 			d.Err = err
 			return

@@ -104,9 +104,14 @@ func TestPhoneSwipeBackContinuesFromTheFinger(t *testing.T) {
 	swipeBackRestarts = true
 	defer kit.SetPhoneOS(kit.SetPhoneOS(true))
 	a := testApp()
-	a.open("!dm-alex")
-	a.pushed = true
+	a.pushed = false
 	tt := ui.NewTester(a.View, 400, 800)
+	settle(tt)
+	rest, ok := tt.Find("Settings")
+	if !ok {
+		t.Fatal("the lists' Settings tab did not draw at rest")
+	}
+	a.open("!dm-alex")
 	settle(tt)
 
 	a.roomX, a.roomXPrev = 200, 200 // the finger had the room 200 in
@@ -140,12 +145,13 @@ func TestPhoneSwipeBackContinuesFromTheFinger(t *testing.T) {
 	if room[len(room)-1] < 399 {
 		t.Errorf("the room did not leave: %v", room[len(room)-1])
 	}
-	// The lists begin 30% of the way back from rest (300): 240 for a room at 200.
-	if len(lists) == 0 || lists[0] < 230 || lists[0] > 262 {
-		t.Errorf("the lists began at %v, want about 240", lists)
+	// The lists begin 30% of the still covered 200 DIP back from rest.
+	start := rest.X - 0.3*200
+	if len(lists) == 0 || lists[0] < start-10 || lists[0] > start+10 {
+		t.Errorf("the lists began at %v, want about %v", lists, start)
 	}
 	for i := 1; i < len(lists); i++ {
-		if lists[i] < lists[i-1]-0.5 || lists[i] > 300.5 {
+		if lists[i] < lists[i-1]-0.5 || lists[i] > rest.X+0.5 {
 			t.Errorf("the lists did not settle once: frame %d %v then %v", i, lists[i-1], lists[i])
 			break
 		}

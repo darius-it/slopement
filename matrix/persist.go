@@ -24,6 +24,7 @@ type roomRecord struct {
 	Space      bool
 	Members    int
 	HasSummary bool
+	Synced     bool `json:",omitempty"` // already joined in /sync at the saved token
 
 	Unread, Mentions              int
 	Favourite, LowPriority, Muted bool
@@ -59,6 +60,7 @@ func (r *room) record() roomRecord {
 	rec := roomRecord{
 		ID: r.id, Name: r.name, Topic: r.topic, Alias: r.alias, Avatar: r.avatar, Partner: r.partner,
 		DM: r.dm, Encrypted: r.encrypted, Space: r.space, Members: r.members, HasSummary: r.hasSummary,
+		Synced: r.synced,
 		Unread: r.unread, Mentions: r.mentions,
 		Favourite: r.favourite, LowPriority: r.lowPriority, Muted: r.muted,
 		Last: r.last, Preview: r.preview, Parent: r.parent,
@@ -107,6 +109,7 @@ func (rec roomRecord) room() *room {
 	r := &room{
 		id: rec.ID, name: rec.Name, topic: rec.Topic, alias: rec.Alias, avatar: rec.Avatar, partner: rec.Partner,
 		dm: rec.DM, encrypted: rec.Encrypted, space: rec.Space, members: rec.Members, hasSummary: rec.HasSummary,
+		synced: rec.Synced,
 		unread: rec.Unread, mentions: rec.Mentions,
 		favourite: rec.Favourite, lowPriority: rec.LowPriority, muted: rec.Muted,
 		last: rec.Last, preview: rec.Preview, parent: rec.Parent,

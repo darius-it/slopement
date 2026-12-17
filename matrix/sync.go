@@ -54,8 +54,10 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 	syncer := &batchSyncer{DefaultSyncer: mautrix.NewDefaultSyncer()}
 	syncer.FilterJSON = &mautrix.Filter{
 		Room: &mautrix.RoomFilter{
-			State:    &mautrix.FilterPart{LazyLoadMembers: true},
-			Timeline: &mautrix.FilterPart{Limit: 30, UnreadThreadNotifications: true},
+			State: &mautrix.FilterPart{LazyLoadMembers: true},
+			// The room badge is a single total. Ask for combined counts:
+			// mautrix doesn't decode the separate thread count map.
+			Timeline: &mautrix.FilterPart{Limit: 30},
 		},
 	}
 	cli.Syncer = syncer
@@ -151,13 +153,19 @@ func (b *batchSyncer) ProcessResponse(ctx context.Context, resp *mautrix.RespSyn
 		b.src.post(func() { b.src.setOffline(false) }) // a sync answered: the connection is back
 		b.src.beginBatch()
 		b.src.takeInvites(resp) // invitations are not rooms: kept apart, out of the handlers' way
+		b.src.prepareMegolmUnread(resp, since)
 		var left []string
 		for id := range resp.Rooms.Leave {
 			left = append(left, id.String())
 		}
 		defer b.src.endBatch(resp.NextBatch, left)
+		ctx = context.WithValue(ctx, megolmBatchKey{}, resp.NextBatch)
 	}
-	return b.DefaultSyncer.ProcessResponse(ctx, resp, since)
+	err := b.DefaultSyncer.ProcessResponse(ctx, resp, since)
+	if err == nil && b.src != nil {
+		b.src.applyUnreadCounts(resp)
+	}
+	return err
 }
 
 // OnFailedSync: a resumed sync whose token the server refuses (400)
@@ -296,22 +304,37 @@ func (s *Source) roomOf(roomID string) *room {
 	return r
 }
 
-// onSync reads what only the whole response carries: the joined rooms'
-// envelopes, with their server-counted unread.
+// onSync prepares joined rooms before their timeline events are dispatched.
 func (s *Source) onSync(resp *mautrix.RespSync) {
 	s.post(func() {
 		for roomID, joined := range resp.Rooms.Join {
 			s.gapStart(roomID.String(), joined.Timeline.Limited, joined.Timeline.PrevBatch)
 			r := s.roomOf(roomID.String())
-			if joined.UnreadNotifications != nil {
-				r.unread = joined.UnreadNotifications.NotificationCount
-				r.mentions = joined.UnreadNotifications.HighlightCount
-			}
+			r.synced = true
 			if sum := joined.Summary; sum.JoinedMemberCount != nil {
 				// The server's count: the member events a lazy-loading
 				// sync sends are only some of the room.
 				r.members, r.hasSummary = *sum.JoinedMemberCount, true
 			}
+		}
+	})
+}
+
+// The server's counts already include the timeline and receipts from this
+// response. Apply them last in the same UI batch, not before the local
+// fallback adds messages or handles a receipt. Missing counts aren't zero.
+func (s *Source) applyUnreadCounts(resp *mautrix.RespSync) {
+	if len(resp.Rooms.Join) == 0 {
+		return
+	}
+	s.post(func() {
+		for roomID, joined := range resp.Rooms.Join {
+			counts, r := joined.UnreadNotifications, s.rooms[roomID.String()]
+			if counts == nil || r == nil {
+				continue
+			}
+			r.unread, r.mentions = counts.NotificationCount, counts.HighlightCount
+			s.markDirty(r.id)
 		}
 	})
 }
@@ -345,17 +368,31 @@ func (s *Source) onMessage(ctx context.Context, evt *event.Event) {
 
 	e := textEvent(s.me.ID, evt)
 	sender := evt.Sender.String()
+	wasEncrypted := evt.Mautrix.WasEncrypted
+	history := evt.Mautrix.EventSource&sourceHistory != 0
 	s.post(func() {
 		r := s.roomOf(evt.RoomID.String())
 		name := s.nameOf(sender)
 		if txn := evt.Unsigned.TransactionID; sender == s.me.ID && txn != "" {
 			r.adoptEcho(txn, e.ID) // the message the user sent: same place, server's ID
 		}
-		if evt.Mautrix.EventSource&sourceHistory != 0 {
+		if history {
 			r.insertOlder(e) // a page of history: in its place, and not news
 		} else {
-			r.appendEvent(e, name, sender == s.me.ID)
+			if wasEncrypted {
+				_, live := r.megolmUnread[evt.ID]
+				if r.putEvent(e, name, sender == s.me.ID) && live && r.raw[e.ID] == nil {
+					r.unread++ // fallback only; /sync counts replace this
+				}
+			} else {
+				r.appendEvent(e, name, sender == s.me.ID)
+			}
 			s.noticeOf(r, e, name)
+		}
+		if wasEncrypted {
+			// The event qualifies on its original arrival, even if a
+			// history page is where the key first worked.
+			r.noteMegolmMessage(e)
 		}
 		// A decrypted event may be one that had waited for keys
 		// re-dispatched: its raw copy goes with its tile.
@@ -389,7 +426,7 @@ func (s *Source) onReaction(ctx context.Context, evt *event.Event) {
 			r.unreact(local)
 			delete(r.reactTxn, txn)
 		}
-		r.react(target, id, sender, key)
+		r.react(target, id, sender, key, evt.Timestamp)
 		s.clearLock(r, id) // a reaction that was waiting for its keys is no tile
 	})
 }
@@ -405,26 +442,31 @@ func (s *Source) onRedaction(ctx context.Context, evt *event.Event) {
 	if target == "" {
 		return
 	}
-	id := target.String()
-	s.post(func() {
-		r := s.roomOf(evt.RoomID.String())
-		if i := r.indexOf(id); i >= 0 {
-			r.removeAt(i)
-		}
-		if _, raw := r.raw[id]; raw {
-			delete(r.raw, id)
-			s.encrypted--
-		}
-		delete(r.reactions, id) // the reactions on the event that went
-		r.unreact(id)           // or the event was a reaction, taken back
-		delete(r.edits, id)
-	})
+	room := evt.RoomID.String()
+	s.post(func() { s.applyRedaction(s.roomOf(room), target.String()) })
+}
+
+func (s *Source) applyRedaction(r *room, target string) {
+	r.forgetMegolmUnread(target)
+	r.hideRedactedPin(target)
+	if i := r.indexOf(target); i >= 0 {
+		r.removeAt(i)
+	}
+	if _, raw := r.raw[target]; raw {
+		delete(r.raw, target)
+		s.encrypted--
+	}
+	delete(r.reactions, target) // the reactions on the event that went
+	r.unreact(target)           // or the event was a reaction, taken back
+	delete(r.edits, target)
+	s.markDirty(r.id)
 }
 
 // clearLock removes what a room kept of an event that was waiting for its
 // keys — the "waiting" tile and the raw copy — when it turns out to be
 // something that is not a tile of its own (an edit, a reaction). UI thread.
 func (s *Source) clearLock(r *room, id string) {
+	r.forgetMegolmUnread(id)
 	if _, raw := r.raw[id]; raw {
 		delete(r.raw, id)
 		s.encrypted--
@@ -439,11 +481,13 @@ func (s *Source) clearLock(r *room, id string) {
 // event is kept for the retry once verification or the key backup
 // brings the session.
 func (s *Source) onEncrypted(ctx context.Context, evt *event.Event) {
-	if evt.Content.AsEncrypted() == nil {
+	c := evt.Content.AsEncrypted()
+	if c == nil {
 		return // it decrypted and was dispatched as m.room.message
 	}
 	e := undecryptable(evt)
 	txn := evt.Unsigned.TransactionID
+	history := evt.Mautrix.EventSource&sourceHistory != 0
 	s.post(func() {
 		r := s.roomOf(evt.RoomID.String())
 		// The echo of what the user just sent from here: the text is
@@ -459,8 +503,10 @@ func (s *Source) onEncrypted(ctx context.Context, evt *event.Event) {
 		if i := r.indexOf(e.ID); i >= 0 && r.events[i].Kind != model.EventUndecryptable {
 			return
 		}
-		if evt.Mautrix.EventSource&sourceHistory != 0 {
+		if history {
 			r.insertOlder(e)
+		} else if _, live := r.megolmUnread[evt.ID]; c.Algorithm == id.AlgorithmMegolmV1 && !live {
+			r.putEvent(e, s.nameOf(evt.Sender.String()), evt.Sender.String() == s.me.ID)
 		} else {
 			// The user's own message (from another device, or an echo that
 			// did not decrypt yet) is never unread to them.
@@ -480,7 +526,7 @@ func (s *Source) onEncrypted(ctx context.Context, evt *event.Event) {
 			s.encrypted++
 		}
 		raw := &rawEvent{evt: evt, tile: e}
-		if evt.Mautrix.EventSource&sourceHistory != 0 {
+		if history {
 			raw.since = time.Now() // paged in just now: give the key backup a look first
 		}
 		r.raw[e.ID] = raw
@@ -515,7 +561,7 @@ func (s *Source) onMember(ctx context.Context, evt *event.Event) {
 		}
 		r := s.roomOf(evt.RoomID.String())
 		r.membersAsked = false // the member list is fetched again when it is next shown
-		if !r.hasSummary { // with the server's count, the events only repeat it
+		if !r.hasSummary {     // with the server's count, the events only repeat it
 			switch c.Membership {
 			case event.MembershipJoin:
 				r.members++
@@ -682,28 +728,36 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 		at   readMark
 	}
 	var others []mark
+	type ownReceipt struct {
+		at    id.EventID
+		scope event.ThreadID
+	}
+	var own []ownReceipt
 	var mine []string
 	for eventID, byType := range *receipts {
 		for typ, users := range byType {
 			for user, rr := range users {
-				if rr.ThreadID != "" && rr.ThreadID != event.ReadReceiptThreadMain {
-					continue // a thread's own marker: the room's timeline is the main one
-				}
-				switch {
-				case user.String() == s.me.ID:
-					// The user's own, public or private (from here or
-					// another device): the room is read.
+				if user.String() == s.me.ID {
 					if typ == event.ReceiptTypeRead || typ == event.ReceiptTypeReadPrivate {
-						mine = append(mine, eventID.String())
+						own = append(own, ownReceipt{eventID, rr.ThreadID})
+						if !rr.IsThread() {
+							mine = append(mine, eventID.String()) // fallback when server omits counts
+						}
 					}
-				case typ == event.ReceiptTypeRead: // others' private ones never reach us
+					continue
+				}
+				if !rr.IsThread() && typ == event.ReceiptTypeRead {
 					others = append(others, mark{user.String(), readMark{Event: eventID.String(), TS: rr.Timestamp.UnixMilli()}})
 				}
 			}
 		}
 	}
-	if len(mine) == 0 && len(others) == 0 {
+	if len(own) == 0 && len(others) == 0 {
 		return
+	}
+	var batch string
+	if ctx != nil {
+		batch, _ = ctx.Value(megolmBatchKey{}).(string)
 	}
 	room := evt.RoomID.String()
 	s.post(func() {
@@ -730,6 +784,9 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 				}
 				r.unread, r.mentions = min(r.unread, unread), min(r.mentions, mentions)
 			}
+		}
+		for _, rr := range own {
+			r.readMegolmUnread(rr.at, rr.scope, batch)
 		}
 		for _, m := range others {
 			if old, had := r.reads[m.user]; had && old.TS > m.at.TS {
@@ -864,6 +921,7 @@ func (s *Source) dropReadable(room, id string) {
 		r.removeAt(i)
 	}
 	delete(r.raw, id)
+	r.forgetMegolmUnread(id)
 	s.encrypted--
 	s.markDirty(room)
 }
@@ -984,13 +1042,10 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	}()
 }
 
-// React puts a reaction on an event, or takes it back with an empty key.
-//
-// It toggles: the user's own reaction with that key is taken back (the
-// reaction event is redacted), otherwise it is made. Each shows at once; the
-// server's answer settles it, and a refusal undoes it with a quiet line in
-// the room.
-func (s *Source) React(room, eventID, key string) { s.react(room, eventID, key, "") }
+// React toggles the user's reaction and reports whether it was added.
+// Each change shows at once; the server's answer settles it, and a refusal
+// is reported in the room.
+func (s *Source) React(room, eventID, key string) bool { return s.react(room, eventID, key, "") }
 
 // ReactCustom reacts with a custom emoji: the key is its mxc:// URI, and the
 // shortcode goes with it (MSC4027), so clients that cannot show the picture
@@ -1004,13 +1059,13 @@ func (s *Source) ReactCustom(room, eventID, url, shortcode string) {
 
 var _ model.CustomReactor = (*Source)(nil)
 
-func (s *Source) react(room, eventID, key, shortcode string) {
+func (s *Source) react(room, eventID, key, shortcode string) bool {
 	if s.cli == nil || key == "" || eventID == "" {
-		return
+		return false
 	}
 	r, ok := s.rooms[room]
 	if !ok {
-		return
+		return false
 	}
 	me := s.me.ID
 	if mine := r.myReaction(eventID, me, key); mine != "" {
@@ -1027,7 +1082,7 @@ func (s *Source) react(room, eventID, key, shortcode string) {
 				}
 			}()
 		}
-		return
+		return false
 	}
 
 	txn := s.cli.TxnID()
@@ -1036,7 +1091,7 @@ func (s *Source) react(room, eventID, key, shortcode string) {
 		r.reactTxn = map[string]string{}
 	}
 	r.reactTxn[txn] = local
-	r.react(eventID, local, me, key)
+	r.react(eventID, local, me, key, time.Now().UnixMilli())
 	s.markDirty(room)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1071,6 +1126,7 @@ func (s *Source) react(room, eventID, key, shortcode string) {
 			}
 		})
 	}()
+	return true
 }
 
 // MarkRead reads a room to its end: the marker goes to the server, the
@@ -1094,7 +1150,10 @@ func (s *Source) MarkRead(room string) {
 		return
 	}
 	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread
+	localMentions := r.megolmMentions()
 	r.unread, r.mentions = 0, 0
+	r.readMegolmUnread(id.EventID(last), "", "")
+	countsChanged = countsChanged || localMentions != r.megolmMentions()
 	if r.markedUnread {
 		r.markedUnread = false
 		go s.setMarkedUnread(room, false) // read: the mark goes, on every device

@@ -250,7 +250,7 @@ func (a *App) moreRow(c *ui.Context, space string, r model.PublicRoom, rm model.
 func (a *App) joinOffer(r model.PublicRoom, rm model.RoomManager) {
 	target := r.Alias
 	if target == "" {
-		target = r.ID
+		target = roomIDJoinTarget(r.ID, r.Via...)
 	}
 	rm.JoinRoom(target, func(room, err string) {
 		if err != "" {

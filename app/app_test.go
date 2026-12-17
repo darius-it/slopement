@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,105 @@ func TestShortDesktopRailKeepsAccountMenuVisible(t *testing.T) {
 	}
 }
 
+func TestShortRoomKeepsSendReachable(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, width := range []int{776, 390} {
+		a := testApp()
+		src := a.src.(*mock.Source)
+		src.AddBulk(0, 16, 0, 200)
+		a.open("!crit")
+		tl := src.Timeline(a.room)
+		src.Pin(a.room, tl[1].ID, true)
+		a.draft(a.room).Text = strings.Repeat("A long draft with several lines.\n", 12)
+		tt := ui.NewTester(a.View, width, 238)
+		settle(tt)
+		if slices.Contains(tt.Texts(), "Pinned") {
+			t.Errorf("width %d: the pin banner uses space needed by the timeline in a short room", width)
+		}
+		button, ok := tt.Find("Send")
+		if !ok || button.H < 32 || button.Y+button.H > 238 {
+			t.Errorf("width %d: send button is outside the room: %+v", width, button)
+		}
+		var last ui.Rect
+		for _, text := range tt.Texts() {
+			if strings.HasPrefix(text, "message 199") {
+				last, _ = tt.Find(text)
+				break
+			}
+		}
+		if last.H <= 0 || last.Y < 52 || last.Y+last.H > button.Y {
+			t.Errorf("width %d: latest message is not visible between the header and composer: %+v", width, last)
+		}
+		if width == 776 {
+			snap(t, "short-room-wide", tt)
+		} else {
+			snap(t, "short-room-compact", tt)
+		}
+	}
+}
+
+func TestNarrowDesktopPanelLeavesRoomReadable(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := testApp()
+	a.nav = kit.NavRail
+	a.open("!crit")
+	a.draft(a.room).Text = strings.Repeat("A long draft with several lines.\n", 12)
+	tt := ui.NewTester(a.View, 1200, 800)
+	settle(tt)
+	if err := tt.Click("Members"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Close the panel") {
+		t.Fatal("members should dock when the room has enough space")
+	}
+	tt.SetSize(745, 460)
+	settle(tt)
+	composer, ok := tt.Find("Message #design-crit")
+	if !ok || composer.W < 200 {
+		t.Errorf("opening members squeezed the message field: %+v", composer)
+	}
+	if !tt.HasText("Members") {
+		t.Fatal("the members panel did not open")
+	}
+	snap(t, "narrow-desktop-members", tt)
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.panel != panelNone || !strings.HasPrefix(a.draft(a.room).DraftText(), "A long draft") {
+		t.Fatalf("closing the overlay did not return to the draft (panel %v)", a.panel)
+	}
+}
+
+func TestShallowTiledDMReservesSpaceForMessages(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := testApp()
+	a.nav = kit.NavRail
+	a.open("!dm-alex")
+	a.draft(a.room).Text = strings.Repeat("Keep the chat readable even when drafting a longer message. ", 12)
+	tt := ui.NewTester(a.View, 745, 640)
+	tt.SetScale(2) // the reported tile was on a scaled desktop
+	settle(tt)
+	tt.SetSize(745, 232)
+	settle(tt)
+	input, ok := tt.Find("Message Alex Rivera")
+	if !ok || input.W < 220 || input.H > 52 {
+		t.Errorf("draft field is squeezed or taking too much height: %+v", input)
+	}
+	var last ui.Rect
+	for _, item := range tt.AccessAll() {
+		if item.Name == "sounds good, tomorrow 10?" && !item.Offscreen && item.Bounds.X >= 320 {
+			last = item.Bounds
+			break
+		}
+	}
+	if last.H <= 0 || last.Y < 52 || last.Y+last.H > input.Y {
+		t.Errorf("latest DM is not fully visible: %+v", last)
+	}
+	snap(t, "shallow-tiled-dm", tt)
+}
+
 // TestRoomInfo shows the room info panel, then mutes from its Mute menu:
 // how long it's muted shows under the name, and Mute becomes Unmute.
 func TestRoomInfo(t *testing.T) {
@@ -165,7 +265,7 @@ func TestSendAndNavigate(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("Your name's colour") {
+	if !tt.HasText("Settings") {
 		t.Fatal("settings didn't open")
 	}
 	snap(t, "app-settings", tt)

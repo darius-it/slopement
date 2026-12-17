@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"slopement/kit"
+	"slopement/model"
 )
 
 // swipe drags a finger from (x, y) sideways by dx, in steps with the clock
@@ -48,6 +49,32 @@ func TestMessageMenuLayout(t *testing.T) {
 	if bh >= 2000 || top < safeTop || mt+menuH > botLimit+0.01 {
 		t.Errorf("tall: top %v height %v card %v", top, bh, mt)
 	}
+}
+
+func TestShortMessageMenuCanScrollToLastAction(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, src, room := actApp(t)
+	const eventID = "$own"
+	src.tl = append(src.tl, model.Event{ID: eventID, Room: room.ID, Sender: a.src.Me().ID,
+		Kind: model.EventText, Body: "My test message"})
+	a.msgRoom, a.msgID, a.msgPop.Open = room.ID, eventID, true
+	const w, h = 390, 232
+	tt := ui.NewTester(a.View, w, h)
+	settle(tt)
+	if !tt.HasText("Reply") {
+		t.Fatal("message menu did not open")
+	}
+	for range 3 {
+		tt.Scroll(250, 150, 0, 200)
+		settle(tt)
+	}
+	for _, item := range tt.AccessAll() {
+		if item.Role == ui.RoleButton && item.Name == "Delete" && !item.Offscreen && item.Bounds.Y+item.Bounds.H <= h-msgMenuMargin {
+			snap(t, "short-message-menu-end", tt)
+			return
+		}
+	}
+	t.Fatal("could not scroll Delete into the visible menu")
 }
 
 // dragY drags a finger from (x, y) down by dy in 8 steps of step each, and lets

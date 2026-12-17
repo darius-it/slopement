@@ -11,9 +11,9 @@ import (
 
 // Desktop notifications: the source tells of messages that may notify
 // (model.Notifier); the app shows one unless the user turned them off, the
-// window is in front with that very room open, or it is a mention of them
-// when mentions are off. One notification per room (a later one replaces
-// the last), grouped by room; a click opens the room.
+// window is in front with the conversation on screen, or it is a mention
+// of them when mentions are off. One notification per room (a later one
+// replaces the last), grouped by room; a click opens the room.
 
 // systemSound says the banner itself carries the sound. On macOS the app's own
 // chime is not heard once the app is in the background, while the system plays
@@ -47,12 +47,12 @@ func (a *App) listenForNotices() {
 // notice decides on one message that may notify. UI thread.
 func (a *App) notice(n model.Notice) {
 	switch {
-	case a.detached:
+	case a.detached || (!a.prefs.notifyDesktop && !a.prefs.notifySound):
 		return
 	case n.Mention && !n.DM && !a.prefs.notifyMentions:
 		return
-	case a.focused && a.view == viewRoom && a.room == n.Room:
-		return // it is on screen in front of them
+	case a.focused && a.noticeConversationShown(n):
+		return
 	}
 	// "Sound" is its own switch: with or without the banner.
 	bannerSounds := systemSound && a.prefs.notifyDesktop && a.prefs.notifySound
@@ -112,6 +112,19 @@ func (a *App) desktopNotice(n model.Notice, silent, images bool) {
 			}
 		})
 	})
+}
+
+// noticeConversationShown checks presentation, not whether a particular row
+// is clipped or scrolled out of view.
+func (a *App) noticeConversationShown(n model.Notice) bool {
+	// Compact Back retains the selection; the full-window viewer covers it.
+	if a.view != viewRoom || a.room != n.Room || (a.narrow && !a.pushed) || a.viewer {
+		return false
+	}
+	if !a.threadsOn() || n.ThreadRoot == "" {
+		return true // this notice belongs to the main timeline
+	}
+	return a.panel == panelThread && a.thread.Room == n.Room && a.thread.Root == n.ThreadRoot
 }
 
 // OpenFromNotification opens the room a notification was about (its ID):

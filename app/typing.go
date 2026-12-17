@@ -39,6 +39,27 @@ func (a *App) typingStep(room, text string) {
 	if _, ok := a.src.(interface{ SetTyping(string, bool) }); !ok {
 		return
 	}
+	t := a.typingDraft(room)
+	now := time.Now()
+	if text != t.text {
+		t.text = text
+		if hasWords(text) {
+			t.last = now
+			if a.win != nil { // a frame when this edit will have gone quiet
+				win := a.win
+				time.AfterFunc(typingIdle+50*time.Millisecond, func() { win.Update(func() {}) })
+			}
+		}
+	}
+	if hasWords(text) && now.Sub(t.last) < typingIdle {
+		if !t.active || now.Sub(t.sentAt) >= typingRefresh {
+			a.sendTyping(room, true)
+			t.active, t.sentAt = true, now
+		}
+	}
+}
+
+func (a *App) typingDraft(room string) *typingRoom {
 	if a.typing == nil {
 		a.typing = map[string]*typingRoom{}
 	}
@@ -47,23 +68,7 @@ func (a *App) typingStep(room, text string) {
 		t = &typingRoom{}
 		a.typing[room] = t
 	}
-	now := time.Now()
-	if text != t.text {
-		t.text = text
-		if hasWords(text) {
-			t.last = now
-		}
-	}
-	if hasWords(text) && now.Sub(t.last) < typingIdle {
-		if !t.active || now.Sub(t.sentAt) >= typingRefresh {
-			a.sendTyping(room, true)
-			t.active, t.sentAt = true, now
-		}
-		if a.win != nil { // a frame when it will have been idle long enough
-			win := a.win
-			time.AfterFunc(typingIdle+50*time.Millisecond, func() { win.Update(func() {}) })
-		}
-	}
+	return t
 }
 
 // typingTick stops the typing notices that have gone quiet, or all of them

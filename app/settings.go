@@ -16,11 +16,11 @@ var settingsPages = []struct {
 }{
 	{"Account", kit.IconUser},
 	{"Appearance", kit.IconEye},
-	{"GIFs", kit.IconFolder},
 	{"Notifications", kit.IconBell},
 	{"Privacy", kit.IconLock},
 	{"Security", kit.IconShield},
 	{"Calls", kit.IconPhone},
+	{"GIFs", kit.IconFolder},
 	{"Advanced", kit.IconSettings},
 	{"About", kit.IconHelp},
 }
@@ -55,9 +55,6 @@ type settingsPrefs struct {
 	// callsAccepted: the user agreed to the call page loading from Element's
 	// server (asked once, before the first call; Settings → Calls takes it back).
 	callsAccepted bool
-	// statusBubble: in the Rail layout the user's status shows beside their
-	// picture as a bubble with its words, always, and a press edits it.
-	statusBubble bool
 	// minimizeToTray: minimizing hides the window in the system tray (off by
 	// default; tray.go).
 	minimizeToTray bool
@@ -67,7 +64,8 @@ type settingsPrefs struct {
 	// showMaps: a shared place is drawn as a map from OpenStreetMap's tiles,
 	// fetched from this device (off by default: OpenStreetMap sees the user's IP
 	// address and the place; maps.go).
-	showMaps bool
+	showMaps           bool
+	classicRailAccount bool
 }
 
 // uiSizes are the interface sizes to choose from: the window's zoom.
@@ -150,7 +148,7 @@ func group(c *ui.Context, title, note string, fn func()) {
 	p := kit.Of(c)
 	ui.Column(c.Key("g:" + title)).Gap(kit.S2).Children(func() {
 		if title != "" {
-			ui.Text(c, title).FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted).PaddingStart(kit.S1)
+			ui.Text(c, title).FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted).PaddingStart(kit.S1).Role(ui.RoleHeading)
 		}
 		ui.Column(c).Radius(kit.RadiusMd).Background(p.Raised).Border(1, p.Border).Padding(kit.S1).Children(fn)
 		if note != "" {
@@ -206,16 +204,6 @@ func (a *App) settingsPage(c *ui.Context) {
 				})
 			}
 		})
-		group(c, "Your name's colour", "Saved with your account. You can recolour anyone for yourself from their profile.", func() {
-			ui.Column(c).Padding(kit.S3).Children(func() {
-				sel := a.colorOf(me.ID)
-				was := sel
-				kit.SwatchPicker(c, &sel, me.Name, me.ID)
-				if sel != was {
-					a.chooseColor(me.ID, sel)
-				}
-			})
-		})
 		group(c, "", "", func() {
 			if a.accounts != nil && a.accounts.Remove != nil {
 				if kit.ChoiceRow(c, kit.IconLogOut, "Log out", "Keeps your keys backed up if key storage is on").Clicked() {
@@ -259,13 +247,13 @@ func (a *App) settingsPage(c *ui.Context) {
 		if !kit.Compact(c) {
 			group(c, "Layout", "How Chats and Communities are laid out.", func() {
 				ui.Column(c).Padding(kit.S3).Children(func() { kit.LayoutPicker(c, &a.nav) })
+				switchRow(c, "Classic Rail account controls", "Keep the avatar and Settings at the bottom of the spaces rail instead of showing the account card.", &a.prefs.classicRailAccount)
 			})
 		}
 		// The small switches of how chats and people look and behave: one group,
 		// a line under each, no notes between them.
 		group(c, "Chats and people", "", func() {
 			switchRow(c, "Show usernames", "Instead of display names", &a.prefs.usernames)
-			switchRow(c, "Status on my picture", "Rail layout: show its words in a small cloud, not just the emoji", &a.prefs.statusBubble)
 			switchRow(c, "Jump to last chat", "When switching between Chats and communities", &a.prefs.jumpLast)
 		})
 		group(c, "People", "What shows under each name in People: their status (or how they are, when they have none), or when you last chatted.", func() {
@@ -273,13 +261,16 @@ func (a *App) settingsPage(c *ui.Context) {
 				kit.Tabs(c.Key("peoplesub"), &a.prefs.peopleSub, "Status", "Last chat")
 			})
 		})
-		group(c, "Timeline", "Previews apply in chats, communities and rooms alike.", func() {
+		group(c, "Link and media previews", "For where previews are fetched, see Privacy → Link previews.", func() {
 			switchRow(c, "Link previews", "A card for YouTube and other links", &a.prefs.linkPreviews)
-			switchRow(c, "Video previews", "Video links show as the video", &a.prefs.videoPreviews)
+			switchRow(c, "Video previews", "Show direct video links as playable tiles", &a.prefs.videoPreviews)
 			switchRow(c, "GIF previews", "A message that is only a GIF link shows as the GIF", &a.prefs.gifPreviews)
+		})
+		group(c, "Animation", "", func() {
 			switchRow(c, "Animate GIFs", "Only while they're on screen", &a.prefs.gifAutoplay)
-			switchRow(c, "Send GIFs as files", "Off: the picker sends a link, which costs your homeserver nothing, and shows as the GIF here and in clients that preview links. On: the GIF is uploaded, so every client animates it.", &a.prefs.gifFiles)
 			switchRow(c, "Animate profile pictures", "Off: a GIF picture plays only while the pointer is on it, and in a profile card. On: always.", &a.prefs.animatedAvatars)
+		})
+		group(c, "Timeline events", "", func() {
 			switchRow(c, "Hide joins and leaves", "Lines like “Mira joined” and “Sam left” are not shown in chats", &a.prefs.hideJoins)
 		})
 	case "Notifications":
@@ -318,6 +309,10 @@ func (a *App) settingsPage(c *ui.Context) {
 		}
 		a.sessions(c)
 	case "Calls":
+		if callPlatform == "android" {
+			group(c, "Call system", androidCallUnavailable, func() {})
+			break
+		}
 		group(c, "Call system", callsNote, func() {
 			if _, ok := a.src.(model.CallHoster); ok {
 				ui.Text(c, "Your account can make calls where the server offers them.").FontSize(kit.SizeSmall).TextColor(kit.Of(c).TextMuted).Padding(kit.S2)

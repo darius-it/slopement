@@ -1,34 +1,23 @@
 package kit
 
 import (
-	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func lin(v uint8) float64 {
-	c := float64(v) / 255
-	if c <= 0.04045 {
-		return c / 12.92
+func TestCustomNameColorStaysReadable(t *testing.T) {
+	for _, raw := range []string{"#FFFFFF", "#000000", "#FCA800", "#6644AA"} {
+		for _, p := range []*Palette{&Light, &DarkPalette} {
+			colors := &UserColors{Custom: map[string]string{"@me:test": raw}}
+			fg := colors.Color(p, "@me:test")
+			for _, bg := range []ui.Color{p.Bg, p.BgSubtle, p.BgInset, p.Raised, p.Wallpaper, p.BubbleIn} {
+				if got := contrast(fg, bg); got < 4.5 {
+					t.Errorf("%s (dark=%v) contrast %.2f on %v", raw, p.Dark, got, bg)
+				}
+			}
+		}
 	}
-	return math.Pow((c+0.055)/1.055, 2.4)
-}
-
-func luminance(c ui.Color) float64 {
-	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
-}
-
-// Contrast returns the WCAG contrast ratio of a over b.
-func contrast(a, b ui.Color) float64 {
-	if a.A < 255 {
-		a = a.Over(b)
-	}
-	la, lb := luminance(a), luminance(b)
-	if la < lb {
-		la, lb = lb, la
-	}
-	return (la + 0.05) / (lb + 0.05)
 }
 
 func TestContrast(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"maunium.net/go/mautrix"
 
 	"slopement/kit"
 	"slopement/matrix"
@@ -46,12 +47,13 @@ func fakePasswordServer(t *testing.T) *httptest.Server {
 // fill the form, sign in; a wrong password shows one quiet line, the
 // right one hands the session over.
 func TestSignInPassword(t *testing.T) {
+	defer matrix.Isolate(t.TempDir())()
 	srv := fakePasswordServer(t)
 	l := New()
 	posted := make(chan func(), 16)
 	l.SetUpdate(func(f func()) { posted <- f })
 	signed := make(chan *matrix.Session, 1)
-	l.OnSignedIn = func(s *matrix.Session) { signed <- s }
+	l.OnSignedIn = func(s *matrix.Session, _ *mautrix.Client) { signed <- s }
 
 	tt := ui.NewTester(l.View, 800, 600)
 	tt.Frame()
@@ -95,9 +97,84 @@ func TestSignInPassword(t *testing.T) {
 	}
 }
 
+func TestResumeUsesLastAccountWithoutPrompt(t *testing.T) {
+	defer matrix.Isolate(t.TempDir())()
+	srv := fakePasswordServer(t)
+	server, err := matrix.Probe(t.Context(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := matrix.LoginPassword(t.Context(), server, "ada", "hunter2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := matrix.SetLastUsed(string(saved.UserID)); err != nil {
+		t.Fatal(err)
+	}
+	l := New()
+	posted := make(chan func(), 1)
+	l.SetUpdate(func(f func()) { posted <- f })
+	var opened *matrix.Session
+	var client *mautrix.Client
+	l.OnSignedIn = func(s *matrix.Session, cli *mautrix.Client) { opened, client = s, cli }
+	if !l.Resume() {
+		t.Fatal("startup did not try the saved account")
+	}
+	select {
+	case finish := <-posted:
+		finish()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the saved login did not finish")
+	}
+	if opened == nil || opened.UserID != saved.UserID || opened.DeviceID != saved.DeviceID || client == nil || client.DeviceID != saved.DeviceID {
+		t.Fatalf("wrong startup session: %+v; busy=%v", opened, l.st.Busy)
+	}
+}
+
+func TestResumeStaysBusyUntilAccountOpens(t *testing.T) {
+	defer matrix.Isolate(t.TempDir())()
+	srv := fakePasswordServer(t)
+	server, err := matrix.Probe(t.Context(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matrix.LoginPassword(t.Context(), server, "ada", "hunter2"); err != nil {
+		t.Fatal(err)
+	}
+	l := New()
+	posted := make(chan func(), 2)
+	l.SetUpdate(func(f func()) { posted <- f })
+	var openings int
+	l.OnSignedIn = func(*matrix.Session, *mautrix.Client) { openings++ }
+	if !l.Resume() {
+		t.Fatal("no saved login tried")
+	}
+	select {
+	case f := <-posted:
+		f()
+	case <-time.After(5 * time.Second):
+		t.Fatal("no saved login returned")
+	}
+	if openings != 1 || !l.st.Busy || l.Resume() {
+		t.Fatal("another sign-in could start before the account opened")
+	}
+	tt := ui.NewTester(l.View, 800, 600)
+	tt.Frame()
+	if !tt.HasText("Opening account…") || tt.HasText("Where is your account?") {
+		t.Fatal("the chooser should not appear while opening a saved account")
+	}
+	l.Fail("The keychain is locked")
+	(<-posted)()
+	tt.Frame()
+	if l.st.Busy || !tt.HasText("The keychain is locked") || !tt.HasText("Where is your account?") {
+		t.Fatal("could not retry after the account failed to open")
+	}
+}
+
 // TestContinueWithoutToken is the saved login whose keychain entry is
 // gone: the quiet line says to sign in again, and nothing else happens.
 func TestContinueWithoutToken(t *testing.T) {
+	defer matrix.Isolate(t.TempDir())()
 	l := New()
 	posted := make(chan func(), 16)
 	l.SetUpdate(func(f func()) { posted <- f })
