@@ -10,6 +10,7 @@ import (
 // overlays are the dialogs, sheets and popovers any screen can open.
 func (a *App) overlays(c *ui.Context) {
 	a.switcherOverlay(c)
+	a.unreadInboxPopup(c)
 
 	me := a.src.Me()
 	switch act := kit.StatusEditor(c, &a.statusDraft, a.avatar(me, 0), me.Name, a.now); {
@@ -68,8 +69,10 @@ func (a *App) overlays(c *ui.Context) {
 	a.verifyDialog(c)
 	a.keysDialogView(c)
 	a.sourceDialogView(c)
+	a.editHistoryView(c)
 	a.updateDialogView(c)
 	a.noteEditorView(c)
+	a.nameColorEditorView(c)
 	a.roomNickView(c)
 	a.forwardDialogView(c)
 	a.shareDialogView(c)
@@ -316,6 +319,13 @@ func (a *App) phoneSheets(c *ui.Context) {
 				if kit.ChoiceRow(c, kit.IconPin, "Pinned messages", "").Clicked() {
 					a.panel = panelPins
 					a.roomSheet.Open = false
+				}
+			}
+			if _, ok := a.roomManager(); ok && r.Kind != model.KindDM {
+				if kit.ChoiceRow(c, kit.IconUser, "Invite people", "").Clicked() {
+					a.roomSheet.Open = false
+					a.openInvite(r.ID)
+					c.Invalidate()
 				}
 			}
 			row(kit.IconStar, fav, kit.RoomAction{ToggleFav: true})

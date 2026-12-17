@@ -83,6 +83,14 @@ func (a *App) lostByRouter(width float32) float32 {
 	return min(max(a.roomX+(a.roomX-a.roomXPrev), 0), width)
 }
 
+// backToPhoneLists returns to the selected tab after closing a chat.
+func (a *App) backToPhoneLists() {
+	a.pushed = false
+	if a.view == viewRoom && a.phoneTab == phoneInboxTab {
+		a.openCompactInbox()
+	}
+}
+
 // phoneNavSync makes the router show what the app wants, and the app learn
 // what a gesture or the back key did. Call it before building the router.
 func (a *App) phoneNavSync(c *ui.Context) {
@@ -103,7 +111,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 		a.navSeen = p
 		switch p {
 		case pathLists:
-			a.pushed = false
+			a.backToPhoneLists()
 			if swipeBackRestarts {
 				// The router would slide from the start: it shows the lists at
 				// once, and the app slides the room out from the finger's place.

@@ -25,6 +25,25 @@ const (
 	Away
 )
 
+// SyncPresence is what this session asks for when polling. It does not
+// describe the account presence observed by other people.
+type SyncPresence int
+
+const (
+	SyncPresenceActive  SyncPresence = iota // ask to be marked online when syncing
+	SyncPresenceIdle                        // ask to be marked idle when syncing
+	SyncPresencePassive                     // sync without automatically advertising presence
+)
+
+// SyncPresenceControl is optional. The setter accepts a local, session-only
+// choice, not a promise about server support or anyone's observed presence.
+// Passive keeps syncing but stops presence updates from polls; other clients
+// and actions such as sending a message can still affect account presence.
+type SyncPresenceControl interface {
+	SyncPresence() SyncPresence
+	SetSyncPresence(SyncPresence) bool
+}
+
 // Status is a custom status: an emoji and words, until a time (zero: until
 // cleared). Others never see Until; it only hides the status once past.
 type Status struct {
@@ -202,12 +221,13 @@ type Threads interface {
 	SendInThread(room, root, markdown string)
 }
 
-// Preview is what a page says about itself (OpenGraph), as the
-// homeserver's URL preview gives it.
+// Preview is what a page says about itself (OpenGraph), from the homeserver
+// or this device, according to the user's settings.
 type Preview struct {
 	URL, Site, Title, Description string
-	Image                         string // an mxc:// URL on the homeserver
+	Image                         string // a homeserver mxc:// or local preview's web URL
 	W, H                          int
+	GIF                           string // a Tenor share page's GIF rendition, if known
 }
 
 // Previewer is what a Source may offer: asking the homeserver what a link
@@ -215,6 +235,18 @@ type Preview struct {
 // shown to the site; done gets the answer on any goroutine.
 type Previewer interface {
 	LinkPreview(url string, done func(Preview, error))
+}
+
+// PreviewGIFLoader downloads a preview's cached MXC GIF without following
+// redirects off the homeserver. It never falls back to a direct fetch.
+type PreviewGIFLoader interface {
+	LoadPreviewGIF(mxc string, done func([]byte, error))
+}
+
+// PreviewImageLoader downloads a preview's cached MXC thumbnail without
+// following redirects off the homeserver or using the attachment downloader.
+type PreviewImageLoader interface {
+	LoadPreviewImage(mxc string, done func([]byte, error))
 }
 
 // Actions is what a Source may offer on messages: editing one of the
@@ -311,6 +343,7 @@ type Typist interface {
 // it (its setting, the window's focus, the room being open).
 type Notice struct {
 	Room, Event string
+	ThreadRoot  string // empty for a main-timeline event
 	Title       string // who or where: the person, or the room
 	Body        string // what it said (a group's: "Name: …")
 	Sender      string // the MXID
@@ -324,17 +357,25 @@ type Notifier interface {
 	OnNotify(fn func(Notice))
 }
 
+// NotificationThumbnailer fetches a small encoded avatar for a desktop notice.
+// It calls done once, on any goroutine, with nil if unavailable.
+type NotificationThumbnailer interface {
+	NotificationThumbnail(url string, done func([]byte))
+}
+
 // RoomSpec is a room (or community) to make.
 type RoomSpec struct {
 	Name, Topic string
 	Space       bool // a community
 	Public      bool // open to anyone, with an address; else private and encrypted
 	Invite      []string
+	ParentSpace string // optional joined space in which to list the new room
 }
 
 // PublicRoom is a room of a homeserver's directory.
 type PublicRoom struct {
 	ID, Alias, Name, Topic, Avatar string
+	Via                            []string // servers recommended for joining by ID
 	Members                        int
 	Space                          bool
 	Joined                         bool // the user is in it already
@@ -500,6 +541,18 @@ type Forwarder interface {
 // nothing could be shown.
 type EventSourcer interface {
 	EventSource(room, id string, done func(original, decrypted, err string))
+}
+
+// MessageVersion is the text of the original message or of one replacement.
+type MessageVersion struct {
+	Body string
+	Time time.Time
+}
+
+// EditHistorian returns available versions in chronological order and an
+// optional explanation if the server or encryption made the result partial.
+type EditHistorian interface {
+	MessageEdits(room, eventID string, done func([]MessageVersion, string))
 }
 
 // Pins is what a Source may offer beyond Actions: the pinned messages
@@ -696,6 +749,11 @@ type MediaLoader interface {
 	LoadMedia(m Media, done func(data []byte, err error))
 }
 
+// BoundedMediaLoader downloads and decrypts media without reading above limit.
+type BoundedMediaLoader interface {
+	LoadMediaBounded(m Media, limit int64, done func(data []byte, err error))
+}
+
 // MediaKind is an attachment's kind.
 type MediaKind int
 
@@ -709,9 +767,15 @@ const (
 
 // Reaction is a reaction key with its count.
 type Reaction struct {
-	Key   string
-	Count int
-	Mine  bool
+	Key    string
+	Count  int
+	Mine   bool
+	People []ReactionPerson `json:"-"` // reconstructed from the reaction events
+}
+
+type ReactionPerson struct {
+	Sender    string
+	Timestamp int64 // Unix milliseconds; zero when unavailable
 }
 
 // Poll is an m.poll.start with its votes.
@@ -758,7 +822,9 @@ type Source interface {
 	Sessions() []Session
 
 	Send(room, markdown, replyTo string)
-	React(room, event, key string)
+	// React toggles the user's reaction and reports whether it added one
+	// locally. The server can still refuse the send.
+	React(room, event, key string) (added bool)
 	Vote(room, event string, answer int)
 	EndPoll(room, event string)
 	CreatePoll(room string, p Poll)

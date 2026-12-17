@@ -377,6 +377,9 @@ func bubbleReaction(c *ui.Context, r Reaction) ui.Element {
 	}
 	b.Height(24).PaddingX(S15).Gap(3).Radius(RadiusFull).AlignItems(ui.Center).
 		Background(bg).Border(2, bd).Checked(r.Mine).Label(reactionLabel(r))
+	if r.Details != "" {
+		b.Tooltip(r.Details)
+	}
 	Pressable(b)
 	b.Children(func() {
 		reactionKey(c, r.Key)
@@ -397,11 +400,20 @@ func DatePill(c *ui.Context, label string) {
 
 // UnreadDivider marks where unread messages begin.
 func UnreadDivider(c *ui.Context, n int) {
-	p := Of(c)
 	label := "Unread messages"
 	if n > 0 {
 		label = CountText(n) + " unread messages"
 	}
+	unreadDivider(c, label)
+}
+
+// LocalUnreadDivider distinguishes an explicit local mark from new arrivals.
+func LocalUnreadDivider(c *ui.Context) {
+	unreadDivider(c, "Marked unread on this device")
+}
+
+func unreadDivider(c *ui.Context, label string) {
+	p := Of(c)
 	ui.Row(c.Key("unread")).Padding(S3, S3, S1, S3).Gap(S2).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Height(1).Grow(1).Background(p.Accent.Alpha(0.35))
 		ui.Text(c, label).FontSize(SizeCaption).FontWeight(WeightSemibold).TextColor(p.AccentStrong).SingleLine()
@@ -540,7 +552,7 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 					pill.Border(1, p.Border)
 				}
 				pill.Children(func() {
-					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, 6, Touch(c)).MarginY(10)
+					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, roomComposerLines(c, SizeBodyTouch, 6), Touch(c)).MarginY(10)
 					r.EmojiButton = roundIcon(c, IconSmile, "Emoji, GIFs and stickers", ui.Transparent, p.TextMuted)
 					r.GIFButton = r.EmojiButton
 					r.Emoji, r.Unified = r.EmojiButton.Clicked(), true

@@ -33,7 +33,7 @@ type Login struct {
 
 	// OnSignedIn runs on the UI thread with the fresh session; the app
 	// takes over from there.
-	OnSignedIn func(*matrix.Session)
+	OnSignedIn func(*matrix.Session, *mautrix.Client) // a resumed session already has its client
 
 	onCancel func() // adding an account: back to the app
 }
@@ -59,7 +59,7 @@ func (l *Login) SetUpdate(update func(func())) { l.update = update }
 // shows only if that fails (its token is gone, or unreadable). It reports
 // whether there was an account to try.
 func (l *Login) Resume() bool {
-	if len(l.sessions) == 0 {
+	if len(l.sessions) == 0 || l.st.Busy {
 		return false
 	}
 	l.continueSession(0)
@@ -79,7 +79,13 @@ func (l *Login) BeginAdd(cancel func()) {
 func (l *Login) EndAdd() {
 	l.st.Adding = false
 	l.onCancel = nil
-	l.st.Step, l.st.Err, l.st.Busy = kit.LoginServer, "", false
+	l.st.Step, l.st.Err, l.st.Busy, l.st.Opening = kit.LoginServer, "", false, false
+}
+
+// BeginOpen covers account initialization after sign-in or when switching.
+func (l *Login) BeginOpen() {
+	l.EndAdd()
+	l.st.Busy, l.st.Opening, l.st.Pass = true, true, ""
 }
 
 // Reload reads the recorded logins again (after one was added or removed).
@@ -94,9 +100,11 @@ func (l *Login) Reload() {
 	}
 }
 
-	// Fail shows what stopped a sign-in from booting, as its quiet line.
+// Fail shows what stopped a sign-in from booting, and allows another try.
 func (l *Login) Fail(msg string) {
-	l.post(func() { l.st.Err = msg })
+	l.post(func() {
+		l.st.Busy, l.st.Opening, l.st.Err = false, false, msg
+	})
 }
 
 // View is the sign-in screen.
@@ -133,16 +141,16 @@ func (l *Login) post(fn func()) {
 // continueSession signs a recorded login back in: its tokens are still
 // good, or the screen asks to sign in again (the stores are never wiped).
 func (l *Login) continueSession(i int) {
-	if i >= len(l.sessions) {
+	if l.st.Busy || i < 0 || i >= len(l.sessions) {
 		return
 	}
 	s := l.sessions[i]
-	l.st.Busy, l.st.Err = true, ""
+	l.BeginOpen()
 	go func() {
 		cli, err := matrix.Dial(context.Background(), s)
 		l.post(func() {
-			l.st.Busy = false
 			if err != nil {
+				l.EndAdd()
 				// A token that is gone means signing in again — the
 				// stores stay. A token that cannot be read at all is the
 				// keychain refusing: an ad-hoc dev build is a new app to
@@ -161,8 +169,7 @@ func (l *Login) continueSession(i int) {
 				}
 				return
 			}
-			_ = cli // the sync loop takes the client from here
-			l.done(s)
+			l.done(s, cli)
 		})
 	}()
 }
@@ -205,7 +212,7 @@ func (l *Login) signIn() {
 				l.st.Err = loginErrText(err)
 				return
 			}
-			l.done(s)
+			l.done(s, nil)
 		})
 	}()
 }
@@ -236,16 +243,18 @@ func (l *Login) browser() {
 				}
 				return
 			}
-			l.done(s)
+			l.done(s, nil)
 		})
 	}()
 }
 
 // done hands the session to the app.
-func (l *Login) done(s *matrix.Session) {
-	l.st.Err = ""
+func (l *Login) done(s *matrix.Session, cli *mautrix.Client) {
 	if l.OnSignedIn != nil {
-		l.OnSignedIn(s)
+		l.BeginOpen()
+		l.OnSignedIn(s, cli)
+	} else {
+		l.EndAdd()
 	}
 }
 

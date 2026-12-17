@@ -53,6 +53,7 @@ type ComposerState struct {
 	doc       *rich.Document
 	synced    string
 	wantFocus bool
+	field     ui.Handle
 	fieldH    float32 // the field's height last frame
 
 	// OnPick, set by the app, takes a suggestion at once when Tab picks it,
@@ -254,7 +255,7 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 					size := fieldSize(c)
 					gap := max((controlHeight(c)-size*1.45)/2, 0)
 					const nudge = 1.5
-					composerField(c.Key("composer-input"), st, placeholder, size, 8, touch).Margin(gap+nudge, 0, max(gap-nudge, 0), 0)
+					composerField(c.Key("composer-input"), st, placeholder, size, roomComposerLines(c, size, 8), touch).Margin(gap+nudge, 0, max(gap-nudge, 0), 0)
 					r.EmojiButton = IconButton(c, Ghost, IconSmile, "Emoji")
 					r.Emoji = r.EmojiButton.Clicked()
 					r.GIFButton = IconButton(c, Ghost, IconGIF, "GIFs and stickers")

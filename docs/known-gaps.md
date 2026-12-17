@@ -1,16 +1,18 @@
 # Known gaps
 
-slopement is a **super early alpha**. This is what is missing or unproven, as
-of 2026-11-26. It is not a promise of when anything lands.
+slopement is a **super early alpha**. This is what is missing or unproven, not
+a promise of when anything lands.
 
 ## Not built yet
 - **Calls** are an early prototype: MatrixRTC through Element Call, whose page
   loads from call.element.io (Element's server) — the app asks before the first
   call, and Settings → Calls takes that back. It needs a LiveKit call service on
   your homeserver. Tried between two people on macOS only; group calls, screen
-  sharing, Linux, Windows and phones are untested. Jitsi was dropped on
-  purpose: MatrixRTC is the only call system. Element Call is AGPL-3.0, so it
-  is not bundled with the app.
+  sharing, and live calls on Linux, Windows and phones are untested. The
+  Android emulator has exercised the mock call controls, not media. Live calls
+  on Android are disabled until the WebView host grants only approved media
+  permissions. Jitsi was dropped on purpose: MatrixRTC is the only call
+  system. Element Call is AGPL-3.0, so it is not bundled with the app.
 - **Moderation:** no kick, ban, report or bulk delete from the app.
 - **Voice message recording is unproven.** It is built (the `modules/mic`
   native module: AVFoundation on Macs and iPhones, AudioRecord on Android) and
@@ -36,19 +38,26 @@ tray needs `libayatana-appindicator3` (and a panel that shows tray icons: GNOME
 needs its AppIndicator extension); without it the settings turn themselves off.
 
 ## Phones
-The app has been tried on an iPhone, but only lightly; **iPad and Android are
-untested**. Releases carry desktop builds only: phone builds are made from the
-source. Push notifications are not built.
+The app has been tried lightly on an iPhone. An Android 15 emulator reached
+sign-in and ran through chats, navigation and mock call controls. Physical
+Android devices and iPad are untested. Releases carry desktop builds only:
+phone builds are made from source. Push notifications are not built.
+
+- **Android rotation:** the current build can stay black or clipped after a
+  rotation until you touch the screen. [MyGo reproduced it on phones and in
+  an emulator](https://github.com/egoist/mygo/issues/2219) and [fixed it
+  upstream](https://github.com/egoist/mygo/pull/2221). The fix passed our
+  standalone emulator check, but a Slopement test build with it still had
+  a clipped landscape frame. The app's toolkit pin is unchanged.
 
 - **Icons:** iOS gets one flat dark icon (no light or dark variants), and
   Android has no themed icon.
 
-- **Sharing into slopement:** on desktops, "Open with" and the Dock drop work as
-  built, but only from the documentation; on Android the share sheet is a plugin
-  (`sharetarget/`) never compiled or run on a device. **iPhone has no share
-  extension**: an iOS share extension is a separate app-extension target, and
-  mygo 0.10 builds the app without one. It needs support in mygo (or a custom
-  Xcode project), so it is waiting on that.
+- **Sharing into slopement:** desktop "Open with" and Dock drop are implemented
+  but unverified. Android builds include the share sheet plugin (`sharetarget/`),
+  but sharing has not been exercised on a device. **iPhone has no share
+  extension**: it needs a separate app-extension target, which mygo 0.10 does
+  not build.
 
 ## Not verified
 - Only tried with a few accounts on a few servers. Not tested with large
@@ -87,7 +96,9 @@ and whether it was drawn on the GPU or the CPU.
   system warn you once (see the release notes for how to open them).
 - Arch Linux: each release has a `PKGBUILD` (x86-64) and `PKGBUILD-aarch64` that
   fetch that release's files: `curl -LO <release>/PKGBUILD && makepkg -si`. It
-  installs the unsigned alpha build, not from the AUR.
+  installs the unsigned alpha build, not from the AUR. If an older recipe
+  reports an icon checksum mismatch, try it in a fresh directory with a fresh
+  `SRCDEST`; previous releases reused icon filenames. Do not skip checksums.
 - Updates are opt-in and never automatic. Settings → About → "Check for
   updates at startup" (off by default) asks GitHub once when the app starts,
   and "Check for updates now" is beside it. A newer version is offered

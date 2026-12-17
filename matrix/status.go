@@ -65,7 +65,15 @@ func (s *Source) setPresence(who, name string, presence model.Presence, msg stri
 		seen = time.Now().Add(-time.Duration(lastActiveAgo) * time.Millisecond)
 	}
 	if who == s.me.ID {
+		s.ownPresenceKnown = true
 		s.me.Presence = presence
+		if s.statusEdit.presence && time.Now().Before(s.statusEdit.until) {
+			if statusMessage(status) != statusMessage(s.me.Status) {
+				return // sync may still be delivering presence from before the edit
+			}
+			s.statusEdit.presence = false
+			s.statusSeen = true
+		}
 		s.me.Status = status
 		s.reconcileStatus() // the server's copy has no end time, and may have forgotten it
 		return
@@ -96,15 +104,15 @@ func presenceOf(p event.Presence) model.Presence {
 // fetchPresence asks the homeserver for the presence and status of the
 // people who matter most — the other person of each DM, and the user — at
 // the start. A resumed sync only sends what changed since, and a status that
-// was set long ago would never arrive. Quiet when the server has presence
-// off (it answers no).
+// was set long ago would never arrive. Ask for our own presence first, so a
+// server that forbids even that does not get a request for every DM.
 func (s *Source) fetchPresence(ctx context.Context) {
 	if s.cli == nil {
 		return
 	}
 	done := make(chan []string, 1)
 	s.update(func() {
-		var ids []string
+		ids := []string{s.me.ID}
 		seen := map[string]bool{s.me.ID: true}
 		for _, r := range s.rooms {
 			if r.dm && r.partner != "" && !seen[r.partner] {
@@ -112,7 +120,7 @@ func (s *Source) fetchPresence(ctx context.Context) {
 				ids = append(ids, r.partner)
 			}
 		}
-		done <- append(ids, s.me.ID)
+		done <- ids
 	})
 	var ids []string
 	select {
@@ -120,13 +128,13 @@ func (s *Source) fetchPresence(ctx context.Context) {
 	case <-ctx.Done():
 		return
 	}
-	for _, who := range ids {
+	for i, who := range ids {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
 		resp, err := s.cli.GetPresence(c, id.UserID(who))
 		cancel()
 		if err != nil || resp == nil {
-			if isForbidden(err) {
-				return // presence is off on this server: no point asking for the rest
+			if i == 0 && isForbidden(err) {
+				return // the server won't even give us our own presence
 			}
 			continue
 		}
@@ -158,21 +166,30 @@ func (s *Source) SetStatus(st model.Status) {
 	s.me.Status = st
 	s.savedStatus = st
 	if s.cli != nil {
-		go s.sendStatus(statusMessage(st))
-		go s.saveStatus(st)
+		s.statusEdit = pendingStatusEdit{until: time.Now().Add(45 * time.Second), presence: true, accountData: true}
 	}
+	s.sendStatus(statusMessage(st))
+	s.saveStatus(st)
 	s.scheduleStatusEnd()
 	s.changed()
 }
 
 // sendStatus puts the status message in the user's presence.
 func (s *Source) sendStatus(msg string) {
-	if s.cli == nil {
+	cli := s.cli
+	if cli == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	_ = s.cli.SetPresence(ctx, mautrix.ReqPresence{Presence: event.PresenceOnline, StatusMsg: msg})
+	s.presenceSaves.put(msg, func(msg string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		// Matrix has no status-only endpoint. Only status writes (including
+		// expiry) use this PUT, and they must not advertise Online when the
+		// session asked for Idle or Passive. Read the selection at execution,
+		// not when this write was queued. The server may apply this explicit
+		// presence value as well as the status; it isn't a field-level patch.
+		_ = cli.SetPresence(ctx, mautrix.ReqPresence{Presence: wireSyncPresence(s.SyncPresence()), StatusMsg: msg})
+	})
 }
 
 // The user's own status is also kept in their account data, with the moment
@@ -190,14 +207,31 @@ type storedStatus struct {
 	Until int64  `json:"until,omitempty"` // Unix milliseconds; 0 for never
 }
 
-func (s *Source) saveStatus(st model.Status) {
+// Presence and account data echo independently. A server that never echoes
+// either write must not block updates from other clients indefinitely.
+type pendingStatusEdit struct {
+	until                 time.Time
+	presence, accountData bool
+}
+
+func storedStatusOf(st model.Status) storedStatus {
 	c := storedStatus{Emoji: st.Emoji, Text: st.Text}
 	if !st.Until.IsZero() {
 		c.Until = st.Until.UnixMilli()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	_ = s.cli.SetAccountData(ctx, statusData, c)
+	return c
+}
+
+func (s *Source) saveStatus(st model.Status) {
+	cli := s.cli
+	if cli == nil {
+		return
+	}
+	s.statusSaves.put(storedStatusOf(st), func(status storedStatus) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = cli.SetAccountData(ctx, statusData, status)
+	})
 }
 
 // onStatusData is the saved status as the account has it.
@@ -211,6 +245,12 @@ func (s *Source) onStatusData(ctx context.Context, evt *event.Event) {
 		st.Until = time.UnixMilli(c.Until)
 	}
 	s.post(func() {
+		if s.statusEdit.accountData && time.Now().Before(s.statusEdit.until) {
+			if c == storedStatusOf(s.savedStatus) {
+				s.statusEdit.accountData = false
+			}
+			return // old value, or the same edit with a rounded expiry
+		}
 		s.savedStatus = st
 		s.reconcileStatus()
 	})
@@ -220,6 +260,9 @@ func (s *Source) onStatusData(ctx context.Context, evt *event.Event) {
 // is brought back when the server forgot it, takes its end time, and ends
 // when that has passed (also across a restart). UI thread.
 func (s *Source) reconcileStatus() {
+	if !s.ownPresenceKnown {
+		return // a saved status can load before the server's current one
+	}
 	sv, cur := s.savedStatus, s.me.Status
 	if sv.Emoji == "" && sv.Text == "" {
 		return // none saved
@@ -232,28 +275,19 @@ func (s *Source) reconcileStatus() {
 	case !sv.Until.IsZero() && !time.Now().Before(sv.Until):
 		// Ended while the app was closed.
 		if same || empty {
-			s.me.Status, s.savedStatus = model.Status{}, model.Status{}
-			if s.cli != nil {
-				go s.sendStatus("")
-				go s.saveStatus(model.Status{})
-			}
-			s.changed()
+			s.SetStatus(model.Status{})
 		}
 		return
 	case empty && seen:
 		// Cleared by the user from another client while this one runs: theirs
 		// is the choice.
 		s.savedStatus = model.Status{}
-		if s.cli != nil {
-			go s.saveStatus(model.Status{})
-		}
+		s.saveStatus(model.Status{})
 		return
 	case empty:
 		// Once at the start: the server forgot it. Put it back, and say it again.
 		s.me.Status = sv
-		if s.cli != nil {
-			go s.sendStatus(statusMessage(sv))
-		}
+		s.sendStatus(statusMessage(sv))
 		s.changed()
 	case same && s.me.Status.Until != sv.Until:
 		s.me.Status.Until = sv.Until // the server's copy has no end
@@ -279,12 +313,7 @@ func (s *Source) scheduleStatusEnd() {
 	s.statusTimer = time.AfterFunc(d, func() {
 		s.update(func() {
 			if s.me.Status == st { // not replaced by another since
-				s.me.Status, s.savedStatus = model.Status{}, model.Status{}
-				if s.cli != nil {
-					go s.sendStatus("")
-					go s.saveStatus(model.Status{})
-				}
-				s.changed()
+				s.SetStatus(model.Status{})
 			}
 		})
 	})

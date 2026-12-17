@@ -100,7 +100,9 @@ func (s *Source) seed(now time.Time) {
 		msg("!dm-alex", alex, 5, "https://static.klipy.com/ii/50d7c955398dfd7e3c8ba5281154280f/db/47/F5tYiwPfaxKo.gif"),
 		msg("!dm-alex", alex, 4, "sounds good, tomorrow 10?"),
 	)
-	s.timeline["!dm-alex"][2].Reactions = []model.Reaction{{Key: "❤️", Count: 1}}
+	s.timeline["!dm-alex"][2].Reactions = []model.Reaction{
+		{Key: "❤️", Count: 1, People: []model.ReactionPerson{{Sender: alex, Timestamp: at(8).UnixMilli()}}},
+	}
 
 	crit := []model.Event{
 		{ID: s.id("$s"), Room: "!crit", Sender: mira, Time: at(40), Kind: model.EventSystem, Body: "Mira changed the topic to “Design reviews, every Tuesday”"},
@@ -121,7 +123,12 @@ func (s *Source) seed(now time.Time) {
 			}}},
 		msg("!crit", mira, 2, "pushed the new rail spacing"),
 	}
-	crit[2].Reactions = []model.Reaction{{Key: "👍", Count: 3, Mine: true}, {Key: "🔥", Count: 1}}
+	crit[2].Reactions = []model.Reaction{
+		{Key: "👍", Count: 3, Mine: true, People: []model.ReactionPerson{
+			{Sender: alex, Timestamp: at(8).UnixMilli()}, {Sender: jun, Timestamp: at(7).UnixMilli()}, {Sender: me, Timestamp: at(6).UnixMilli()},
+		}},
+		{Key: "🔥", Count: 1, People: []model.ReactionPerson{{Sender: noor, Timestamp: at(5).UnixMilli()}}},
+	}
 	crit[4].Mentions = true
 	add("!crit", crit...)
 

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"slopement/internal/licenses"
+	"slopement/kit"
 )
 
 // Settings → About lists the credits and the open source software the app is
@@ -49,6 +50,43 @@ func TestAboutListsTheOpenSourceItUses(t *testing.T) {
 	settle(tt)
 	if !a.noticeOpen["maunium.net/go/mautrix"] {
 		t.Fatal("the press did not open the license")
+	}
+}
+
+func TestAboutReportIssueOpensTracker(t *testing.T) {
+	for _, layout := range []struct {
+		name  string
+		width int
+		phone bool
+	}{
+		{"desktop", 1100, false},
+		{"phone", 390, true},
+	} {
+		t.Run(layout.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			defer kit.SetPhoneOS(kit.SetPhoneOS(layout.phone))
+			a := testApp()
+			a.view, a.settings, a.phoneTab = viewSettings, "About", 3
+			tt := ui.NewTester(a.View, layout.width, 800)
+			settle(tt)
+			if got := tt.OpenedURLs(); len(got) != 0 {
+				t.Fatalf("About opened a URL without a click: %q", got)
+			}
+			const label = "Report an issue"
+			button, ok := tt.AccessByRole(ui.RoleButton, label)
+			if !ok || !button.Focusable || (layout.phone && button.Bounds.H < kit.TouchTarget) {
+				t.Fatalf("report button is missing, not focusable, or too small: %+v", button)
+			}
+			snap(t, "report-issue-"+layout.name, tt)
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			if got := tt.OpenedURLs(); len(got) != 1 || got[0] != "https://github.com/darius-it/slopement/issues" {
+				t.Fatalf("report button opened %q, want the GitHub issue tracker once", got)
+			}
+		})
 	}
 }
 

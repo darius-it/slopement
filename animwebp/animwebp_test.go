@@ -189,3 +189,20 @@ func TestRefusesWhatIsBroken(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstFrameWithinChecksCanvasAndPictureDimensions(t *testing.T) {
+	still := decode64(t, lossyB64)
+	vp8x := []byte{0x02, 0, 0, 0, 3, 0, 0, 3, 0, 0} // 4 × 4 canvas
+	file := func(w int) []byte {
+		return riff(chunk("VP8X", vp8x), chunk("ANIM", make([]byte, 6)), anmf(0, 0, w, 1, 50, 0, still[12:]))
+	}
+	if _, err := FirstFrameWithin(file(1), 16); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FirstFrameWithin(file(1), 15); err == nil {
+		t.Fatal("the canvas must fit the thumbnail budget")
+	}
+	if _, err := FirstFrameWithin(file(2), 16); err == nil {
+		t.Fatal("the declared and decoded frame dimensions must agree")
+	}
+}

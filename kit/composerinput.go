@@ -81,6 +81,9 @@ func (st *ComposerState) Complete(startRune int, it SuggestItem) {
 // or Edit the user types at once.
 func (st *ComposerState) Focus() { st.wantFocus = true }
 
+// Focused reports whether the composer's editor has the keyboard.
+func (st *ComposerState) Focused(c *ui.Context) bool { return st.field.Focused(c) }
+
 // insertPlain puts plain text at the caret (over the selection).
 func (st *ComposerState) insertPlain(s string) {
 	st.ensureDoc()
@@ -124,6 +127,14 @@ func (st *ComposerState) Draft() string {
 	return b.String()
 }
 
+// roomComposerLines caps the field in unusually short windows, so a long
+// draft scrolls inside the composer instead of swallowing the timeline.
+func roomComposerLines(c *ui.Context, size float32, limit int) int {
+	_, height := c.Size()
+	top, _, bottom, _ := c.SafeArea()
+	return max(1, min(limit, int((height-top-bottom)/(4*size*1.45))))
+}
+
 // composerField is the text field of both composers. size is its font size;
 // maxLines, how many lines it grows to before it scrolls.
 func composerField(c *ui.Context, st *ComposerState, placeholder string, size float32, maxLines int, touch bool) ui.Element {
@@ -133,7 +144,7 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 	// border and background), and a mention's frame is a tint of the accent
 	// over the composer's own background.
 	frame := p.Accent.Alpha(0.2).Over(p.BgInset)
-	ed := rich.EditorBase(c, st.doc, rich.EditorOptions{
+	options := rich.EditorOptions{
 		Label:       placeholder,
 		Placeholder: placeholder,
 		NoMarkdown:  true,
@@ -158,7 +169,7 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 			}
 			return false
 		},
-	})
+	}
 	// As tall as its text: one line to maxLines, then it scrolls. The height
 	// is the text's as the editor last laid it out, so a change in it asks
 	// for a frame to show it at once.
@@ -171,16 +182,18 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 		st.fieldH = h
 		c.Invalidate()
 	}
-	// Predictions on, so iOS shows its suggestions above the keyboard (with
-	// none, it shows the Passwords shortcut, as in a sign-in form).
-	ed.Capitalize(ui.CapitalizeSentences).Autocorrect(true).Autofill(ui.AutofillNone)
-	ed.Grow(1).MinWidth(0).Height(h)
-	st.pullDoc()
-	if st.wantFocus {
-		st.wantFocus = false
-		ed.Focus()
-	}
-	return ed
+	// MyGo clips an element's children, not its own custom paint. Wrap the
+	// rich editor so scrolled draft text cannot paint over the timeline.
+	return ui.Column(c).Grow(1).MinWidth(0).Height(h).Clip().Children(func() {
+		ed := rich.EditorBase(c.Key("text"), st.doc, options).Height(h).MinWidth(0).Bind(&st.field)
+		// With predictions off, iOS shows its Passwords shortcut instead.
+		ed.Capitalize(ui.CapitalizeSentences).Autocorrect(true).Autofill(ui.AutofillNone)
+		st.pullDoc()
+		if st.wantFocus {
+			st.wantFocus = false
+			ed.Focus()
+		}
+	})
 }
 
 // paste handles the paste shortcut as plain text: whatever text the

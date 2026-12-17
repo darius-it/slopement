@@ -11,50 +11,73 @@ import (
 	"slopement/model"
 )
 
-// sidePanel is the right panel: room info or members. It stays open when
-// switching rooms, showing the new room's.
-func (a *App) sidePanel(c *ui.Context) {
-	p := kit.Of(c)
-	r, _ := a.roomByID(a.room)
-	width := float32(300)
-	if a.panel == panelThread {
-		width = 380 // a thread holds whole messages: room for their text
+func sidePanelWidth(p panel) float32 {
+	if p == panelThread {
+		return 380
 	}
-	ui.Column(c.Key("panel")).Width(width).Shrink(0).Background(p.BgSubtle).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).
+	return 300
+}
+
+func sidePanelTitle(p panel) string {
+	switch p {
+	case panelMembers:
+		return "Members"
+	case panelPins:
+		return "Pinned messages"
+	case panelThread:
+		return "Thread"
+	default:
+		return "Room info"
+	}
+}
+
+// sidePanel stays open when switching rooms, showing the new room's details.
+func (a *App) sidePanel(c *ui.Context, r model.Room) {
+	p := kit.Of(c)
+	ui.Column(c.Key("panel")).Width(sidePanelWidth(a.panel)).Shrink(0).Background(p.BgSubtle).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).
 		Transition(ui.ElementTransition{Duration: kit.DurBase, ExitDuration: kit.DurFast, Width: true}).Children(func() {
 		ui.Row(c).Height(52).PaddingStart(kit.S4).PaddingEnd(kit.S2).AlignItems(ui.Center).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).DragWindow().Children(func() {
-			title := "Room info"
-			switch a.panel {
-			case panelMembers:
-				title = "Members"
-			case panelPins:
-				title = "Pinned messages"
-			case panelThread:
-				title = "Thread"
-			}
-			ui.Text(c, title).FontSize(kit.SizeLabel).FontWeight(kit.WeightSemibold).Grow(1)
+			ui.Text(c, sidePanelTitle(a.panel)).FontSize(kit.SizeLabel).FontWeight(kit.WeightSemibold).Grow(1)
 			if kit.IconButton(c, kit.Ghost, kit.IconX, "Close the panel").Clicked() {
 				a.panel = panelNone
 			}
 		})
-		if a.panel == panelThread { // the thread scrolls as a list of its own
-			a.threadPanel(c, r)
-			return
-		}
-		if a.panel == panelMembers { // a long list: only the rows in view are built
-			a.membersPanel(c, r)
-			return
-		}
+		a.sidePanelBody(c, r)
+	})
+}
+
+func (a *App) roomPanelDialog(c *ui.Context, r model.Room) {
+	a.roomPanelOpen = true
+	_, h := c.Size()
+	kit.Dialog(c, &a.roomPanelOpen, sidePanelTitle(a.panel), sidePanelWidth(a.panel)+2*kit.S5, func() {
+		ui.Column(c).Height(max(60, min(460, h-120))).Children(func() { a.sidePanelBody(c, r) })
+	})
+	if a.panel == panelMembers && a.railProfileRequest != "" {
+		// A modal blocks the anchored editor underneath it. Docked members
+		// don't use this dialog and remain open.
+		a.roomPanelOpen = false
+	}
+	if !a.roomPanelOpen {
+		a.panel = panelNone
+	}
+}
+
+func (a *App) sidePanelBody(c *ui.Context, r model.Room) {
+	switch a.panel {
+	case panelThread:
+		a.threadPanel(c, r)
+	case panelMembers:
+		a.membersPanel(c, r)
+	default:
 		ui.Scroll(c.Key("panel:" + r.ID)).Grow(1).Padding(kit.S3).Gap(kit.S3).Children(func() {
-			switch a.panel {
-			case panelPins:
+			if a.panel == panelPins {
 				a.pinsPanel(c, r)
-			default:
+			} else {
 				a.roomInfoBody(c, r)
 			}
 		})
-	})
+	}
 }
 
 // roomInfoBody is a room's details and settings.
@@ -288,16 +311,15 @@ func (a *App) memberRow(c *ui.Context, ps model.Person) {
 			}
 		})
 	})
-	if b.Clicked() && ps.ID != a.src.Me().ID {
+	if b.Clicked() && !a.requestRailProfile(c, ps.ID) {
 		a.profileOpen, a.profileSheet.Open = ps.ID, true
 	}
 }
 
 // ---- Calls (scaffold) -----------------------------------------------------
 
-// joinCall joins (or starts) the room's call. The scaffold shows the call
-// area with the control bar; MatrixRTC with the Jitsi fallback comes with
-// the calls layer (docs/calls-research.md).
+// joinCall joins or starts the room's MatrixRTC call, or shows the call
+// controls on fixture sources without a call backend.
 func (a *App) joinCall(r model.Room) {
 	if a.inCall == r.ID {
 		return
@@ -322,23 +344,30 @@ func (a *App) callArea(c *ui.Context, r model.Room, fixed float32) {
 		a.realCallArea(c, s, fixed)
 		return
 	}
-	ui.Column(c.Key("call")).Height(260).Shrink(0).Background(p.BgInset).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+	height := float32(260)
+	if fixed > 0 {
+		height = min(height, fixed)
+	}
+	showTiles := height >= 4*kit.TouchTarget
+	ui.Column(c.Key("call")).Height(height).Shrink(0).Background(p.BgInset).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
 		Padding(kit.S3).Gap(kit.S3).Transition(ui.ElementTransition{Duration: kit.DurBase, ExitDuration: kit.DurFast,
 		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).Children(func() {
-		ui.Row(c).Grow(1).Gap(kit.S3).Justify(ui.Center).Children(func() {
-			who := []model.Person{a.src.Me()}
-			if r.Kind == model.KindDM {
-				pp, _ := a.person(r.Partner)
-				who = append(who, pp)
-			}
-			for _, ps := range who {
-				ui.Column(c.Key("tile:"+ps.ID)).Grow(1).MaxWidth(320).Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).
-					AlignItems(ui.Center).Justify(ui.Center).Gap(kit.S2).Children(func() {
-					kit.Avatar(c, a.avatar(ps, 64))
-					ui.Text(c, ps.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium)
-				})
-			}
-		})
+		if showTiles {
+			ui.Row(c).Grow(1).Gap(kit.S3).Justify(ui.Center).Children(func() {
+				who := []model.Person{a.src.Me()}
+				if r.Kind == model.KindDM {
+					pp, _ := a.person(r.Partner)
+					who = append(who, pp)
+				}
+				for _, ps := range who {
+					ui.Column(c.Key("tile:"+ps.ID)).Grow(1).MaxWidth(320).Radius(kit.RadiusLg).Background(p.Raised).Border(1, p.Border).
+						AlignItems(ui.Center).Justify(ui.Center).Gap(kit.S2).Children(func() {
+						kit.Avatar(c, a.avatar(ps, 64))
+						ui.Text(c, ps.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium)
+					})
+				}
+			})
+		}
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			if kit.CallBar(c, &a.call).Leave {
 				a.inCall = ""
@@ -350,8 +379,30 @@ func (a *App) callArea(c *ui.Context, r model.Room, fixed float32) {
 // ---- People -----------------------------------------------------------------
 
 // peopleView is People: the grid on desktops, the list on phones.
-func (a *App) peopleView(c *ui.Context, back bool) {
+func (a *App) peopleView(c *ui.Context, back, narrowPane bool) {
 	p := kit.Of(c)
+	compact := kit.Compact(c)
+	stackFilter := compact || narrowPane
+	available := a.contactSummary().available
+	showOther := a.peopleOther || available.includes(contactOther)
+	showBridged := a.peopleBridged || available.includes(contactBridged)
+	filters := func() {
+		if !showOther && !showBridged {
+			return
+		}
+		height := float32(32)
+		if compact || kit.Touch(c) {
+			height = kit.TouchTarget
+		}
+		ui.Row(c.Key("contact-filters")).GapX(kit.S4).GapY(kit.S1).Wrap().Children(func() {
+			if showOther {
+				ui.Checkbox(c.Key("other"), &a.peopleOther, "Other homeservers").Height(height).Shrink(0)
+			}
+			if showBridged {
+				ui.Checkbox(c.Key("bridged"), &a.peopleBridged, "Bridged contacts").Height(height).Shrink(0)
+			}
+		})
+	}
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		ui.Row(c).Height(52).PaddingX(kit.S4).Gap(kit.S2).AlignItems(ui.Center).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).DragWindow().Children(func() {
@@ -360,42 +411,27 @@ func (a *App) peopleView(c *ui.Context, back bool) {
 			}
 			ui.Icon(c, kit.IconUsers).Size(18, 18).TextColor(p.TextMuted)
 			ui.Text(c, "People").FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).Grow(1)
-			// Your own server's people first; the others and the bridges' are one press away.
-			_, hidden := a.contactsFor(false)
-			label := "Show other servers and bridges (" + strconv.Itoa(hidden) + ")"
-			if a.peopleAll {
-				label = "Only my server"
-			}
-			compact := kit.Compact(c)
-			if !compact && (hidden > 0 || a.peopleAll) && kit.Button(c, kit.Ghost, label, nil).Clicked() {
-				a.peopleAll = !a.peopleAll
+			if !stackFilter {
+				filters()
 			}
 			if compact { // a phone's header has room for the title and one icon
-				if kit.IconButton(c, kit.Ghost, kit.IconPlus, "Add person").Clicked() {
+				if kit.IconButton(c, kit.Ghost, kit.IconPlus, "Start a chat").Clicked() {
 					a.openAddPerson()
 				}
-			} else if kit.Button(c, kit.Secondary, "Add person", kit.IconPlus).Clicked() {
+			} else if kit.Button(c, kit.Secondary, "Start a chat", kit.IconPlus).Clicked() {
 				a.openAddPerson()
 			}
 		})
-		if _, hidden := a.contactsFor(false); kit.Compact(c) && (hidden > 0 || a.peopleAll) {
-			label := "Show other servers and bridges (" + strconv.Itoa(hidden) + ")"
-			if a.peopleAll {
-				label = "Only my server"
-			}
-			ui.Row(c).PaddingX(kit.S3).PaddingY(kit.S1).Shrink(0).Children(func() {
-				if kit.Button(c, kit.Ghost, label, nil).Clicked() {
-					a.peopleAll = !a.peopleAll
-				}
-			})
+		if stackFilter && (showOther || showBridged) {
+			ui.Column(c).PaddingX(kit.S4).Shrink(0).Children(filters)
 		}
 		ui.Scroll(c).Grow(1).Padding(kit.S4).Children(func() {
 			var act kit.PeopleAction
 			a.people.Sub = a.prefs.peopleSub
-			if kit.Compact(c) {
-				act = kit.People(c, &a.people, a.contacts(), &a.colors, a.now)
+			if compact {
+				act = kit.People(c, &a.people, a.contactsFor(a.peopleFilters()), &a.colors, a.now)
 			} else {
-				act = kit.PeopleGrid(c, &a.people, a.contacts(), &a.colors, a.now)
+				act = kit.PeopleGrid(c, &a.people, a.contactsFor(a.peopleFilters()), &a.colors, a.now)
 			}
 			switch {
 			case act.Open != "":

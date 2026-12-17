@@ -22,14 +22,15 @@ type SavedLogin struct {
 
 // LoginState is the login screen's model.
 type LoginState struct {
-	Step   LoginStep
-	Field  string // the other server, being typed
-	User   string
-	Pass   string
-	Server string // the server as probed, once past choosing
-	Saved  []SavedLogin
-	Err    string // one line under the form, from the last try
-	Busy   bool
+	Step    LoginStep
+	Field   string // the other server, being typed
+	User    string
+	Pass    string
+	Server  string // the server as probed, once past choosing
+	Saved   []SavedLogin
+	Err     string // one line under the form, from the last try
+	Busy    bool
+	Opening bool // the chosen account is being prepared; no chooser yet
 	// Adding: another account is being added to a signed-in app, so the
 	// screen offers a way back (Cancel) and no recorded logins.
 	Adding bool
@@ -76,6 +77,10 @@ func Login(c *ui.Context, st *LoginState, act *LoginAction) {
 					act.Cancel = true
 				}
 			})
+			if st.Opening {
+				ui.Text(c, "Opening account…").FontSize(SizeSmall).TextColor(p.TextMuted)
+				return
+			}
 			switch st.Step {
 			case LoginServer:
 				serverStep(c, st, act)

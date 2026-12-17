@@ -24,6 +24,7 @@ type roomRecord struct {
 	Space      bool
 	Members    int
 	HasSummary bool
+	Synced     bool `json:",omitempty"` // already joined in /sync at the saved token
 
 	Unread, Mentions              int
 	Favourite, LowPriority, Muted bool
@@ -59,10 +60,11 @@ func (r *room) record() roomRecord {
 	rec := roomRecord{
 		ID: r.id, Name: r.name, Topic: r.topic, Alias: r.alias, Avatar: r.avatar, Partner: r.partner,
 		DM: r.dm, Encrypted: r.encrypted, Space: r.space, Members: r.members, HasSummary: r.hasSummary,
+		Synced: r.synced,
 		Unread: r.unread, Mentions: r.mentions,
 		Favourite: r.favourite, LowPriority: r.lowPriority, Muted: r.muted,
 		Last: r.last, Preview: r.preview, Parent: r.parent,
-		Reactions: r.reactions, Reads: r.reads, Edits: r.edits, Pinned: r.pinned,
+		Reactions: confirmedReactions(r.reactions), Reads: r.reads, Edits: r.edits, Pinned: r.pinned,
 		MutedUntil: r.mutedUntil, Notify: r.notify, MarkedUnread: r.markedUnread, Polls: r.polls,
 		NameSet: r.nameSet,
 	}
@@ -95,6 +97,34 @@ func (r *room) record() roomRecord {
 	return rec
 }
 
+// Optimistic IDs cannot be redacted after restart. Filter them both at
+// checkpoint and when reading caches written by older builds.
+func confirmedReactions(all map[string]map[string]reactionRec) map[string]map[string]reactionRec {
+	var confirmed map[string]map[string]reactionRec
+	for target, byID := range all {
+		if strings.HasPrefix(target, localPrefix) {
+			continue
+		}
+		var kept map[string]reactionRec
+		for reactionID, reaction := range byID {
+			if strings.HasPrefix(reactionID, localPrefix) {
+				continue
+			}
+			if kept == nil {
+				kept = make(map[string]reactionRec, len(byID))
+			}
+			kept[reactionID] = reaction
+		}
+		if len(kept) > 0 {
+			if confirmed == nil {
+				confirmed = make(map[string]map[string]reactionRec, len(all))
+			}
+			confirmed[target] = kept
+		}
+	}
+	return confirmed
+}
+
 func (rec roomRecord) room() *room {
 	// "The call ended" lines kept by an earlier build have an ID that looks like
 	// a server's, and history paged from it and found nothing: they are the
@@ -107,13 +137,14 @@ func (rec roomRecord) room() *room {
 	r := &room{
 		id: rec.ID, name: rec.Name, topic: rec.Topic, alias: rec.Alias, avatar: rec.Avatar, partner: rec.Partner,
 		dm: rec.DM, encrypted: rec.Encrypted, space: rec.Space, members: rec.Members, hasSummary: rec.HasSummary,
+		synced: rec.Synced,
 		unread: rec.Unread, mentions: rec.Mentions,
 		favourite: rec.Favourite, lowPriority: rec.LowPriority, muted: rec.Muted,
 		last: rec.Last, preview: rec.Preview, parent: rec.Parent,
 		// backDone is not taken back: earlier builds set it on any empty
 		// page, which cut rooms' history short for good. A room whose
 		// history is all held asks once more a run and learns it again.
-		events: rec.Events, reactions: rec.Reactions, reads: rec.Reads, edits: rec.Edits, back: rec.Back, pinned: rec.Pinned,
+		events: rec.Events, reactions: confirmedReactions(rec.Reactions), reads: rec.Reads, edits: rec.Edits, back: rec.Back, pinned: rec.Pinned,
 		mutedUntil: rec.MutedUntil, notify: rec.Notify, markedUnread: rec.MarkedUnread, polls: rec.Polls,
 		nameSet: rec.NameSet,
 	}

@@ -17,6 +17,11 @@ type RoomRowData struct {
 	Mention int // highlights
 	Muted   bool
 	Fav     bool
+	Channel bool // use a hash if there is no channel image
+
+	LocalUnread bool // a local marker, not a count of new messages
+	// LoadAvatar supplies an uncached image only when its row is visible.
+	LoadAvatar func() *ui.Bitmap
 	// Typing replaces the preview while someone types.
 	Typing string
 	// Call is set while a call is going on in the room.
@@ -51,11 +56,15 @@ func rowBg(p *Palette, s RowState) ui.Color {
 // RoomRowContent builds the inside of a room row; RoomRow wraps it in a
 // button, a ui.List wraps it in its rows.
 func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
+	roomRowContent(c, r, s, false)
+}
+
+func roomRowContent(c *ui.Context, r RoomRowData, s RowState, compact bool) {
 	p := Of(c)
 	unread := r.Unread > 0 || r.Mention > 0
 	name, meta := p.Text, p.TextMuted
 	weight := WeightMedium
-	hot := unread && !r.Muted && !s.Selected // news in a room that notifies
+	hot := ((unread && !r.Muted) || r.LocalUnread) && !s.Selected
 	if hot {
 		weight = WeightSemibold
 		meta = p.AccentStrong // the time takes the accent, so unread rows read at a glance
@@ -63,8 +72,18 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 	if r.Muted && !s.Selected {
 		name = p.TextMuted
 	}
+	if compact {
+		switch {
+		case s.Selected:
+			name = p.AccentStrong
+		case !hot && !s.Hovered && !s.Pressed:
+			name = p.TextMuted
+		}
+	}
 	a := r.Avatar
-	if a.Size == 0 {
+	if compact {
+		a.Size = 24
+	} else if a.Size == 0 {
 		a.Size = 36
 	}
 	if a.Name == "" {
@@ -72,10 +91,13 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 	}
 	now := time.Now()
 	status := r.Status.Set(now)
-	// The avatar, with the person's status as a small thought bubble on
-	// its corner, trailed by two dots down to it.
-	ui.Box(c).Shrink(0).Children(func() {
-		Avatar(c, a)
+	// Only rooms that have scrolled into view ask for their picture.
+	icon := ui.Box(c.Key("identity")).Shrink(0)
+	if a.Image == nil && r.LoadAvatar != nil && icon.InView() {
+		a.Image = r.LoadAvatar()
+	}
+	icon.Children(func() {
+		RoomIdentity(c, a, r.Channel)
 		if status && r.Status.Emoji != "" {
 			miniThought(c, r.Status)
 		}
@@ -85,10 +107,17 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 			ui.Text(c, r.Name).FontSize(SizeBody).FontWeight(weight).TextColor(name).SingleLine().Shrink(1).MinWidth(0)
 			ui.Spacer(c)
 			if r.Call {
-				ui.Icon(c, IconPhone).Size(13, 13).TextColor(p.Success)
+				ui.Icon(c, IconPhone).Size(13, 13).Shrink(0).TextColor(p.Success).AccessHidden(true)
 			}
-			ui.Text(c, r.Time).FontSize(SizeCaption).FontFeatures("tnum").TextColor(meta).SingleLine().Shrink(0)
+			if compact {
+				roomRowBadge(c, p, r)
+			} else if r.Time != "" {
+				ui.Text(c, r.Time).FontSize(SizeCaption).FontFeatures("tnum").TextColor(meta).SingleLine().Shrink(0)
+			}
 		})
+		if compact {
+			return
+		}
 		ui.Row(c).Gap(S15).AlignItems(ui.Center).Children(func() {
 			preview, pc, pw := r.Preview, p.TextMuted, WeightRegular
 			if hot {
@@ -99,17 +128,39 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 				preview, pc = r.Typing, p.AccentStrong
 			}
 			ui.Text(c.Key("preview"), preview).FontSize(SizeSmall).FontWeight(pw).TextColor(pc).SingleLine().Grow(1).MinWidth(0)
-			// One mark at most: a mention beats a mute beats a count.
-			switch {
-			case r.Mention > 0:
-				Count(c, r.Mention, true)
-			case r.Muted:
-				ui.Icon(c, IconBellOff).Size(13, 13).TextColor(p.TextFaint).Label("Muted")
-			case r.Unread > 0:
-				Count(c, r.Unread, false)
-			}
+			roomRowBadge(c, p, r)
 		})
 	})
+}
+
+// RoomIdentity gives the header and lists the same room image and shape.
+// A channel without an image uses a hash instead of initials.
+func RoomIdentity(c *ui.Context, a AvatarSpec, channel bool) {
+	if !channel || a.Image != nil {
+		Avatar(c, a)
+		return
+	}
+	p := Of(c)
+	ui.Box(c).Size(a.Size, a.Size).Radius(avatarRadius(a)).Background(p.BgInset).Shrink(0).Center().Children(func() {
+		ui.Icon(c, IconHash).Size(16, 16).TextColor(p.TextMuted).AccessHidden(true)
+	})
+}
+
+// A mention beats a mute marker, which beats an ordinary unread count.
+func roomRowBadge(c *ui.Context, p *Palette, r RoomRowData) {
+	switch {
+	case r.Mention > 0:
+		Count(c, r.Mention, true)
+	case r.Muted:
+		ui.Icon(c, IconBellOff).Size(13, 13).Shrink(0).TextColor(p.TextFaint).AccessHidden(true)
+		if r.LocalUnread {
+			Dot(c, false).AccessHidden(true)
+		}
+	case r.Unread > 0:
+		Count(c, r.Unread, false)
+	case r.LocalUnread:
+		Dot(c, false).AccessHidden(true)
+	}
 }
 
 // miniThought is a status on an avatar's corner: a little cloud with the
@@ -173,6 +224,16 @@ func miniThought(c *ui.Context, s Status) {
 // it opens on a right click (as a popover drawn by the kit) and from a ⋯
 // button that shows on hover.
 func RoomRow(c *ui.Context, r RoomRowData, selected bool, menu func(m *ui.Menu)) ui.Element {
+	return roomRow(c, r, selected, false, menu)
+}
+
+// CompactRoomRow shares RoomRow's identity and badges without the preview
+// or timestamp, so a desktop space can show more channels.
+func CompactRoomRow(c *ui.Context, r RoomRowData, selected bool, menu func(m *ui.Menu)) ui.Element {
+	return roomRow(c, r, selected, true, menu)
+}
+
+func roomRow(c *ui.Context, r RoomRowData, selected, compact bool, menu func(m *ui.Menu)) ui.Element {
 	p := Of(c)
 	b := ui.ButtonBase(c.Key(r.ID))
 	s := RowState{Hovered: b.Hovered(), Pressed: b.Pressed(), Selected: selected}
@@ -180,12 +241,33 @@ func RoomRow(c *ui.Context, r RoomRowData, selected bool, menu func(m *ui.Menu))
 	if Touch(c) {
 		h = 64
 	}
-	b.Height(h).PaddingX(S2).Gap(S3).Radius(RadiusMd - 2).AlignItems(ui.Center).Justify(ui.Start).
+	gap := float32(S3)
+	if compact {
+		h, gap = RowCompact, S2
+		if Touch(c) {
+			h = TouchTarget
+		}
+	}
+	b.Height(h).PaddingX(S2).Gap(gap).Radius(RadiusMd - 2).AlignItems(ui.Center).Justify(ui.Start).
 		Background(b.AnimateColor("bg", rowBg(p, s), Color)).AccessSelected(selected).Label(r.Name).
 		FocusRingOffset(-2)
+	if r.Call {
+		b.Description("Call in progress")
+	}
+	if r.Mention > 0 {
+		b.Description(CountText(r.Mention) + " mentions")
+	}
+	if r.Muted {
+		b.Description("Muted")
+	} else if r.Unread > 0 && r.Mention == 0 {
+		b.Description(CountText(r.Unread) + " unread")
+	}
+	if r.LocalUnread {
+		b.Description("Unread marker on this device")
+	}
 	if menu != nil {
 		ContextMenu(c, b, menu)
 	}
-	b.Children(func() { RoomRowContent(c, r, s) })
+	b.Children(func() { roomRowContent(c, r, s, compact) })
 	return b
 }

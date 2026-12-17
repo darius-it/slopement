@@ -8,7 +8,9 @@ type MessageMenuState struct {
 	// Mine: sent by the user, so it can be edited and deleted.
 	Mine bool
 	// HasText: it has words to copy (and to edit).
-	HasText bool
+	HasText   bool
+	CopyImage bool
+	CopyFile  bool
 	// Pinned: it is pinned in its room, so the menu offers to unpin it.
 	Pinned bool
 	// Off hides the menu (a message still being sent, or a lock tile).
@@ -22,7 +24,9 @@ type MessageMenuState struct {
 	// Forward offers "Forward": a copy to another chat.
 	Forward bool
 	// Source offers "View source": the source can show the event's JSON.
-	Source bool
+	Source      bool
+	EditHistory bool
+	MarkUnread  bool // private local timeline marker, not a room unread state
 }
 
 // MessageChoice is what was chosen from a message's menu.
@@ -32,6 +36,8 @@ const (
 	MsgNone MessageChoice = iota
 	MsgReply
 	MsgCopyText
+	MsgCopyImage
+	MsgCopyFile
 	MsgCopyLink
 	MsgEdit
 	MsgPin
@@ -44,9 +50,13 @@ const (
 	MsgForward
 	// MsgViewSource shows the event's JSON, for a bug report.
 	MsgViewSource
+	MsgEditHistory
 	// MsgOpenSheet asks for the menu as a sheet (a long press on a phone).
 	MsgOpenSheet
+	MsgMarkUnread
 )
+
+const MarkUnreadFromHere = "Mark unread from here"
 
 // MessageMenu fills m with what can be done to a message and reports the
 // one chosen. Use it as the ⋯ button's menu and as the message's context
@@ -60,8 +70,17 @@ func MessageMenu(m *ui.Menu, s MessageMenuState) (ch MessageChoice) {
 	if s.Thread && m.Item("Reply in thread").Chosen() {
 		ch = MsgThread
 	}
+	if s.MarkUnread && m.Item(MarkUnreadFromHere).Chosen() {
+		ch = MsgMarkUnread
+	}
 	if s.HasText && m.Item("Copy text").Chosen() {
 		ch = MsgCopyText
+	}
+	if s.CopyImage && m.Item("Copy image").Chosen() {
+		ch = MsgCopyImage
+	}
+	if s.CopyFile && m.Item("Copy file").Chosen() {
+		ch = MsgCopyFile
 	}
 	if m.Item("Copy message link").Chosen() {
 		ch = MsgCopyLink
@@ -81,6 +100,9 @@ func MessageMenu(m *ui.Menu, s MessageMenuState) (ch MessageChoice) {
 	}
 	if s.Source && m.Item("View source").Chosen() {
 		ch = MsgViewSource
+	}
+	if s.EditHistory && m.Item("View edit history").Chosen() {
+		ch = MsgEditHistory
 	}
 	if s.Mine {
 		m.Separator()

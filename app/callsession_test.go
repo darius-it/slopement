@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"slopement/calls"
@@ -128,6 +129,59 @@ func TestCallWidgetURL(t *testing.T) {
 		if !strings.Contains(traced, want) {
 			t.Errorf("the debug page has no %q", want)
 		}
+	}
+}
+
+func TestCallPermissionsAcceptAndroidOrigin(t *testing.T) {
+	for _, origin := range []string{callOrigin, callOrigin + "/", callHostOrigin, callHostOrigin + "/"} {
+		req := mygo.PermissionRequest{Origin: origin, Permissions: []mygo.Permission{mygo.PermissionMicrophone, mygo.PermissionCamera}}
+		if !allowCallPermission(req) {
+			t.Errorf("camera and microphone refused for trusted origin %q", origin)
+		}
+	}
+}
+
+func TestCallPermissionsRejectOtherOriginsAndNonMedia(t *testing.T) {
+	for _, req := range []mygo.PermissionRequest{
+		{Origin: callOrigin + "/"}, // Android's host may strip unrecognized resources
+		{Origin: callHostOrigin, Permissions: []mygo.Permission{mygo.PermissionCamera, "unknown"}},
+		{Origin: callOrigin + ".example/", Permissions: []mygo.Permission{mygo.PermissionMicrophone}},
+		{Origin: callOrigin + "/room", Permissions: []mygo.Permission{mygo.PermissionCamera}},
+		{Origin: callOrigin + ":8443/", Permissions: []mygo.Permission{mygo.PermissionCamera}},
+		{Origin: "http://call.element.io/", Permissions: []mygo.Permission{mygo.PermissionMicrophone}},
+		{Origin: callOrigin + "/", Permissions: []mygo.Permission{mygo.PermissionMicrophone, mygo.PermissionGeolocation}},
+		{Origin: callHostOrigin, Permissions: []mygo.Permission{mygo.PermissionNotifications}},
+	} {
+		if allowCallPermission(req) {
+			t.Errorf("unexpected grant for %+v", req)
+		}
+	}
+}
+
+func TestAndroidDoesNotOpenTheCallWebView(t *testing.T) {
+	old := callPlatform
+	callPlatform = "android"
+	t.Cleanup(func() { callPlatform = old })
+	a, tt := callApp(t, &hoster{sup: model.CallSupport{LiveKit: true, DelayedEvents: true}})
+	a.open("!crit")
+	settle(tt)
+	room, _ := a.src.Room("!crit")
+	a.joinCall(room)
+	settle(tt)
+	if !tt.HasText("Live calls are unavailable on Android in this build.") {
+		t.Fatal("the app did not explain why Android cannot open the live call")
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.callSess != nil || a.inCall != "" {
+		t.Fatal("closing the explanation left a call open")
+	}
+	a.view, a.settings = viewSettings, "Calls"
+	settle(tt)
+	if !tt.HasText("Live calls are unavailable on Android in this build.") || tt.HasText("Load the call page from call.element.io") {
+		t.Fatal("Android settings still offer the unavailable call page")
 	}
 }
 

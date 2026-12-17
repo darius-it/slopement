@@ -37,14 +37,18 @@ func SwatchPicker(c *ui.Context, selected *int, name, mxid string) {
 // full picker would be too much.
 func ColorDots(c *ui.Context, selected int, mxid string) (chosen int, changed bool) {
 	p := Of(c)
+	target := float32(S6)
+	if Touch(c) {
+		target = TouchTarget
+	}
 	chosen = selected
-	ui.Row(c).Gap(S05).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(S05).AlignItems(ui.Center).Wrap().Children(func() {
 		for i := -1; i < len(p.Users); i++ {
 			col, label := p.Users[HashIndex(mxid)], "Automatic color"
 			if i >= 0 {
 				col, label = p.Users[i], UserColorNames[i]
 			}
-			b := ui.ButtonBase(c.Key("dot"+strconv.Itoa(i))).Size(20, 20).Radius(RadiusFull).
+			b := ui.ButtonBase(c.Key("dot"+strconv.Itoa(i))).Size(target, target).Shrink(0).Radius(RadiusFull).
 				AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label).Checked(selected == i)
 			ring := ui.Transparent
 			if selected == i {

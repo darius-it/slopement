@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -231,7 +232,7 @@ func (s *Source) loadInvites(b []byte) {
 
 // ---- Joining and creating --------------------------------------------------
 
-// parseTarget reads what the user typed to join: a room ID (!id:server), an
+// parseTarget reads what the user typed to join: an opaque room ID, an
 // alias (#room:server), a matrix.to link or a matrix: URI to either. It
 // returns the ID or alias and the servers to try ("via").
 func parseTarget(in string) (target string, via []string, err error) {
@@ -261,19 +262,48 @@ func parseTarget(in string) (target string, via []string, err error) {
 			}
 			rest = rest[:i]
 		}
+		typ, encoded, ok := strings.Cut(rest, "/")
+		if !ok || strings.Contains(encoded, "/") {
+			return "", nil, errors.New("That is not a room link")
+		}
+		decoded, decodeErr := url.PathUnescape(encoded)
+		if decodeErr != nil {
+			return "", nil, errors.New("That is not a room link")
+		}
 		switch {
-		case strings.HasPrefix(rest, "r/"):
-			in = "#" + strings.TrimPrefix(rest, "r/")
-		case strings.HasPrefix(rest, "roomid/"):
-			in = "!" + strings.TrimPrefix(rest, "roomid/")
+		case typ == "r" || typ == "room":
+			in = "#" + decoded
+		case typ == "roomid":
+			in = "!" + decoded
 		default:
 			return "", nil, errors.New("That is not a room link")
 		}
 	}
-	if (strings.HasPrefix(in, "#") || strings.HasPrefix(in, "!")) && strings.Contains(in, ":") {
+	if validRoomTarget(in) {
 		return in, via, nil
 	}
 	return "", nil, errors.New("A room address looks like #room:server.org")
+}
+
+func validRoomTarget(target string) bool {
+	if len(target) < 2 || len(target) > 255 || strings.ContainsRune(target, 0) {
+		return false
+	}
+	local, server, hasServer := strings.Cut(target[1:], ":")
+	if local == "" || (hasServer && !id.ValidateServerName(server)) {
+		return false
+	}
+	switch target[0] {
+	case '#':
+		return hasServer
+	case '!':
+		// Since room version 12, valid room IDs need not contain a server.
+		return hasServer || strings.IndexFunc(local, func(r rune) bool {
+			return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", r)
+		}) < 0
+	default:
+		return false
+	}
 }
 
 // JoinRoom joins a room by address, ID or link. done gets the room's ID once
@@ -346,6 +376,13 @@ func (s *Source) CreateRoom(spec model.RoomSpec, done func(room, err string)) {
 		done("", "Give it a name.")
 		return
 	}
+	if spec.ParentSpace != "" {
+		parent := s.rooms[spec.ParentSpace]
+		if parent == nil || !parent.space || spec.Space {
+			done("", "That community is not available.")
+			return
+		}
+	}
 	req := &mautrix.ReqCreateRoom{Name: name, Topic: strings.TrimSpace(spec.Topic)}
 	for _, who := range spec.Invite {
 		req.Invite = append(req.Invite, id.UserID(who))
@@ -373,6 +410,26 @@ func (s *Source) CreateRoom(spec model.RoomSpec, done func(room, err string)) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
+		if spec.ParentSpace != "" {
+			var levels event.PowerLevelsEventContent
+			spaceID := id.RoomID(spec.ParentSpace)
+			err := s.cli.StateEvent(ctx, spaceID, event.StatePowerLevels, "", &levels)
+			if err == nil && s.cli.StateStore != nil {
+				levels.CreateEvent, _ = s.cli.StateStore.GetCreate(ctx, spaceID)
+			}
+			if err == nil && levels.CreateEvent == nil && levels.GetUserLevel(s.cli.UserID) < levels.GetEventLevel(event.StateSpaceChild) {
+				// Version 12 creators need not appear in the power levels.
+				// The standard state endpoint includes the create event's sender.
+				state, stateErr := s.cli.State(ctx, spaceID)
+				if stateErr == nil {
+					levels.CreateEvent = state[event.StateCreate][""]
+				}
+			}
+			if err != nil || levels.GetUserLevel(s.cli.UserID) < levels.GetEventLevel(event.StateSpaceChild) {
+				s.post(func() { done("", "Could not verify permission to add rooms to this community.") })
+				return
+			}
+		}
 		resp, err := s.cli.CreateRoom(ctx, req)
 		if err != nil {
 			msg := "Could not create it: " + plain(err)
@@ -384,11 +441,31 @@ func (s *Source) CreateRoom(spec model.RoomSpec, done func(room, err string)) {
 			return
 		}
 		room := resp.RoomID.String()
+		var linkErr error
+		if spec.ParentSpace != "" {
+			link := event.SpaceChildEventContent{Via: []string{s.cli.UserID.Homeserver()}}
+			_, linkErr = s.cli.SendStateEvent(ctx, id.RoomID(spec.ParentSpace), event.StateSpaceChild, room, &link)
+		}
 		s.post(func() {
 			r := s.roomOf(room)
 			r.name, r.nameSet, r.space, r.encrypted = name, true, spec.Space, !spec.Public && !spec.Space
 			r.topic = spec.Topic
 			s.markDirty(room)
+			if linkErr != nil {
+				done(room, "The room was created, but could not be added to the community: "+plain(linkErr))
+				return
+			}
+			if parent := s.rooms[spec.ParentSpace]; parent != nil {
+				found := false
+				for _, child := range parent.children {
+					found = found || child.room == room
+				}
+				if !found {
+					parent.children = append(parent.children, spaceChild{room: room})
+					s.spaceCache = nil
+					s.markDirty(parent.id)
+				}
+			}
 			done(room, "")
 		})
 	}()
@@ -502,14 +579,19 @@ func (s *Source) SearchPeople(query string, done func(people []model.Person, err
 	}()
 }
 
-// PublicRooms searches the homeserver's room directory (or another
-// server's, for "term server.org" is not parsed: pass the server apart).
+// PublicRooms searches the homeserver's room directory, or asks it to
+// return the directory of the named server.
 func (s *Source) PublicRooms(query, server string, done func(rooms []model.PublicRoom, err string)) {
 	if s.cli == nil {
 		done(nil, "Not signed in.")
 		return
 	}
-	req := &mautrix.ReqPublicRooms{Limit: 30, Server: strings.TrimSpace(server)}
+	server = strings.TrimSpace(server)
+	if server != "" && !id.ValidateServerName(server) {
+		done(nil, "Enter a Matrix server name, such as matrix.org, without a URL.")
+		return
+	}
+	req := &mautrix.ReqPublicRooms{Limit: 30, Server: server}
 	if q := strings.TrimSpace(query); q != "" {
 		req.Filter = &mautrix.PublicRoomsFilter{GenericSearchTerm: q}
 	}

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,6 +53,10 @@ type callSession struct {
 // only — what the page asked, what it was told, where clicks went — never what
 // anyone said. A call that does not behave is then a log to send, not a guess.
 var callTrace = true
+
+var callPlatform = runtime.GOOS // platform seam for tests
+
+const androidCallUnavailable = "Live calls are unavailable on Android in this build."
 
 // callAreaZIndex orders the call area above its siblings in the room (the
 // timeline and the composer), so that none of their boxes counts as covering
@@ -137,6 +142,14 @@ func (a *App) startCall(r model.Room) bool {
 	if !ok {
 		return false
 	}
+	if callPlatform == "android" {
+		// The pinned host drops unknown WebView permission resources before
+		// calling Go, then grants the original list. Go cannot reject a mixed
+		// request. Keep the live widget off Android until the host filters it.
+		a.callSess = &callSession{room: r.ID, err: androidCallUnavailable}
+		a.inCall = r.ID
+		return true
+	}
 	if a.win != nil && !a.prefs.callsAccepted { // the real app: ask before loading the page from Element
 		a.askCallsConsent(r)
 		return true
@@ -166,6 +179,21 @@ func (a *App) startCall(r model.Room) bool {
 	return true
 }
 
+// allowCallPermission accepts only explicit media requests from the widget
+// and its host page.
+func allowCallPermission(req mygo.PermissionRequest) bool {
+	origin := strings.TrimSuffix(req.Origin, "/")
+	if len(req.Permissions) == 0 || (origin != callOrigin && origin != callHostOrigin) {
+		return false
+	}
+	for _, p := range req.Permissions {
+		if p != mygo.PermissionCamera && p != mygo.PermissionMicrophone {
+			return false
+		}
+	}
+	return true
+}
+
 // launchCall opens the web view on Element Call for the room.
 func (a *App) launchCall(sess *callSession, hoster model.CallHoster, r model.Room) {
 	if a.win == nil {
@@ -190,18 +218,12 @@ func (a *App) launchCall(sess *callSession, hoster model.CallHoster, r model.Roo
 		sess.err = "Could not open the call: " + err.Error()
 		return
 	}
-	// The call page may use the camera, the microphone and the screen; nothing
-	// else (no location, no notifications).
+	// Device permissions are limited to the camera and microphone.
 	wv.Page().SetPermissionHandler(func(req mygo.PermissionRequest) bool {
 		// The call page (the iframe) asks, and so may our host page around it
 		// when the system re-asks for what the frame holds (a microphone turned
 		// back on): both are ours to answer.
-		ok := req.Origin == callOrigin || req.Origin == callHostOrigin
-		for _, p := range req.Permissions {
-			if p == mygo.PermissionGeolocation || p == mygo.PermissionNotifications {
-				ok = false
-			}
-		}
+		ok := allowCallPermission(req)
 		if callTrace {
 			log.Printf("call: permission %v asked by %s → %v", req.Permissions, req.Origin, ok)
 		}
@@ -378,12 +400,11 @@ func (a *App) realCallArea(c *ui.Context, s *callSession, fixed float32) {
 	})
 }
 
-// callReturnBar is the slim line shown in any other room while a call goes on:
-// the call carries on in its page (kept, though not shown), and this is the way
-// back to it, or out.
+// callReturnBar is the slim line shown away from a call, including the phone's
+// tabs. The call continues in its page (kept, though not shown).
 func (a *App) callReturnBar(c *ui.Context, shown model.Room) {
 	s := a.callSess
-	if s == nil || a.inCall == "" || a.inCall == shown.ID || s.wv == nil {
+	if s == nil || a.inCall == "" || a.inCall == shown.ID || (s.wv == nil && !kit.Compact(c)) {
 		return
 	}
 	p := kit.Of(c)
@@ -404,23 +425,29 @@ func (a *App) callReturnBar(c *ui.Context, shown model.Room) {
 	})
 }
 
+// callHeightLimits bounds the panel before it is built, including on the first
+// frame after switching from the narrow shell to the wide one.
+func callHeightLimits(c *ui.Context) (minH, maxH float32) {
+	_, h := c.Size()
+	if kit.PhoneOS() {
+		top, _, bottom, _ := c.SafeArea()
+		return 2 * kit.TouchTarget, max(2*kit.TouchTarget, h-top-bottom-4*kit.TouchTarget)
+	}
+	return 120, max(160, h-260) // the header and a few messages stay
+}
+
 // callGrip is the thin bar under the call page: dragged up or down it makes the
 // page smaller or bigger (a double click puts it back). It is a sibling of the
 // page, not a wrapper, so the page is laid out and hit as a plain box.
-func (a *App) callGrip(c *ui.Context) {
+func (a *App) callGrip(c *ui.Context, height, minH, maxH float32) {
 	p := kit.Of(c)
-	_, h := c.Size()
-	maxH := h - 260 // the header and a few messages stay
-	if maxH < 160 {
-		maxH = 160
-	}
 	grip := ui.ButtonBase(c.Key("callgrip")).Height(10).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		Cursor(ui.CursorResizeNS).Label("Resize the call")
 	if _, dy, ok := grip.Dragged(); ok {
-		a.callHeight = min(max(a.callHeight+dy, 120), maxH)
+		a.callHeight = min(max(height+dy, minH), maxH)
 	}
 	if grip.DoubleClicked() {
-		a.callHeight = min(440, maxH)
+		a.callHeight = 440
 	}
 	grip.Children(func() {
 		col := p.Border
@@ -429,7 +456,6 @@ func (a *App) callGrip(c *ui.Context) {
 		}
 		ui.Box(c).Size(40, 3).Radius(kit.RadiusFull).Background(col)
 	})
-	a.callHeight = min(max(a.callHeight, 120), maxH) // a smaller window takes it down too
 }
 
 // leaveGrace is how long the page gets to leave the call by itself before it

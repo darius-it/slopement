@@ -1,36 +1,50 @@
 package kit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
 
-// StatusCloud is a status as the small thought cloud of the chat list's mini
-// pictures, but always open: the emoji and the words in one line, with the two
-// dots that trail down to whoever thinks it (below and to the left). It is a
-// button: a press asks to edit the status. It returns the cloud, whose Clicked
-// the caller reads; the caller places it (it takes its own size).
-func StatusCloud(c *ui.Context, s Status) ui.Element {
-	p := Of(c)
-	words := statusWords(s)
-	cloud := ui.ButtonBase(c.Key("status-cloud")).Height(20).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Start).
-		Border(1, p.Border).Shadow(0, 2, 6, -2, p.Shadow).Label("Edit your status: " + words)
-	bg := p.Raised
-	if cloud.Hovered() {
-		bg = p.Hover
+	"github.com/egoist/mygo/ui"
+	"github.com/rivo/uniseg"
+)
+
+// StatusMark is the first whole emoji for a small status badge. Keep the
+// original status intact for labels and editing.
+func StatusMark(emoji string) string {
+	mark, _, _, _ := uniseg.FirstGraphemeClusterInString(emoji, -1)
+	return mark
+}
+
+// StatusFooterDetails gives the identity trigger the unabridged status for
+// its accessible description and tooltip.
+func StatusFooterDetails(s Status, now time.Time) string {
+	if !s.Set(now) {
+		return "Set a status"
 	}
-	cloud.Background(bg)
-	cloud.Children(func() {
-		if s.Emoji != "" {
-			ui.Box(c.Key("slot")).Size(18, 18).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, s.Emoji).FontSize(11)
+	text := statusWords(s)
+	if !s.Until.IsZero() {
+		text += " · Until " + untilText(s.Until.Local(), now)
+	}
+	return text
+}
+
+// StatusFooter draws the compact second line of the Rail account button.
+func StatusFooter(c *ui.Context, s Status, now time.Time) {
+	p := Of(c)
+	title := "Set a status"
+	active := s.Set(now)
+	if active {
+		title = s.Text
+		if title == "" {
+			title = "Edit status"
+		}
+	}
+	ui.Row(c).MinWidth(0).Gap(S1).AlignItems(ui.Center).Children(func() {
+		if active && s.Emoji != "" {
+			ui.Box(c).Size(14, 14).Shrink(0).Center().Clip().AccessHidden(true).Children(func() {
+				ui.Text(c, StatusMark(s.Emoji)).FontSize(SizeCaption).SingleLine()
 			})
 		}
-		if s.Text != "" {
-			ui.Text(c, s.Text).FontSize(SizeCaption).TextColor(p.Text).SingleLine().Shrink(1).MaxWidth(190).
-				Margin(0, S2, 0, 2).AccessHidden(true) // the button's label reads it already
-		}
-		for i, d := range []struct{ x, y, s float32 }{{3, 22, 4}, {-1, 27, 3}} {
-			ui.Box(c.Key(i)).Size(d.s, d.s).Radius(RadiusFull).Background(p.Raised).Border(1, p.Border).
-				Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Left(d.x).Top(d.y)
-		}
+		ui.Text(c, title).Grow(1).MinWidth(0).FontSize(SizeSmall).TextColor(p.TextMuted).
+			SingleLine().Ellipsis("…").AccessHidden(true)
 	})
-	return cloud
 }

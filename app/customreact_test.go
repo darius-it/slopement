@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -67,11 +68,11 @@ func TestCustomEmojiReactionShowsAPicture(t *testing.T) {
 	}
 	found := false
 	for _, acc := range tt.AccessAll() {
-		if acc.Name == "Custom emoji 1" {
+		if strings.HasPrefix(acc.Name, "Custom emoji 1: Robin Ellis — ") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("no reaction named \"Custom emoji 1\"")
+		t.Fatal("custom emoji reaction did not identify the count and reactor")
 	}
 }

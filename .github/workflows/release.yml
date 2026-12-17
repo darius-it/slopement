@@ -145,7 +145,7 @@ jobs:
             "$out/slopement-x86_64.AppImage"
       # Arch Linux: mygo writes a PKGBUILD next to each Linux archive, with the
       # archive and the icons as local files. Here its sources point at this
-      # release's files (the checksums stay right: they are the same files), so
+      # release's files (the checksums stay right: only the names change), so
       # one download builds and installs it:
       #   curl -LO <release>/PKGBUILD && makepkg -si
       - name: Make the Arch Linux PKGBUILDs
@@ -153,18 +153,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9A-Za-z._+-]+$ ]] || { echo 'Invalid release tag'; exit 1; }
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           mkdir -p build/arch
           for pair in amd64:PKGBUILD arm64:PKGBUILD-aarch64; do
             arch="${pair%%:*}"; name="${pair##*:}"
             src="build/linux-${arch}/PKGBUILD"
             test -f "$src" || { echo "no PKGBUILD for linux/${arch}"; exit 1; }
-            # Only the source=(...) line: every quoted file in it becomes a URL.
-            sed -E "/^source=/ s#'([^']+)'#'${base}/\1'#g" "$src" > "build/arch/${name}"
+            # Version the icon filenames so makepkg cannot reuse stale files
+            # from the same build directory or a shared SRCDEST.
+            sed -E "s#slopement-(256x256|512x512)\.png#slopement-${TAG}-\1.png#g; /^source=/ s#'([^']+)'#'${base}/\1'#g" \
+              "$src" > "build/arch/${name}"
             grep -q "^source=.*${base}" "build/arch/${name}"
           done
           # The icons the PKGBUILDs install (the same files for both).
-          cp build/linux-amd64/slopement-256x256.png build/linux-amd64/slopement-512x512.png build/arch/
+          for size in 256x256 512x512; do
+            cmp "build/linux-amd64/slopement-${size}.png" "build/linux-arm64/slopement-${size}.png"
+            cp "build/linux-amd64/slopement-${size}.png" "build/arch/slopement-${TAG}-${size}.png"
+          done
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}

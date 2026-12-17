@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,6 +125,37 @@ func TestFetchPresenceAtStart(t *testing.T) {
 	}
 }
 
+func TestForbiddenContactDoesNotStopReadingPresence(t *testing.T) {
+	const (
+		me      = "@me:example.org"
+		visible = "@visible:example.org"
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+me+"/status"):
+			_, _ = w.Write([]byte(`{"presence":"online","status_msg":"At my desk"}`))
+		case strings.HasSuffix(r.URL.Path, "/"+visible+"/status"):
+			_, _ = w.Write([]byte(`{"presence":"online","status_msg":"Out for lunch"}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"errcode":"M_FORBIDDEN","error":"You are not allowed to see their presence."}`))
+		}
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, me, "token")
+	s.rooms["!denied"] = &room{id: "!denied", dm: true, partner: "@hidden:elsewhere.org"}
+	s.rooms["!visible"] = &room{id: "!visible", dm: true, partner: visible}
+	s.fetchPresence(t.Context())
+	if got := s.Me().Status.Text; got != "At my desk" {
+		t.Fatalf("a different user's visibility refusal hid my status: %q", got)
+	}
+	if p, ok := s.Person(visible); !ok || p.Status.Text != "Out for lunch" {
+		t.Fatalf("a different user's visibility refusal blocked a visible person's status: %+v", p.Status)
+	}
+}
+
 // The user's own status shows at once and goes out as the presence's status
 // message; one with an end time clears itself.
 func TestSetStatus(t *testing.T) {
@@ -179,6 +211,179 @@ func TestSetStatus(t *testing.T) {
 		p := presence()
 		return len(p) >= 3 && !strings.Contains(p[len(p)-1], "break")
 	})
+}
+
+func TestStatusWithoutEmojiPublishesPresence(t *testing.T) {
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/presence/@me:example.org/status") {
+			var req mautrix.ReqPresence
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			got <- req.StatusMsg
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.SetStatus(model.Status{Text: "Heads down"})
+	select {
+	case msg := <-got:
+		if msg != "Heads down" {
+			t.Fatalf("presence status = %q", msg)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no presence update")
+	}
+}
+
+func TestClearStatusWinsOverEarlierSave(t *testing.T) {
+	type statusWrite struct {
+		endpoint string
+		active   bool
+	}
+	oldStarted := make(chan string, 2)
+	releaseOld := make(chan struct{})
+	committed := make(chan statusWrite, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Message string `json:"status_msg"`
+			Text    string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		active := body.Message != "" || body.Text != ""
+		endpoint := "presence"
+		if strings.HasSuffix(r.URL.Path, "/account_data/"+statusData) {
+			endpoint = "account data"
+		}
+		if active {
+			oldStarted <- endpoint
+			<-releaseOld
+		}
+		committed <- statusWrite{endpoint, active}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	release := sync.OnceFunc(func() { close(releaseOld) })
+	defer release()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.SetStatus(model.Status{Text: "Old status"})
+	for range 2 {
+		select {
+		case <-oldStarted:
+		case <-time.After(time.Second):
+			t.Fatal("original status did not reach both endpoints")
+		}
+	}
+	s.SetStatus(model.Status{})
+	latest := map[string]bool{}
+	wait := time.After(200 * time.Millisecond)
+	count := 4
+waitBeforeRelease:
+	for count > 2 {
+		select {
+		case write := <-committed:
+			latest[write.endpoint] = write.active
+			count--
+		case <-wait:
+			break waitBeforeRelease
+		}
+	}
+	release()
+	for range count {
+		select {
+		case write := <-committed:
+			latest[write.endpoint] = write.active
+		case <-time.After(time.Second):
+			t.Fatal("status writes did not finish")
+		}
+	}
+	if len(latest) != 2 || latest["presence"] || latest["account data"] {
+		t.Fatalf("an older save restored a cleared status: %v", latest)
+	}
+}
+
+func TestDelayedEmptyPresenceKeepsNewStatusAndExpiry(t *testing.T) {
+	started := make(chan struct{})
+	releasePut := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/presence/") {
+			close(started)
+			<-releasePut
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	defer close(releasePut)
+	s, _ := testSynced()
+	s.savedStatus = model.Status{Text: "Old"}
+	s.setPresence(s.me.ID, "Me", model.Online, "Old", 0)
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	want := model.Status{Text: "New", Until: time.Now().Add(time.Hour)}
+	s.SetStatus(want)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("new status did not reach the server")
+	}
+	s.setPresence(s.me.ID, "Me", model.Online, "", 0)
+	s.onStatusData(t.Context(), &event.Event{Content: event.Content{VeryRaw: json.RawMessage(`{"text":"Old"}`)}})
+	if got := s.Me().Status; got != want {
+		t.Errorf("an older presence update replaced the new status: %+v", got)
+	}
+	s.setPresence(s.me.ID, "Me", model.Online, "New", 0)
+	if got := s.Me().Status; got != want {
+		t.Fatalf("the new status echo lost the selected expiry: %+v", got)
+	}
+	s.setPresence(s.me.ID, "Me", model.Online, "", 0)
+	if s.Me().Status.Set(time.Now()) {
+		t.Fatal("a clear from another client was ignored after the new status was confirmed")
+	}
+}
+
+func TestStartupStatusDoesNotPublishBeforeOwnPresence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		until time.Duration
+	}{{"active", time.Hour}, {"expired", -time.Hour}} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes := make(chan string, 4)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPut {
+					writes <- r.URL.Path
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			s, _ := testSynced()
+			s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+			content, err := json.Marshal(storedStatus{Text: "Old local status", Until: time.Now().Add(tc.until).UnixMilli()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.onStatusData(t.Context(), &event.Event{Content: event.Content{VeryRaw: content}})
+			s.setPresence(s.me.ID, "Me", model.Online, "Set from another client", 0)
+			if got := s.Me().Status.Text; got != "Set from another client" {
+				t.Fatalf("wrong status after loading own presence: %q", got)
+			}
+			select {
+			case path := <-writes:
+				t.Fatalf("startup published without observing a matching or empty status: %s", path)
+			case <-time.After(150 * time.Millisecond):
+			}
+		})
+	}
 }
 
 // A restart: the server's copy of the user's status has no end time, and may

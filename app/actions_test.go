@@ -1,8 +1,9 @@
 package app
 
 import (
+	"slices"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,32 +14,35 @@ import (
 // actSource records the actions asked of it.
 type actSource struct {
 	timeline
-	edits   [][3]string
-	redacts []string
-	pins    map[string]bool
+	edits    [][3]string
+	redacts  []string
+	pins     map[string]bool
+	pinOrder []string
 }
 
-func (s *actSource) Edit(room, event, text string) { s.edits = append(s.edits, [3]string{room, event, text}) }
-func (s *actSource) Redact(room, event string)     { s.redacts = append(s.redacts, event) }
+func (s *actSource) Edit(room, event, text string) {
+	s.edits = append(s.edits, [3]string{room, event, text})
+}
+func (s *actSource) Redact(room, event string) { s.redacts = append(s.redacts, event) }
 func (s *actSource) Pin(room, event string, on bool) {
 	if s.pins == nil {
 		s.pins = map[string]bool{}
 	}
 	if on {
+		if !s.pins[event] {
+			s.pinOrder = append(s.pinOrder, event)
+		}
 		s.pins[event] = true
 	} else {
 		delete(s.pins, event)
+		if i := slices.Index(s.pinOrder, event); i >= 0 {
+			s.pinOrder = slices.Delete(s.pinOrder, i, i+1)
+		}
 	}
 }
 func (s *actSource) IsPinned(room, event string) bool { return s.pins[event] }
 func (s *actSource) Pinned(room string) []string {
-	var out []string
-	for _, e := range s.tl {
-		if s.pins[e.ID] {
-			out = append(out, e.ID)
-		}
-	}
-	return out
+	return slices.Clone(s.pinOrder)
 }
 
 func actApp(t *testing.T) (*App, *actSource, model.Room) {
@@ -115,13 +119,12 @@ func TestEditFlow(t *testing.T) {
 	}
 }
 
-// Pins: chosen from the menu, shown in a bar under the header, which goes
-// to the message and on to the next.
+// The banner uses pin order, not the time of the pinned message.
 func TestPinBar(t *testing.T) {
 	a, src, room := actApp(t)
 	tl := src.tl
-	a.messageChoice(room.ID, tl[3], kit.MsgPin)
 	a.messageChoice(room.ID, tl[20], kit.MsgPin)
+	a.messageChoice(room.ID, tl[3], kit.MsgPin)
 	if !src.pins[tl[3].ID] || !src.pins[tl[20].ID] {
 		t.Fatalf("pins = %v", src.pins)
 	}
@@ -131,20 +134,74 @@ func TestPinBar(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 1100, 700)
 	settle(tt)
-	// No bar under the header: pins live in the panel behind the pin button.
-	if tt.HasText("Go to pinned message") || tt.HasText("Pinned 1 of 2") {
-		t.Fatal("a pin bar is still drawn under the header")
+	snap(t, "latest-pin-wide", tt)
+	if err := tt.Click("Go to pinned message: message number 3"); err != nil {
+		t.Fatalf("latest pin is not reachable: %v", err)
+	}
+	settle(tt)
+	if a.flash != tl[3].ID {
+		t.Fatalf("the banner went to %q, want %q", a.flash, tl[3].ID)
 	}
 	if len(a.pinnedEvents(room.ID)) != 2 {
 		t.Fatalf("pinned events = %d", len(a.pinnedEvents(room.ID)))
 	}
 
 	a.messageChoice(room.ID, tl[3], kit.MsgUnpin)
+	tt.SetSize(390, 700)
+	a.pushed = true
+	settle(tt)
+	snap(t, "latest-pin-compact", tt)
+	if err := tt.Click("Go to pinned message: message number 20"); err != nil {
+		t.Fatalf("compact room did not show the remaining pin: %v", err)
+	}
 	a.messageChoice(room.ID, tl[20], kit.MsgUnpin)
 	if len(a.pinnedEvents(room.ID)) != 0 {
 		t.Fatal("still pinned after Unpin")
 	}
-	_ = time.Second
+}
+
+func TestPinPreviewDoesNotRevealSpoilers(t *testing.T) {
+	for _, ev := range []model.Event{
+		{Body: "before ||private text|| after"},
+		{Formatted: `<span data-mx-spoiler>private text</span>`},
+		{Body: "private text", Media: []model.Media{{Spoiler: true}}},
+	} {
+		if text := pinText(ev); strings.Contains(text, "private text") {
+			t.Fatalf("pin preview revealed a spoiler: %q", text)
+		}
+	}
+}
+
+func TestPinsShortcut(t *testing.T) {
+	a, _, _ := actApp(t)
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelPins || !tt.HasText("Nothing pinned yet") {
+		t.Fatal("pins shortcut did not show the current chat's pins")
+	}
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone || tt.HasText("Nothing pinned yet") {
+		t.Fatal("pressing the pins shortcut again did not close pins")
+	}
+	tt.Key(ui.Cmd, ui.KeyI)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone || !a.unreadPopup.open {
+		t.Fatal("the pins shortcut leaked through the Inbox popup")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	a.view = viewPeople
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone {
+		t.Fatal("pins shortcut changed the panel while the chat was hidden")
+	}
 }
 
 // The pins panel (the pin button beside call and search) lists what is

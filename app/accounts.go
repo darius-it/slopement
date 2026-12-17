@@ -177,7 +177,7 @@ func (a *App) removeAccountDialog(c *ui.Context) {
 	user := a.removing
 	if done, yes := kit.Confirm(c, &a.removeAccount, kit.ConfirmSpec{
 		Title:   "Log out of " + user + "?",
-		Body:    "It is signed out on this device. Its messages stay on the server, and you can sign in again later.",
+		Body:    "Signs you out on this device only. This does not revoke your server session. Your messages stay on the server, and you can sign in again later.",
 		Confirm: "Log out", Danger: true,
 	}); done {
 		if yes {

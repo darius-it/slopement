@@ -266,6 +266,46 @@ func TestJumpToLatest(t *testing.T) {
 	}
 }
 
+func TestEscapeJumpsToLatestAfterCancelingReply(t *testing.T) {
+	a := testApp()
+	room, tl := longTimeline(a, 200)
+	a.src = timeline{a.src, tl}
+	a.open(room.ID)
+	tt := ui.NewTester(a.View, 1200, 800)
+	settle(tt)
+	a.listState(room.ID).ScrollTo(0, ui.Start)
+	settle(tt)
+	a.messageAct(room.ID, tl[0], nil, kit.MessageAction{Reply: true, OpenMedia: -1, Vote: -1})
+	settle(tt)
+	if a.draft(room.ID).Reply == nil || tt.HasText("the answer to that") {
+		t.Fatal("expected a reply to an older message")
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.draft(room.ID).Reply != nil {
+		t.Fatal("Escape did not cancel the reply")
+	}
+	if tt.HasText("the answer to that") {
+		t.Fatal("canceling the reply also jumped to the last message")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if !tt.HasText("the answer to that") {
+		t.Fatal("Escape did not jump to the last message")
+	}
+
+	a.listState(room.ID).ScrollTo(0, ui.Start)
+	settle(tt)
+	a.switcher.Open = true
+	settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.switcher.Open || tt.HasText("the answer to that") {
+		t.Fatal("Escape should dismiss the switcher without jumping")
+	}
+}
+
 // pagedSource holds the newest `held` of a timeline and pages older ones
 // in only when told a page landed: as the Matrix layer does, LoadOlder is
 // a no-op while a page is on its way.

@@ -17,8 +17,10 @@ type rmSource struct {
 	specs                                        []model.RoomSpec
 	invites                                      []model.Invite
 	dir                                          []model.PublicRoom
+	directories                                  [][2]string
 	people                                       []model.Person
 	searches                                     []string
+	searchPeople                                 func(string, func([]model.Person, string))
 	failJoin                                     string
 }
 
@@ -40,9 +42,16 @@ func (s *rmSource) Invite(room, who string, done func(string)) {
 }
 func (s *rmSource) SearchPeople(q string, done func([]model.Person, string)) {
 	s.searches = append(s.searches, q)
+	if s.searchPeople != nil {
+		s.searchPeople(q, done)
+		return
+	}
 	done(s.people, "")
 }
-func (s *rmSource) PublicRooms(q, _ string, done func([]model.PublicRoom, string)) { done(s.dir, "") }
+func (s *rmSource) PublicRooms(q, server string, done func([]model.PublicRoom, string)) {
+	s.directories = append(s.directories, [2]string{q, server})
+	done(s.dir, "")
+}
 func (s *rmSource) Invites() []model.Invite                                        { return s.invites }
 func (s *rmSource) AcceptInvite(room string, done func(string, string)) {
 	s.accepted = append(s.accepted, room)
@@ -161,6 +170,53 @@ func TestExploreDialog(t *testing.T) {
 	}
 }
 
+func TestExploreSearchesRemoteDirectory(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, rs := rmApp(t)
+	a.openRooms(2, 0)
+	tt := ui.NewTester(a.View, 1100, 800)
+	settle(tt)
+	typeIn := func(label, text string) {
+		t.Helper()
+		for _, node := range tt.AccessAll() {
+			if node.Name == label && node.Role == ui.RoleTextField && !node.Offscreen {
+				tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+				tt.Type(text)
+				settle(tt)
+				return
+			}
+		}
+		t.Fatalf("no visible text field named %q", label)
+	}
+	typeIn("Directory server (optional)", "Example.ORG:8448")
+	typeIn("Search the directory", "book club")
+	rs.dir = []model.PublicRoom{{ID: "!aBc_dEf-01", Name: "Book club", Members: 9}}
+	settle(tt)
+	if err := tt.Click("Search"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := rs.directories[len(rs.directories)-1]; got != [2]string{"book club", "Example.ORG:8448"} {
+		t.Fatalf("wrong directory request: %q, all requests: %v", got, rs.directories)
+	}
+	if !tt.HasText("Listed on Example.ORG:8448") {
+		t.Fatal("the result did not show which directory listed it")
+	}
+	snap(t, "remote-room-directory", tt)
+	tt.SetSize(390, 665)
+	settle(tt)
+	if !tt.HasText("Listed on Example.ORG:8448") {
+		t.Fatal("the compact result lost its directory label")
+	}
+	snap(t, "compact-remote-room-directory", tt)
+	if err := tt.Click("Join Book club"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rs.joined) != 1 || rs.joined[0] != "matrix:roomid/aBc_dEf-01?via=Example.ORG%3A8448" {
+		t.Fatalf("join lost the opaque room ID or directory server: %v", rs.joined)
+	}
+}
+
 // Invitations show above the chats; Accept joins and opens; Decline turns
 // down.
 func TestInvitationsSection(t *testing.T) {
@@ -231,5 +287,89 @@ func TestInviteAndAddPerson(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("Start a chat") {
 		t.Fatal("Add person is not a chat starter")
+	}
+}
+
+func TestInviteDoesNotOfferResultsFromPreviousSearch(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, src := rmApp(t)
+	var finishBob func([]model.Person, string)
+	src.searchPeople = func(q string, done func([]model.Person, string)) {
+		switch q {
+		case "ali":
+			done([]model.Person{{ID: "@alice:example.org", Name: "Alice"}}, "")
+		case "bob":
+			finishBob = done
+		}
+	}
+	a.openInvite("!crit")
+	tt := ui.NewTester(a.View, 1100, 800)
+	settle(tt)
+	tt.Type("ali")
+	settle(tt)
+	if !tt.HasText("Alice") {
+		t.Fatal("first search did not show Alice")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("bob")
+	settle(tt)
+	if finishBob == nil {
+		t.Fatalf("second search was not started: %v", src.searches)
+	}
+	if err := tt.Click("Invite"); err == nil || len(src.invited) != 0 {
+		t.Fatalf("previous search still has an active Invite button: %v, sent %v", err, src.invited)
+	}
+	finishBob([]model.Person{{ID: "@bob:example.org", Name: "Bob"}}, "")
+	settle(tt)
+	if err := tt.Click("Invite"); err != nil {
+		t.Fatal(err)
+	}
+	if len(src.invited) != 1 || src.invited[0] != "!crit @bob:example.org" {
+		t.Fatalf("expected only a Bob invite, got %v", src.invited)
+	}
+}
+
+func TestPhoneRoomOptionsOpensInvite(t *testing.T) {
+	a, _ := rmApp(t)
+	a.open("!crit")
+	tt := ui.NewTester(a.View, 390, 844)
+	settle(tt)
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Invite people"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !a.inv.Sheet.Open || a.inv.Room != "!crit" || a.roomSheet.Open {
+		t.Fatalf("room options did not open the invite sheet for the room: %+v", a.inv)
+	}
+	snap(t, "phone-room-invite", tt)
+}
+
+func TestCreateRoomFromCommunityMenu(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, rs := rmApp(t)
+	cm := a.communities()[0]
+	tt := ui.NewTester(a.View, 1200, 800)
+	settle(tt)
+	x, y := centerOf(t, tt, cm.Name)
+	tt.RightClickAt(x, y)
+	if err := tt.ChooseMenuItem("Create room here…"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Create a room in " + cm.Name) {
+		t.Fatal("dialog did not identify the target community")
+	}
+	snap(t, "create-room-in-space", tt)
+	a.rd.Name = "Book club"
+	settle(tt)
+	if err := tt.Click("Create room"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rs.specs) != 1 || rs.specs[0].ParentSpace != cm.ID || rs.specs[0].Space {
+		t.Fatalf("create specs: %+v", rs.specs)
 	}
 }

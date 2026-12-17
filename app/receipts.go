@@ -50,6 +50,7 @@ func delivered(ev model.Event) bool { return !ev.Pending && !ev.Failed }
 func (a *App) receiptStateOf(room string) (st receiptState) {
 	me := a.src.Me().ID
 	evs := a.src.Timeline(room)
+	inlineReplies := !a.threadsOn()
 	// Where each other person is: the furthest event their receipt names (with
 	// the setting on), or that they wrote (setting or not).
 	place := map[string]int{}
@@ -62,7 +63,7 @@ func (a *App) receiptStateOf(room string) (st receiptState) {
 		}
 	}
 	own := func(ev model.Event) bool {
-		return ev.Sender == me && ev.Kind != model.EventSystem && delivered(ev)
+		return ev.Sender == me && ev.Kind != model.EventSystem && delivered(ev) && (inlineReplies || ev.ThreadRoot == "")
 	}
 	lastOwn := -1
 	for i, ev := range evs {

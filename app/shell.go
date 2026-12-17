@@ -43,53 +43,76 @@ func (a *App) glass(c *ui.Context) bool {
 	return a.prefs.glass != glassOff && a.theme == 0 && c.Vibrancy()
 }
 
-// desktop is the wide layout: the navigation of the layout chosen, then
-// the main area, then the side panel.
+const desktopRoomWidth = 440 // space for the message field and its controls
+
+// desktop gives the chat priority over the navigation list and only docks
+// the room panel if it fits beside both.
 func (a *App) desktop(c *ui.Context) {
-	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		switch a.nav.Resolve(false) {
+	w, _ := c.Size()
+	nav := a.nav.Resolve(false)
+	listWidth := float32(0)
+	if nav == kit.NavRail {
+		w -= kit.RailWidth
+	}
+	if a.sidebar {
+		switch nav {
 		case kit.NavTabs:
-			if a.sidebar {
-				a.tabsColumn(c)
+			listWidth = 300
+		case kit.NavInbox:
+			listWidth = 340
+		default:
+			// Keep the chat list and its controls in place when the main pane changes.
+			listWidth = min(288, max(216, w-desktopRoomWidth))
+		}
+		if nav != kit.NavRail && a.view == viewRoom {
+			listWidth = min(listWidth, max(216, w-desktopRoomWidth))
+		}
+	}
+	dockPanel := w-listWidth >= desktopRoomWidth+sidePanelWidth(a.panel)
+	// Keep Start a chat in the title row when the contact filters need more room.
+	const peopleHeaderMinWidth = 600
+	narrowPeople := w-listWidth < peopleHeaderMinWidth
+	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		switch nav {
+		case kit.NavTabs:
+			if listWidth > 0 {
+				a.tabsColumn(c, listWidth)
 			}
 		case kit.NavInbox:
-			if a.sidebar {
-				a.inboxColumn(c, 340)
+			if listWidth > 0 {
+				a.inboxColumn(c, listWidth)
 			}
 		default:
-			a.rail(c)
-			// Settings takes the room beside the rail: no Chats column.
-			if a.sidebar && a.view != viewSettings {
-				a.railColumn(c)
-			}
+			a.railSidebar(c, listWidth)
 		}
-		a.main(c, false)
-		if a.nav.Resolve(false) == kit.NavRail {
-			a.statusBubble(c) // last: it floats over the lower left
-		}
+		a.main(c, dockPanel, narrowPeople)
 	})
 }
 
-// main is the main area: the open room (with its side panel), People or
-// Settings. back adds a back button (phones).
-func (a *App) main(c *ui.Context, back bool) {
+// main is the desktop's open room, People, Settings, or search.
+func (a *App) main(c *ui.Context, dockPanel, narrowPeople bool) {
 	p := kit.Of(c)
 	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Background(p.Bg).Children(func() {
 		switch a.view {
 		case viewPeople:
-			a.peopleView(c, back)
+			a.peopleView(c, false, narrowPeople)
 		case viewSettings:
-			a.settingsView(c, back)
+			a.settingsView(c, false)
 		case viewSearch:
-			a.searchView(c, back)
+			a.searchView(c, false)
 		default:
-			if _, ok := a.src.Room(a.room); !ok {
+			r, ok := a.roomByID(a.room)
+			if !ok {
 				a.emptyMain(c)
 				return
 			}
-			a.roomView(c, back)
-			if !back && a.panel != panelNone {
-				a.sidePanel(c)
+			a.roomView(c, false)
+			if a.panel != panelNone {
+				if dockPanel {
+					a.sidePanel(c, r)
+				} else {
+					a.roomPanelDialog(c, r)
+				}
 			}
 		}
 	})
@@ -167,6 +190,8 @@ func (a *App) placeName() string {
 		return "People"
 	case viewSettings:
 		return "Settings"
+	case viewUnreadInbox:
+		return "Inbox"
 	}
 	if r, ok := a.roomByID(a.room); ok {
 		if cm, ok := a.communityOf(r.Community); ok {
@@ -192,15 +217,15 @@ func listHeader(c *ui.Context, title string, action *ui.SVG, label string) (pres
 
 // rail is the Rail layout's first column: Chats, then the communities, the
 // +, and the user at the foot.
-func (a *App) rail(c *ui.Context) {
+func (a *App) rail(c *ui.Context, showInbox, showAccount bool) {
 	p := kit.Of(c)
 	ui.Column(c).Width(kit.RailWidth).Shrink(0).Background(a.sideBg(c)).DragWindow().Children(func() {
-		a.railItems(c, p)
+		a.railItems(c, p, showInbox, showAccount)
 	})
 }
 
 // railItems are the rail's contents, under its top strip.
-func (a *App) railItems(c *ui.Context, p *kit.Palette) {
+func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bool) {
 	ui.Column(c).Grow(1).Padding(kit.S2, 0, kit.S3, 0).Gap(kit.S2).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		mentions := 0
 		for _, r := range a.roomList() {
@@ -209,19 +234,33 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette) {
 			}
 		}
 		if kit.RailItem(c, kit.RailItemData{ID: "chats", Name: "Chats", Icon: kit.IconMessage, Mention: mentions},
-			a.community == "" && a.view != viewSettings).Clicked() {
+			a.community == "").Clicked() {
 			a.community = ""
 			a.view = viewRoom
 		}
+		if showInbox {
+			ui.Row(c).Justify(ui.Center).Children(func() { a.badgedInboxButton(c) })
+		}
 		kit.RailDivider(c)
 		comms := a.communities()
-		for i, cm := range comms {
+		a.railLS.Key = func(i int) any {
+			if i < len(comms) {
+				return comms[i].ID
+			}
+			return "add-space"
+		}
+		ui.List(c.Key("rail-communities"), &a.railLS, len(comms)+1, func(i int) {
+			if i == len(comms) {
+				a.railAdd(c)
+				return
+			}
+			cm := comms[i]
 			if i > 0 && comms[i-1].Favourite && !cm.Favourite {
 				kit.RailDivider(c) // favourites above the rest
 			}
 			unread, ment := a.communityCounts(cm)
 			item := kit.RailItem(c, kit.RailItemData{ID: cm.ID, Name: cm.Name, Unread: unread, Mention: ment, Avatar: kit.AvatarSpec{Image: a.avatarPic(cm.Avatar)}},
-				a.community == cm.ID && a.view != viewSettings)
+				a.community == cm.ID)
 			kit.ContextMenu(c, item, func(m *ui.Menu) { a.communityMenu(cm, m) })
 			// Drag a community to where it should be on the rail.
 			a.reorderable(c, item, cm)
@@ -229,34 +268,27 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette) {
 				a.community = cm.ID
 				a.view = viewRoom
 			}
+		}).Grow(1).MinHeight(0).Gap(kit.S2).Scrollbars(false)
+		if showAccount {
+			ui.Column(c).Shrink(0).AlignItems(ui.Center).Gap(kit.S2).Children(func() {
+				a.railSettings(c, true)
+				a.meButton(c, 32, true)
+			})
 		}
-		var add kit.RailAddAction
-		kit.RailAdd(c, &add)
-		switch add {
-		case kit.RailAddCreate: // a community
-			a.openRooms(1, 2)
-		case kit.RailAddJoin:
-			a.openRooms(0, 0)
-		case kit.RailAddExplore:
-			a.openRooms(2, 0)
-		}
-		ui.Spacer(c)
-		ui.Column(c).AlignItems(ui.Center).Gap(kit.S2).Children(func() {
-			// Settings toggles: a second click goes back.
-			set := kit.IconButtonSide(c, kit.Ghost, kit.IconSettings, "Settings").AccessSelected(a.view == viewSettings)
-			if a.view == viewSettings {
-				set.Background(p.AccentSubtle)
-			}
-			if set.Clicked() {
-				if a.view == viewSettings {
-					a.view = viewRoom
-				} else {
-					a.view = viewSettings
-				}
-			}
-			a.meButton(c, 32, true)
-		})
 	})
+}
+
+func (a *App) railAdd(c *ui.Context) {
+	var add kit.RailAddAction
+	kit.RailAdd(c, &add)
+	switch add {
+	case kit.RailAddCreate:
+		a.openRooms(1, 2)
+	case kit.RailAddJoin:
+		a.openRooms(0, 0)
+	case kit.RailAddExplore:
+		a.openRooms(2, 0)
+	}
 }
 
 // meButton is the user's avatar: it opens the account menu. With emoji, their
@@ -271,18 +303,15 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 	// Built in the quiet menu theme: the menu it opens highlights its rows
 	// in the hover gray, not the accent fill, which drowned the account
 	// rows' pictures and Log out buttons.
-	bubble := emoji && a.prefs.statusBubble && me.Status.Set(a.now) // the status in a bubble beside the picture
 	ui.Themed(c, kit.QuietMenuTheme(c)).Background(ui.Transparent).Shrink(0).Children(func() {
 		b := ui.ButtonBase(c.Key("me")).Radius(kit.RadiusFull).Label("Account menu")
 		kit.Pressable(b)
-		if !bubble {
-			kit.SideTooltip(c, b, tip) // the rail's bottom: beside it, to the right
-		}
+		kit.SideTooltip(c, b, tip) // the rail's bottom: beside it, to the right
 		b.Children(func() {
 			kit.Avatar(c, a.avatar(me, size))
-			if emoji && !bubble && me.Status.Set(a.now) {
+			if emoji && me.Status.Emoji != "" && me.Status.Set(a.now) {
 				ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(4).Left(-4).PassThrough().Children(func() {
-					ui.Text(c, me.Status.Emoji).FontSize(12)
+					ui.Text(c, kit.StatusMark(me.Status.Emoji)).FontSize(12).SingleLine()
 				})
 			}
 		})
@@ -291,58 +320,35 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 	})
 }
 
-// statusBubble is the user's status as a speech bubble beside their picture, at
-// the foot of the rail: the emoji and the words, kept there, and a press edits
-// it (Settings → Appearance turns it on). It floats over the window's lower left
-// (absolute, so the narrow rail does not clip it); the caller builds it last,
-// so it sits over what is beside the rail.
-func (a *App) statusBubble(c *ui.Context) {
-	me := a.src.Me()
-	if !a.prefs.statusBubble || !me.Status.Set(a.now) {
-		return
-	}
-	// The small cloud of the chat list's mini pictures, always open, up on the
-	// picture's corner with its two dots trailing down to it.
-	ui.Box(c.Key("my-status-bubble")).Absolute().Left(kit.RailWidth - 14).Bottom(kit.S3 + 36).Children(func() {
-		if kit.StatusCloud(c, status(me.Status)).Clicked() {
-			a.statusDraft.Edit(status(me.Status))
-		}
-	})
-}
-
 // communityCounts sums a community's rooms.
 func (a *App) communityCounts(cm model.Community) (unread bool, mentions int) {
 	for _, id := range a.communityRoomIDs(cm, 0) {
-		if r, ok := a.src.Room(id); ok && !r.Muted {
-			unread = unread || r.Unread > 0
-			mentions += r.Mentions
+		if r, ok := a.src.Room(id); ok {
+			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.Unread > 0)
+			if !r.Muted {
+				mentions += r.Mentions
+			}
 		}
 	}
 	return
 }
 
 // railColumn is the Rail layout's list: Chats, or the community picked.
-func (a *App) railColumn(c *ui.Context) {
+func (a *App) railColumn(c *ui.Context, width float32) {
 	p := kit.Of(c)
-	ui.Column(c).Width(288).Shrink(0).Background(a.sideBg(c)).
+	ui.Column(c).Width(width).Shrink(0).Background(a.sideBg(c)).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
+		a.railSearchRow(c, width)
 		if cm, ok := a.communityOf(a.community); ok {
-			ui.Scroll(c.Key("cm:" + cm.ID)).Grow(1).PaddingX(kit.S2).Children(func() {
+			ui.Scroll(c.Key("cm:" + cm.ID)).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
 				a.communityHome(c, cm)
 				ui.Box(c).Height(1).Background(p.Border).MarginY(kit.S1)
 				a.communityRooms(c, cm)
 			})
-			return
+		} else {
+			listHeader(c, "Chats", nil, "")
+			a.chatsListView(c, "chats", false)
 		}
-		if listHeader(c, "Chats", kit.IconPencil, "New chat") {
-			a.view = viewPeople
-		}
-		ui.Column(c).PaddingX(kit.S2).PaddingY(kit.S1).Children(func() {
-			if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Clicked() {
-				a.switcher.Toggle()
-			}
-		})
-		a.chatsListView(c, "chats", true)
 	})
 }
 
@@ -358,15 +364,18 @@ func (a *App) communityOf(id string) (model.Community, bool) {
 // ---- Tabs -----------------------------------------------------------------
 
 // tabsColumn is the Tabs layout's list: a Chats / Communities switch.
-func (a *App) tabsColumn(c *ui.Context) {
+func (a *App) tabsColumn(c *ui.Context, width float32) {
 	p := kit.Of(c)
-	ui.Column(c).Width(300).Shrink(0).Background(a.sideBg(c)).
+	ui.Column(c).Width(width).Shrink(0).Background(a.sideBg(c)).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Column(c).Padding(kit.S3).Gap(kit.S3).DragWindow().Children(func() {
 			kit.Tabs(c.Key("tabs"), &a.tab, "Chats", "Communities")
-			if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Clicked() {
-				a.switcher.Toggle()
-			}
+			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
+				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
+					a.switcher.Toggle()
+				}
+				a.inboxButton(c)
+			})
 		})
 		if a.tab == 0 {
 			a.chatsListView(c, "tab0", true)
@@ -423,9 +432,12 @@ func (a *App) inboxColumn(c *ui.Context, width float32) {
 			a.view = viewPeople
 		}
 		ui.Column(c).PaddingX(kit.S3).PaddingY(kit.S1).Gap(kit.S2).Children(func() {
-			if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Clicked() {
-				a.switcher.Toggle()
-			}
+			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
+				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
+					a.switcher.Toggle()
+				}
+				a.inboxButton(c)
+			})
 			ui.ScrollHorizontal(c.Key("chat-filters")).Gap(kit.S1).Scrollbars(false).Children(func() {
 				for i, l := range []string{"All", "People", "Communities", "Unread"} {
 					if kit.Chip(c.Key("f"+l), l, a.filter == i).Clicked() {
@@ -480,7 +492,9 @@ func (a *App) phoneLists(c *ui.Context) {
 			case a.phoneTab == 3:
 				a.settingsView(c, false)
 			case a.phoneTab == 2:
-				a.peopleView(c, false)
+				a.peopleView(c, false, false)
+			case a.phoneTab == phoneInboxTab:
+				a.unreadInboxView(c)
 			case inbox:
 				a.inboxColumn(c, 0)
 			case a.phoneTab == 1:
@@ -500,18 +514,21 @@ func (a *App) phoneLists(c *ui.Context) {
 				a.chatsListView(c, "chats", false)
 			}
 		})
-		names := []string{"Chats", "Communities", "People", "Settings"}
-		icons := []*ui.SVG{kit.IconMessage, kit.IconUsers, kit.IconUser, kit.IconSettings}
+		names := []string{"Chats", "Communities", "People", "Settings", "Inbox"}
+		icons := []*ui.SVG{kit.IconMessage, kit.IconUsers, kit.IconUser, kit.IconSettings, kit.IconInbox}
 		// What is waiting, tab by tab: so a message in a community says to look
 		// there, not only in Chats. One inbox has chats and communities together.
 		chatsN, commsN := a.tabCounts()
-		counts := []tabCount{chatsN, commsN}
+		counts := []tabCount{chatsN, commsN, {}, {}, a.inboxCount()}
 		if inbox {
 			names[0], names[1], icons[1] = "Inbox", "Calls", kit.IconPhone
-			counts = []tabCount{{chatsN.unread + commsN.unread, chatsN.mentions + commsN.mentions}}
+			counts[0], counts[1] = counts[phoneInboxTab], tabCount{}
+			names[phoneInboxTab] = "Unread"
 		}
 		if i := a.tabBar(c, names, icons, counts); i >= 0 {
-			if inbox && i == 1 {
+			if i == phoneInboxTab {
+				a.openCompactInbox()
+			} else if inbox && i == 1 {
 				a.toast = "Calls are coming soon"
 			} else {
 				a.phoneTab = i
@@ -527,7 +544,8 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 	p := kit.Of(c)
 	pressed = -1
 	ui.Row(c).Height(64).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Bg).Padding(kit.S2, 0, 0, 0).Children(func() {
-		for i, n := range names {
+		for _, i := range []int{0, 1, phoneInboxTab, 2, 3} {
+			n := names[i]
 			fg := p.TextMuted
 			if i == a.phoneTab {
 				fg = p.AccentStrong
@@ -542,19 +560,22 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 			} else if cnt.unread > 0 {
 				label += ", " + strconv.Itoa(cnt.unread) + " unread"
 			}
-			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).AccessSelected(i == a.phoneTab).Radius(kit.RadiusMd)
+			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).
+				Description(cnt.markerDescription()).AccessSelected(i == a.phoneTab).Radius(kit.RadiusMd)
 			kit.PressFill(c, tab)
 			tab.Children(func() {
 				// The count sits on the icon's top right corner, solid, so a tab
 				// with something waiting reads from the bar (Mobbin's chat apps).
 				ui.Box(c).Children(func() {
 					ui.Icon(c, icons[i]).Size(22, 22).TextColor(fg)
-					if cnt.unread > 0 || cnt.mentions > 0 {
+					if cnt.unread > 0 || cnt.mentions > 0 || cnt.marked {
 						ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(1).Left(2).PassThrough().Children(func() {
 							if cnt.mentions > 0 {
 								kit.SolidCount(c, cnt.mentions, true, p.Bg)
-							} else {
+							} else if cnt.unread > 0 {
 								kit.SolidCount(c, cnt.unread, false, p.Bg)
+							} else {
+								kit.Dot(c, false)
 							}
 						})
 					}

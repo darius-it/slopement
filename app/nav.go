@@ -44,6 +44,9 @@ func (a *App) here() place {
 // history's current one, so it adds nothing; one reached after going back
 // drops the stops that were ahead, as a browser does. Call it each frame.
 func (a *App) navTrack() {
+	if a.view == viewUnreadInbox {
+		return // the compact tab is reached through the tab bar, not desktop history
+	}
 	h := a.here()
 	n := &a.trail
 	if len(n.stops) == 0 {
@@ -81,6 +84,7 @@ func (a *App) navGo(by int) {
 			}
 		}
 		n.at = i
+		a.endUnreadReview()
 		a.view, a.community, a.settings = p.view, p.community, p.settings
 		if p.view == viewRoom && p.room != "" {
 			a.stopTyping(a.room)
@@ -92,6 +96,21 @@ func (a *App) navGo(by int) {
 		return
 	}
 }
+
+// Ctrl+L aligns left in MyGo's rich editor off macOS, and the code editor
+// uses the primary modifier with L to select a line on all desktops.
+const peopleKey = ui.KeyP
+
+var peopleMods = ui.Cmd | ui.Shift
+
+func peopleHint() string {
+	if ui.Cmd == ui.Super {
+		return "People (⇧⌘P)"
+	}
+	return "People (Ctrl+Shift+P)"
+}
+
+func (a *App) openPeople() { a.view, a.phoneTab = viewPeople, 2 }
 
 // navKeys goes back and forward for the keys that do.
 func (a *App) navKeys(c *ui.Context) {

@@ -19,6 +19,10 @@ import (
 // decrypts it when it is an encrypted one, off the UI thread; done gets
 // the plain bytes.
 func (s *Source) LoadMedia(m model.Media, done func([]byte, error)) {
+	s.LoadMediaBounded(m, 0, done)
+}
+
+func (s *Source) LoadMediaBounded(m model.Media, limit int64, done func([]byte, error)) {
 	cli := s.cli
 	if cli == nil {
 		done(nil, errors.New("not connected"))
@@ -37,10 +41,26 @@ func (s *Source) LoadMedia(m model.Media, done func([]byte, error)) {
 			data = thumbnailBytes(ctx, cli, uri, m.Square) // nil: the server would not; take the whole file
 		}
 		if data == nil {
-			if data, err = cli.DownloadBytes(ctx, uri); err != nil {
+			if limit > 0 {
+				var body io.ReadCloser
+				if resp, downloadErr := cli.Download(ctx, uri); downloadErr != nil {
+					err = downloadErr
+				} else {
+					body = resp.Body
+					defer body.Close()
+					data, err = io.ReadAll(io.LimitReader(body, limit+1))
+				}
+			} else {
+				data, err = cli.DownloadBytes(ctx, uri)
+			}
+			if err != nil {
 				done(nil, fmt.Errorf("downloading: %w", err))
 				return
 			}
+		}
+		if limit > 0 && int64(len(data)) > limit {
+			done(nil, errors.New("media exceeds playback size limit"))
+			return
 		}
 		if m.Secret != "" {
 			var info event.EncryptedFileInfo
@@ -56,6 +76,25 @@ func (s *Source) LoadMedia(m model.Media, done func([]byte, error)) {
 		done(data, nil)
 	}()
 }
+
+// NotificationThumbnail never falls back to downloading the original: a
+// slow or missing avatar should not hold up a notification.
+func (s *Source) NotificationThumbnail(url string, done func([]byte)) {
+	cli := s.cli
+	uri, err := id.ParseContentURI(url)
+	if err != nil || cli == nil {
+		done(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		data := thumbnailBytes(ctx, cli, uri, 96)
+		done(data)
+	}()
+}
+
+var _ model.NotificationThumbnailer = (*Source)(nil)
 
 // thumbnailBytes is a square, cropped thumbnail from the media repo, or
 // nil when it cannot be had.

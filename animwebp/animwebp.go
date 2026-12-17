@@ -66,6 +66,10 @@ var (
 // NewDecoder reads an animated WebP's container (not its pictures: they decode
 // as the frames come).
 func NewDecoder(data []byte) (*Decoder, error) {
+	return newDecoder(data, maxPixels)
+}
+
+func newDecoder(data []byte, pixelLimit int) (*Decoder, error) {
 	if !Animated(data) {
 		return nil, ErrNotAnimated
 	}
@@ -99,7 +103,7 @@ func NewDecoder(data []byte) (*Decoder, error) {
 		}
 		rest = rest[step:]
 	}
-	if d.w <= 0 || d.h <= 0 || d.w*d.h > maxPixels {
+	if d.w <= 0 || d.h <= 0 || d.w > pixelLimit/d.h {
 		return nil, errCorrupt
 	}
 	if len(d.frames) == 0 {
@@ -155,6 +159,9 @@ func (d *Decoder) Next() (ui.VideoFrame, error) {
 		return ui.VideoFrame{}, io.EOF
 	}
 	f := d.frames[d.next]
+	if f.x+f.w > d.w || f.y+f.h > d.h {
+		return ui.VideoFrame{}, errCorrupt
+	}
 	if d.dispose != nil { // the previous frame's place goes clear
 		draw.Draw(d.canvas, *d.dispose, image.Transparent, image.Point{}, draw.Src)
 		d.dispose = nil
@@ -180,7 +187,12 @@ func (d *Decoder) Next() (ui.VideoFrame, error) {
 // FirstFrame is the picture the animation starts with, as its own image (for a
 // still, a thumbnail, or a player paused).
 func FirstFrame(data []byte) (image.Image, error) {
-	d, err := NewDecoder(data)
+	return FirstFrameWithin(data, maxPixels)
+}
+
+// FirstFrameWithin also limits the canvas area for automatic thumbnails.
+func FirstFrameWithin(data []byte, pixelLimit int) (image.Image, error) {
+	d, err := newDecoder(data, min(pixelLimit, maxPixels))
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +223,12 @@ func decodeFrame(f frame) (image.Image, error) {
 	b.Write(f.data)
 	out := b.Bytes()
 	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
+	// Check the embedded image, not only the enclosing frame's dimensions,
+	// before asking the WebP decoder to allocate its pixels.
+	cfg, err := webp.DecodeConfig(bytes.NewReader(out))
+	if err != nil || cfg.Width != f.w || cfg.Height != f.h {
+		return nil, errCorrupt
+	}
 	return webp.Decode(bytes.NewReader(out))
 }
 

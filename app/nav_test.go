@@ -156,34 +156,34 @@ func TestOpeningARoomFocusesItsComposer(t *testing.T) {
 	}
 }
 
-// People lists the home server's own people; other servers and bridges'
-// puppets are one press away.
-func TestOutsideHome(t *testing.T) {
+// Existing name heuristics take precedence over the homeserver comparison.
+func TestContactKind(t *testing.T) {
 	a, _ := navApp(t)
 	_, home, _ := strings.Cut(a.src.Me().ID, ":")
 	for _, tc := range []struct {
 		local, server string
-		outside       bool
+		kind          contactFilter
 	}{
-		{"ada", home, false},
-		{"Marathon", home, false},
-		{"signalfan", home, false}, // a name, not a bridge's "signal_"
-		{"ircfan", home, false},
-		{"slackerjack", home, false},
-		{"discordfan", home, false},
-		{"_discord_123", home, true},
-		{"whatsapp_4915100", home, true},
-		{"telegram_77", home, true},
-		{"signal_ab", home, true},
-		{"bridgebot", home, true},
-		{"_slackpuppet", home, true},
-		{"irc_nick", home, true},
-		{"googlechat_abc", home, true},
-		{"alice", "other.example", true},
-		{"ada", home + ".example", true},
+		{"ada", home, contactLocal},
+		{"Marathon", home, contactLocal},
+		{"signalfan", home, contactLocal}, // a name, not a bridge's "signal_"
+		{"ircfan", home, contactLocal},
+		{"slackerjack", home, contactLocal},
+		{"discordfan", home, contactLocal},
+		{"_discord_123", home, contactBridged},
+		{"whatsapp_4915100", home, contactBridged},
+		{"telegram_77", home, contactBridged},
+		{"signal_ab", home, contactBridged},
+		{"bridgebot", home, contactBridged},
+		{"_slackpuppet", home, contactBridged},
+		{"irc_nick", home, contactBridged},
+		{"googlechat_abc", home, contactBridged},
+		{"_discord_123", "other.example", contactBridged},
+		{"alice", "other.example", contactOther},
+		{"ada", home + ".example", contactOther},
 	} {
-		if got := a.outsideHome("@" + tc.local + ":" + tc.server); got != tc.outside {
-			t.Errorf("outsideHome(@%s:%s) = %v, want %v", tc.local, tc.server, got, tc.outside)
+		if got := contactKind("@"+tc.local+":"+tc.server, home); got != tc.kind {
+			t.Errorf("contactKind(@%s:%s) = %v, want %v", tc.local, tc.server, got, tc.kind)
 		}
 	}
 }

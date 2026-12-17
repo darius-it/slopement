@@ -34,6 +34,7 @@ type uiState struct {
 	Drafts     map[string]string
 	Prefs      prefsState
 	GifFolders []string
+	NameColors map[string]string `json:",omitempty"`
 }
 
 // prefsState is settingsPrefs with its fields exported, for JSON.
@@ -56,10 +57,11 @@ type prefsState struct {
 	JumpLast                                                   bool
 	CallMicOff, CallCamOn, CallLobby                           bool
 	CallsAccepted                                              bool
-	StatusBubble                                               bool
 	MinimizeToTray                                             bool
 	CloseMode                                                  int
 	ShowMaps                                                   bool
+	ClassicRailAccount                                         bool `json:",omitempty"`
+	ExtraContrast                                              bool `json:",omitempty"`
 }
 
 func (p settingsPrefs) state() prefsState {
@@ -67,7 +69,7 @@ func (p settingsPrefs) state() prefsState {
 		!p.receipts, p.typing, p.previewsE2EE, p.previewsDirect,
 		p.gifAutoplay, p.animatedAvatars, p.hideJoins,
 		p.linkPreviews, p.videoPreviews, p.gifPreviews, p.myColor, p.peopleSub, p.glass, p.gifFiles,
-		p.accent, p.uiSize, p.dense, p.usernames, p.jumpLast, p.callMicOff, p.callCamOn, p.callLobby, p.callsAccepted, p.statusBubble, p.minimizeToTray, p.closeMode, p.showMaps}
+		p.accent, p.uiSize, p.dense, p.usernames, p.jumpLast, p.callMicOff, p.callCamOn, p.callLobby, p.callsAccepted, p.minimizeToTray, p.closeMode, p.showMaps, p.classicRailAccount, p.extraContrast}
 }
 
 func (p prefsState) prefs() settingsPrefs {
@@ -75,7 +77,7 @@ func (p prefsState) prefs() settingsPrefs {
 		!p.HideReceipts, p.Typing, p.PreviewsE2EE, p.PreviewsDirect,
 		p.GifAutoplay, p.AnimatedAvatars, p.HideJoins,
 		p.LinkPreviews, p.VideoPreviews, p.GifPreviews, p.MyColor, p.PeopleSub, p.Glass, p.GifFiles,
-		p.Accent, p.UISize, p.Dense, p.Usernames, p.JumpLast, p.CallMicOff, p.CallCamOn, p.CallLobby, p.CallsAccepted, p.StatusBubble, p.MinimizeToTray, p.CloseMode, p.ShowMaps}
+		p.Accent, p.UISize, p.Dense, p.Usernames, p.JumpLast, p.CallMicOff, p.CallCamOn, p.CallLobby, p.CallsAccepted, p.MinimizeToTray, p.CloseMode, p.ShowMaps, p.ClassicRailAccount, p.ExtraContrast}
 }
 
 // stateWriter writes the file one write at a time, newest wins.
@@ -86,6 +88,7 @@ var stateWriter sync.Mutex
 // app starts with its defaults, and the next save replaces it.
 func (a *App) SetStatePath(path string) {
 	a.statePath = path
+	a.loadUnreadStore()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -122,9 +125,13 @@ func (a *App) applyState(st uiState) {
 	for room, text := range st.Drafts {
 		if text != "" {
 			a.drafts[room] = &kit.ComposerState{Text: text}
+			// Loading a draft is not a keystroke.
+			a.typingDraft(room).text = text
 		}
 	}
 	a.prefs = st.Prefs.prefs()
+	a.colors.Custom = st.NameColors
+
 	a.receiptsSync() // before the last room is opened again and marked read
 	a.gifFolders = st.GifFolders
 	if a.pick != nil {
@@ -160,7 +167,7 @@ func (a *App) state() uiState {
 		Room: a.room, Community: a.community, Pushed: a.pushed,
 		Tab: a.tab, Filter: a.filter, PhoneTab: a.phoneTab, Settings: a.settings,
 		Expanded: map[string]bool{}, LastRooms: a.lastRooms, Drafts: map[string]string{},
-		Prefs: a.prefs.state(), GifFolders: a.gifFolders,
+		Prefs: a.prefs.state(), GifFolders: a.gifFolders, NameColors: a.colors.Custom,
 	}
 	// A room or community not restored yet stays what it was.
 	if a.restoreRoom != "" {
@@ -192,8 +199,16 @@ func (a *App) saveState() {
 		return
 	}
 	a.stateLast = string(b)
-	path := a.statePath
-	go writeState(path, b)
+	path, previous := a.statePath, a.stateWritten
+	done := make(chan struct{})
+	a.stateWritten = done
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		writeState(path, b)
+	}()
 }
 
 // writeState writes through a temporary file, so a crash never leaves a
@@ -240,6 +255,11 @@ func (a *App) stateChanged() {
 // SaveState writes the state now: the window is closing.
 func (a *App) SaveState() {
 	a.saveState()
-	stateWriter.Lock()
-	stateWriter.Unlock() // wait for a write that is running
+	if a.stateWritten != nil {
+		<-a.stateWritten
+	}
+	// Drain before the host releases the account lock on close or switching.
+	if w := a.unreadWrite; w != nil {
+		<-w.done
+	}
 }

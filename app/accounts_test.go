@@ -8,10 +8,12 @@ import (
 	"slopement/kit"
 )
 
-// The picture's menu has one submenu for the accounts: a row for each (its
+// The classic picture's menu has one submenu for the accounts: a row for each (its
 // Log out in the row), and Add account as the last row.
 func TestAccountMenu(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := testApp()
+	a.nav, a.prefs.classicRailAccount = kit.NavRail, true
 	room, _ := longTimeline(a, 3)
 	a.open(room.ID)
 	me := a.src.Me().ID

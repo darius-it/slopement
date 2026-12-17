@@ -26,16 +26,20 @@ type Source struct {
 	// takes a pass over all the rooms each time. Dropped wherever the model
 	// changes (changed, the update runners, a room appearing).
 	spaceCache map[string]string
-	// savedStatus is the status the user set, with its end (account data);
-	// statusTimer ends it on time (status.go).
+
 	personNotes map[string]model.PersonNote // private nicknames and notes (notes.go)
-	roomNicks   map[string]string           // private room names (roomnames.go)
-	uploadLimit int64                       // the server's largest file, 0 unknown (uploadlimit.go)
-	savedStatus model.Status
-	statusSeen  bool // the saved status was compared with the server's once this run
-	statusTimer *time.Timer
-	direct      map[string]bool // the DM rooms (m.direct)
-	people      map[string]*model.Person
+
+	roomNicks        map[string]string // private room names (roomnames.go)
+	uploadLimit      int64             // the server's largest file, 0 unknown (uploadlimit.go)
+	savedStatus      model.Status      // status with its expiry, from account data (status.go)
+	statusSeen       bool              // compared the saved status with the server's this run
+	statusTimer      *time.Timer
+	ownPresenceKnown bool
+	statusEdit       pendingStatusEdit
+	statusSaves      saveQueue[storedStatus]
+	presenceSaves    saveQueue[string]
+	direct           map[string]bool // the DM rooms (m.direct)
+	people           map[string]*model.Person
 	// encrypted counts the messages still waiting for keys: the verify
 	// prompt shows while any are there and the session is unverified.
 	encrypted int
@@ -258,6 +262,12 @@ func (r *room) modelRoom() model.Room {
 		Preview:      r.preview,
 		Typing:       r.typing,
 		ReadOnly:     r.cannotPost,
+	}
+	if mentions := r.megolmMentions(); mentions > 0 {
+		m.Mentions += mentions
+		if m.Unread == 0 {
+			m.Unread = 1 // keep a tray indication without adding to a server total
+		}
 	}
 	if n := r.callPeople(); n > 0 {
 		m.Call, m.CallCount = true, n

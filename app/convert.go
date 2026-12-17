@@ -67,48 +67,61 @@ var bridgeMarks = []string{"_discord", "discord_", "_telegram", "telegram_", "_w
 	"_slack", "slack_", "_irc", "irc_", "_facebook", "facebook_", "_instagram", "instagram_", "_twitter", "twitter_",
 	"_gmessages", "gmessages_", "_googlechat", "googlechat_", "_meta", "bridge"}
 
-// outsideHome says a user is not one of the home server's own people: from
-// another server, or a bridge's puppet (a Discord or WhatsApp user shown in
-// Matrix), which People hides until asked.
-func (a *App) outsideHome(mxid string) bool {
+type contactFilter uint8
+
+const (
+	contactLocal        contactFilter = 0
+	contactOther        contactFilter = 1 << 0
+	contactBridged      contactFilter = 1 << 1
+	contactFilterStates               = (contactOther | contactBridged) + 1
+)
+
+// contactKind uses the existing appservice naming conventions, not a
+// definitive bridge detector. Recognized puppets belong to the bridge
+// category even when their Matrix ID uses a different homeserver.
+func contactKind(mxid, home string) contactFilter {
 	user := strings.TrimPrefix(strings.ToLower(mxid), "@")
 	local, server, _ := strings.Cut(user, ":")
-	_, mine, _ := strings.Cut(strings.ToLower(strings.TrimPrefix(a.src.Me().ID, "@")), ":")
-	if mine != "" && server != mine {
-		return true
-	}
 	if strings.HasPrefix(local, "_") {
-		return true // an appservice's puppets (the leading underscore is theirs by convention)
+		return contactBridged
 	}
 	for _, m := range bridgeMarks {
 		if strings.Contains(local, m) {
-			return true
+			return contactBridged
 		}
 	}
-	return false
-}
-
-// contacts are the people listed in People: those with a DM. By default only
-// the home server's own people; hidden says how many others there are
-// (other servers and bridges), shown when the user asks (a.peopleAll).
-func (a *App) contacts() []kit.Person {
-	out, _ := a.contactsFor(a.peopleAll)
-	return out
-}
-
-func (a *App) contactsFor(all bool) (out []kit.Person, hidden int) {
-	// Once per frame: the sources list every person seen, thousands in a big
-	// account, and the list, its count and the header each ask.
-	i := 0
-	if all {
-		i = 1
+	if home != "" && server != home {
+		return contactOther
 	}
-	if a.fc.on && a.fc.contactsOK[i] {
-		return a.fc.contacts[i], a.fc.hidden[i]
+	return contactLocal
+}
+
+func (a *App) contactHome() string {
+	_, home, _ := strings.Cut(strings.ToLower(a.src.Me().ID), ":")
+	return home
+}
+
+func (a *App) peopleFilters() (filters contactFilter) {
+	if a.peopleOther {
+		filters |= contactOther
+	}
+	if a.peopleBridged {
+		filters |= contactBridged
+	}
+	return filters
+}
+
+func (filters contactFilter) includes(kind contactFilter) bool { return filters&kind == kind }
+
+// contactsFor builds People cards only for contacts enabled by the filter.
+// A frame can ask with different filters before and after an input event.
+func (a *App) contactsFor(filters contactFilter) (out []kit.Person) {
+	if a.fc.on && a.fc.contactsOK[filters] {
+		return a.fc.contacts[filters]
 	}
 	defer func() {
 		if a.fc.on {
-			a.fc.contacts[i], a.fc.contactsOK[i], a.fc.hidden[i] = out, true, hidden
+			a.fc.contacts[filters], a.fc.contactsOK[filters] = out, true
 		}
 	}()
 	// When the user last chatted with each person: the last activity of
@@ -119,19 +132,16 @@ func (a *App) contactsFor(all bool) (out []kit.Person, hidden int) {
 			lastChat[r.Partner] = r.LastActivity
 		}
 	}
+	home := a.contactHome()
 	for _, p := range a.src.People() {
-		if !p.Contact {
-			continue
-		}
-		if !all && a.outsideHome(p.ID) {
-			hidden++
+		if !p.Contact || !filters.includes(contactKind(p.ID, home)) {
 			continue
 		}
 		kp := a.kitPerson(p)
 		kp.LastChat = lastChat[p.ID]
 		out = append(out, kp)
 	}
-	return out, hidden
+	return out
 }
 
 func (a *App) profile(id string) *kit.ProfileSpec {
@@ -140,7 +150,7 @@ func (a *App) profile(id string) *kit.ProfileSpec {
 	av.Animate = true // in the profile card a GIF picture plays
 	spec := &kit.ProfileSpec{Name: p.Name, MXID: p.ID, Avatar: av, Status: status(p.Status),
 		Trust: trust(p.Trust), Pronouns: p.Pronouns, Self: p.ID == a.src.Me().ID,
-		Recolor: true, ColorIndex: a.colorOf(p.ID), Picture: strings.HasPrefix(p.Avatar, "mxc://")}
+		Recolor: p.ID != "", ColorIndex: a.colorOf(p.ID), NameColor: a.colors.Custom[p.ID], Picture: strings.HasPrefix(p.Avatar, "mxc://")}
 	if ig, ok := a.src.(model.Ignorer); ok {
 		spec.Ignorable, spec.Ignored = true, ig.IsIgnored(p.ID)
 	}
@@ -205,26 +215,35 @@ func dayLabel(t, now time.Time) string {
 	return t.Format("Monday 2 January")
 }
 
+// isChannel uses space membership too: Matrix classifies small rooms as
+// groups even when they're channels in a space.
+func isChannel(r model.Room) bool {
+	return r.Kind != model.KindDM && (r.Kind == model.KindRoom || r.Community != "")
+}
+
 // row is a room as a row of a list: a DM shows its partner's presence and
-// status, a group chat a squared avatar.
+// status; other rooms have a square avatar.
 func (a *App) row(r model.Room) kit.RoomRowData {
 	d := kit.RoomRowData{ID: r.ID, Name: r.Name, Preview: r.Preview, Time: timeLabel(r.LastActivity, a.now),
 		Unread: r.Unread, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
-		Avatar: kit.AvatarSpec{Name: r.Name, ID: r.ID, Colors: &a.colors}}
-	switch r.Kind {
-	case model.KindDM:
+		LocalUnread: a.hasMessageUnread(r.ID),
+		Avatar:      kit.AvatarSpec{Name: r.Name, ID: r.ID, Square: r.Kind != model.KindDM, Colors: &a.colors}, Channel: isChannel(r)}
+	avatarURL := r.Avatar
+	if r.Kind == model.KindDM {
+		avatarURL = ""
 		if p, ok := a.person(r.Partner); ok {
 			d.Avatar.ID, d.Avatar.Presence = p.ID, presence(p.Presence)
-			d.Avatar.Image = a.avatarPic(p.Avatar)
+			avatarURL = p.Avatar
 			if p.Status.Set(a.now) {
 				d.Status = status(p.Status)
 			}
 		}
-	case model.KindGroup:
-		d.Avatar.Square = true
 	}
-	if r.Kind != model.KindDM {
-		d.Avatar.Image = a.avatarPic(r.Avatar)
+	if avatarURL != "" {
+		d.Avatar.Image = a.avatars[avatarURL]
+		if d.Avatar.Image == nil {
+			d.LoadAvatar = func() *ui.Bitmap { return a.avatarPic(avatarURL) }
+		}
 	}
 	if len(r.Typing) > 0 {
 		d.Typing = r.Typing[0] + " is typing…"
@@ -359,6 +378,11 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			Progress: uploadProgress(ev), Label: m.Name, Spoiler: m.Spoiler}
 		saved := m
 		spec.Save = func() { a.saveMedia(saved) }
+		if m.Kind == model.MediaVideo || m.Kind == model.MediaGIF && strings.HasPrefix(m.Mime, "video/") {
+			a.videoTile(&spec, m)
+			media = append(media, spec)
+			continue
+		}
 		if isGIFFile(m) {
 			// A GIF sent as a file: it plays, looping and muted, as the
 			// picker's does — and, with "Animate GIFs" off, holds its first
@@ -402,6 +426,15 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			return doc, media, nil
 		}
 		m := kit.MediaSpec{ID: ev.ID + ":media", Kind: kit.MediaImage, W: 4, H: 3, Progress: -1, Label: "GIF"}
+		if e.Kind == embeds.Video || embeds.Classify(e.MediaURL).Kind == embeds.Video || strings.HasSuffix(strings.SplitN(e.MediaURL, "?", 2)[0], ".mp4") {
+			if !a.prefs.videoPreviews {
+				return doc, media, nil
+			}
+			m.Label, m.W, m.H = "Video", 16, 9
+			a.videoTile(&m, model.Media{URL: e.MediaURL})
+			m.Video.BrowserURL = e.URL // the original link, not a rewritten playback source
+			return nil, append([]kit.MediaSpec{m}, media...), nil
+		}
 		if gif {
 			// A placeholder until the GIF loads; then its own size and
 			// shape, never cropped. Paused honors "Animate GIFs": the
@@ -444,10 +477,26 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 	return doc, media, yt
 }
 
-func reactions(rs []model.Reaction) []kit.Reaction {
+func (a *App) reactions(rs []model.Reaction) []kit.Reaction {
 	out := make([]kit.Reaction, len(rs))
 	for i, r := range rs {
-		out[i] = kit.Reaction{Key: r.Key, Count: r.Count, Mine: r.Mine}
+		const shown = 5
+		var people []string
+		for _, who := range r.People[:min(shown, len(r.People))] {
+			p, _ := a.person(who.Sender)
+			name := p.Name
+			if name == "" {
+				name = who.Sender
+			}
+			if who.Timestamp != 0 {
+				name += " — " + time.UnixMilli(who.Timestamp).Local().Format("02.01.06, 15:04")
+			}
+			people = append(people, name)
+		}
+		if extra := len(r.People) - shown; extra > 0 {
+			people = append(people, "and "+strconv.Itoa(extra)+" more")
+		}
+		out[i] = kit.Reaction{Key: r.Key, Count: r.Count, Mine: r.Mine, Details: strings.Join(people, "\n")}
 	}
 	return out
 }

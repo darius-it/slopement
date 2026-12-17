@@ -227,7 +227,7 @@ func (a *App) installUpdate() {
 				a.upd.Phase, a.upd.Err = updFailed, "The update could not be installed: "+err.Error()
 				return
 			}
-			a.saveState() // the app's own state is on disk before it restarts
+			a.SaveState()
 			relaunchApp()
 		})
 	}()

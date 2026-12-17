@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 
@@ -29,6 +30,10 @@ func (a *App) profileDone(ok string) func(err string) {
 // pickPicture opens the file dialog for a picture, off the view, and calls
 // then (on the UI thread) with the file chosen.
 func (a *App) pickPicture(title string, then func(model.File)) {
+	if a.pickFileFn != nil {
+		a.pickFileFn(title, "", func(path string) { a.readPicture(path, func(f func()) { f() }, then) })
+		return
+	}
 	if a.win == nil || a.runUI == nil {
 		return
 	}
@@ -41,18 +46,23 @@ func (a *App) pickPicture(title string, then func(model.File)) {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		info, err := os.Stat(paths[0])
-		if err != nil || info.Size() > 20<<20 {
-			runUI(func() { a.toast = "Choose a picture under 20 MB" })
-			return
-		}
-		data, err := os.ReadFile(paths[0])
-		if err != nil {
-			runUI(func() { a.toast = "Could not read " + filepath.Base(paths[0]) })
-			return
-		}
-		runUI(func() { then(model.File{Name: filepath.Base(paths[0]), Data: data}) })
+		a.readPicture(paths[0], runUI, then)
 	}()
+}
+
+// readPicture runs on the picker worker and publishes only on the UI thread.
+func (a *App) readPicture(path string, runUI func(func()), then func(model.File)) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() > 20<<20 {
+		runUI(func() { a.toast = "Choose a picture under 20 MB" })
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		runUI(func() { a.toast = "Could not read " + filepath.Base(path) })
+		return
+	}
+	runUI(func() { then(model.File{Name: filepath.Base(path), Data: data}) })
 }
 
 // pickAvatar chooses a new profile picture and sets it.
@@ -75,14 +85,27 @@ func (a *App) removeAvatar() {
 	}
 }
 
-// saveName changes the display name to what was typed.
-func (a *App) saveName() {
+// saveName serializes the app's display-name writes. Matrix updates the
+// profile optimistically and rolls back before calling done on failure.
+// Neither leaving Settings nor dismissing the Rail editor ends that write.
+func (a *App) saveName(name string, onSaved func()) {
+	name = strings.TrimSpace(name)
+	if a.nameSaving || name == "" || name == a.src.Me().Name {
+		return
+	}
 	prof, ok := a.src.(model.Profile)
 	if !ok {
 		a.toast = "This account can't change its name here"
 		return
 	}
-	prof.SetDisplayName(a.nameDraft, a.profileDone("Name changed"))
+	a.nameSaving = true
+	prof.SetDisplayName(name, func(err string) {
+		a.nameSaving = false
+		if err == "" && onSaved != nil {
+			onSaved()
+		}
+		a.profileDone("Name changed")(err)
+	})
 }
 
 // setIgnore ignores someone, or stops ignoring them. It is a state, not a
@@ -120,6 +143,7 @@ func (a *App) syncColors() {
 // chooseColor gives a name a color (an index of the palette; -1 for the
 // automatic one): kept with the account where the source can, else here.
 func (a *App) chooseColor(mxid string, index int) {
+	delete(a.colors.Custom, mxid)
 	if uc, ok := a.src.(model.UserColors); ok {
 		uc.SetUserColor(mxid, index)
 		return

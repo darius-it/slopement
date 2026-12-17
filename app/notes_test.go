@@ -58,6 +58,45 @@ func TestPrivateNicknameAndNote(t *testing.T) {
 	}
 }
 
+func TestTimelineProfileShowsAndEditsPrivateNote(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := mock.New(time.Now())
+	const person = "@alex:example.com"
+	m.SetPersonNote(person, model.PersonNote{Note: "Private note fixture"})
+	a := New(m, nil)
+	a.open("!dm-alex")
+	for i, ev := range m.Timeline("!dm-alex") {
+		if i > 0 && ev.Sender == person && m.Timeline("!dm-alex")[i-1].Sender != person {
+			a.profileMsg = ev.ID
+			break
+		}
+	}
+	tt := ui.NewTester(a.View, 1200, 800)
+	settle(tt)
+	if !tt.HasText("Your note") || !tt.HasText("Private note fixture") {
+		t.Fatal("saved note is missing from timeline profile")
+	}
+	if err := tt.Click("Edit nickname and note"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.profileMsg != "" || !a.noteEd.Sheet.Open || a.noteEd.ID != person || a.noteEd.Note != "Private note fixture" {
+		t.Fatal("timeline profile did not hand off to the populated note editor")
+	}
+	snap(t, "nickname-and-note-desktop", tt)
+	tt.Key(0, ui.KeyEscape)
+	if a.noteEd.Sheet.Open {
+		t.Fatal("Escape did not close the note editor")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleHeading, "Nickname and note"); ok {
+		t.Fatal("closed editor was still accessible during its exit")
+	}
+	settle(tt)
+	if tt.HasText("Nickname and note") || m.PersonNotes()[person].Note != "Private note fixture" {
+		t.Fatal("the editor remained visible or Escape changed the saved note")
+	}
+}
+
 // The editor saves both, and the card button opens it.
 func TestNoteEditorSaves(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
