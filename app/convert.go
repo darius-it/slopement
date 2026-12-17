@@ -216,7 +216,8 @@ func isChannel(r model.Room) bool {
 func (a *App) row(r model.Room) kit.RoomRowData {
 	d := kit.RoomRowData{ID: r.ID, Name: r.Name, Preview: r.Preview, Time: timeLabel(r.LastActivity, a.now),
 		Unread: r.Unread, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
-		Avatar: kit.AvatarSpec{Name: r.Name, ID: r.ID, Square: r.Kind != model.KindDM, Colors: &a.colors}, Channel: isChannel(r)}
+		LocalUnread: a.hasMessageUnread(r.ID),
+		Avatar:      kit.AvatarSpec{Name: r.Name, ID: r.ID, Square: r.Kind != model.KindDM, Colors: &a.colors}, Channel: isChannel(r)}
 	avatarURL := r.Avatar
 	if r.Kind == model.KindDM {
 		avatarURL = ""

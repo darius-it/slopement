@@ -125,6 +125,29 @@ LINE and Signal, with our purple supplying the personality:
   rotate swap).
 - Desktop keeps the flat, dense timeline.
 
+### Mark unread from a message
+
+- Right-click a message or open its `⋯` menu on desktop; touch and hold it on
+  phones. **Mark unread from here** is for confirmed messages in the main
+  timeline, not thread replies, unsent messages, or system rows. Use the
+  existing menu, as in [Discord Web's chat](https://mobbin.com/explore/screens/5bc6b300-676b-401a-94a4-8039869c960e)
+  and [WhatsApp iOS's message options](https://mobbin.com/explore/screens/d19baa2a-0982-49e5-954c-6af255a90de5).
+- A quiet divider goes immediately before the message. The unread Inbox
+  shows a separate marker entry, even for muted chats. It jumps to the
+  divider without marking newer messages read; the ordinary live-unread entry
+  keeps its preview and opens the chat normally. Jump to latest resumes normal
+  read tracking. Leaving the chat cancels any unfinished marker seek. The chat
+  also has **Jump to unread marker** and **Clear unread marker** controls.
+  If the message is no longer loaded, a jump looks in older history. If it
+  can't be found, no substitute divider is shown; the marker can still be cleared.
+- One marker per chat, saved per account on this device only. The old marker
+  stays in place until a set or clear is saved. If the save fails, retry the
+  action; an unacknowledged change may be lost if the process is killed. Marking a
+  different message replaces it. Only **Clear unread marker** dismisses it;
+  opening the chat, scrolling to the end, and Matrix room read actions don't.
+  It does not change receipts, server unread counts, or notification rules.
+  Use a dot, not a made-up message count, when only a local marker is waiting.
+
 ## Platform integration
 
 The window chrome and the menu bar are the platform's own, and the content

@@ -88,6 +88,7 @@ var stateWriter sync.Mutex
 // app starts with its defaults, and the next save replaces it.
 func (a *App) SetStatePath(path string) {
 	a.statePath = path
+	a.loadUnreadStore()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -130,6 +131,7 @@ func (a *App) applyState(st uiState) {
 	}
 	a.prefs = st.Prefs.prefs()
 	a.colors.Custom = st.NameColors
+
 	a.receiptsSync() // before the last room is opened again and marked read
 	a.gifFolders = st.GifFolders
 	if a.pick != nil {
@@ -255,5 +257,9 @@ func (a *App) SaveState() {
 	a.saveState()
 	if a.stateWritten != nil {
 		<-a.stateWritten
+	}
+	// Drain before the host releases the account lock on close or switching.
+	if w := a.unreadWrite; w != nil {
+		<-w.done
 	}
 }

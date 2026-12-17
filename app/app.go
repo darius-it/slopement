@@ -75,6 +75,14 @@ type App struct {
 	docs     map[string]parsed
 	roomMenu map[string]bool
 
+	messageUnread           map[string]unreadBookmark // local to this account, independent of Matrix reads
+	unreadReviewRoom        string                    // marker-only visit; no automatic read to the room's end
+	unreadLatest            unreadLatestHandoff
+	markerPositioned        map[string]bool // retained list positions reached by marker jumps
+	unreadWrite             *unreadStoreWrite
+	unreadStoreBlocked      bool
+	writeUnreadStoreForTest func(string, map[string]unreadBookmark) error
+
 	// The state file (uistate.go): its path, what was last written, a
 	// write already scheduled, and the room and community of the last run
 	// that are not in the Source yet.
@@ -145,6 +153,7 @@ type App struct {
 	jumpSince        time.Time         // when that jump was asked for (it pages history in until found)
 	jumpAt           time.Time         // the target's time when known (zero if not)
 	jumpLooking      bool              // the jump is paging history in, looking for it
+	jumpUnread       bool              // aim at the private marker rather than the message
 	flash            string            // the message just jumped to, in its blink's color
 	flashOut         string            // the one whose blink is fading out
 	rs               receiptState      // the open room's, taken once a frame
@@ -390,10 +399,23 @@ func (a *App) Detach() {
 // open opens a room: it becomes the open room, is marked read, and leads
 // the switcher's recents.
 func (a *App) open(id string) {
+	a.openRoom(id, openRoomNormally)
+}
+
+type roomOpenMode uint8
+
+const (
+	openRoomNormally roomOpenMode = iota
+	openRoomAtMarker
+	openRoomLatestAfterMarker
+)
+
+func (a *App) openRoom(id string, mode roomOpenMode) {
 	if _, ok := a.src.Room(id); !ok {
 		return
 	}
 	a.unreadPopup.open = false
+	a.endUnreadReview()
 	if a.room != id {
 		a.stopTyping(a.room) // they left the room they were typing in
 		a.closeInlineVideo()
@@ -403,7 +425,14 @@ func (a *App) open(id string) {
 	a.focusRoom = id   // the composer takes the keyboard when the room is built (not on phones)
 	a.restoreRoom = "" // the user chose; the last run's room no longer applies
 	a.profileMsg = ""
-	a.src.MarkRead(id)
+	switch mode {
+	case openRoomAtMarker:
+		a.unreadReviewRoom = id
+	case openRoomLatestAfterMarker:
+		a.unreadLatest = unreadLatestHandoff{room: id}
+	default:
+		a.src.MarkRead(id)
+	}
 	recent := []string{id}
 	for _, r := range a.lastRooms {
 		if r != id && len(recent) < 20 {
@@ -415,10 +444,12 @@ func (a *App) open(id string) {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	a.finishUnreadWrite(c)
 	a.frameStart()
 	defer a.frameEnd()
 	a.inlineVideoSeen = false
 	defer func() {
+		a.checkUnreadVisit()
 		if !a.inlineVideoSeen || a.viewer || a.view != viewRoom {
 			a.closeInlineVideo()
 		}
@@ -478,6 +509,7 @@ func (a *App) View(c *ui.Context) {
 	if !a.narrow {
 		c.OnWindowShortcut(peopleMods, peopleKey, a.openPeople)
 	}
+	a.checkUnreadVisit()
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material
 	}

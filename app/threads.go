@@ -77,7 +77,7 @@ func (a *App) threadPanel(c *ui.Context, r model.Room) {
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		a.inThread = true
 		ui.List(c.Key("thread:"+th.Root), &th.list, len(evs), func(i int) {
-			a.timelineRow(c, r, trow{key: evs[i].ID, ev: &evs[i], first: true})
+			a.timelineRow(c, r, trow{key: evs[i].ID, ev: &evs[i], first: true}, false)
 		}).Grow(1).Justify(ui.End)
 		a.inThread = false
 		if len(evs) == 0 {

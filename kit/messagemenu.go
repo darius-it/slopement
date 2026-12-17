@@ -26,6 +26,7 @@ type MessageMenuState struct {
 	// Source offers "View source": the source can show the event's JSON.
 	Source      bool
 	EditHistory bool
+	MarkUnread  bool // private local timeline marker, not a room unread state
 }
 
 // MessageChoice is what was chosen from a message's menu.
@@ -52,7 +53,10 @@ const (
 	MsgEditHistory
 	// MsgOpenSheet asks for the menu as a sheet (a long press on a phone).
 	MsgOpenSheet
+	MsgMarkUnread
 )
+
+const MarkUnreadFromHere = "Mark unread from here"
 
 // MessageMenu fills m with what can be done to a message and reports the
 // one chosen. Use it as the ⋯ button's menu and as the message's context
@@ -65,6 +69,9 @@ func MessageMenu(m *ui.Menu, s MessageMenuState) (ch MessageChoice) {
 	// (Reply, Forward, Pin, Edit, Delete); the rest are words alone.
 	if s.Thread && m.Item("Reply in thread").Chosen() {
 		ch = MsgThread
+	}
+	if s.MarkUnread && m.Item(MarkUnreadFromHere).Chosen() {
+		ch = MsgMarkUnread
 	}
 	if s.HasText && m.Item("Copy text").Chosen() {
 		ch = MsgCopyText

@@ -26,6 +26,7 @@ const jumpSeek = 90 * time.Second
 // next frame has the list at hand (the click came from inside it).
 func (a *App) jumpTo(room, event string) {
 	a.jumpRoom, a.jumpID, a.jumpSince, a.jumpAt, a.jumpLooking = room, event, time.Now(), time.Time{}, false
+	a.jumpUnread = false
 	if a.win != nil {
 		a.win.Update(func() {}) // a frame, to scroll in
 	}
@@ -47,15 +48,28 @@ func (a *App) jumpStep(room string, rows []trow, ls *ui.ListState) {
 	if a.jumpID == "" || a.jumpRoom != room {
 		return
 	}
+	if a.jumpUnread && (a.room != room || a.view != viewRoom || (a.narrow && !a.pushed)) {
+		a.stopUnreadSeek(room)
+		return
+	}
 	id := a.jumpID
 	a.jumpRoom, a.jumpID = "", ""
 	for i := range rows {
-		if rows[i].ev != nil && rows[i].ev.ID == id {
+		if rows[i].ev != nil && rows[i].ev.ID == id && (!a.jumpUnread || (i > 0 && rows[i-1].unread)) {
 			if a.jumpLooking {
 				debugf("jump %s: found after %s, row %d of %d", id, time.Since(a.jumpSince).Round(time.Millisecond), i, len(rows))
 			}
 			a.jumpLooking = false
-			ls.ScrollTo(i, ui.Center)
+			if a.jumpUnread {
+				ls.ScrollTo(i-1, ui.Center) // keep the boundary visible even for a tall message
+				if a.markerPositioned == nil {
+					a.markerPositioned = make(map[string]bool)
+				}
+				a.markerPositioned[room] = true
+			} else {
+				ls.ScrollTo(i, ui.Center)
+			}
+			a.jumpUnread = false
 			// One blink: the color comes in at once and holds a moment, then
 			// fades out slowly (kit.Message animates each way).
 			a.flash, a.flashOut = id, ""
@@ -95,6 +109,7 @@ func (a *App) jumpStep(room string, rows []trow, ls *ui.ListState) {
 		debugf("jump %s: gave up after %s: %s (%d rows held, oldest %s)", id,
 			time.Since(a.jumpSince).Round(time.Millisecond), why, len(rows), oldest.Format(time.DateTime))
 		a.jumpLooking = false
+		a.jumpUnread = false
 		a.toast = "Couldn't find that message in this room's history"
 	}
 	hist, ok := a.src.(model.History)

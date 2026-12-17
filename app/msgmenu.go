@@ -40,11 +40,14 @@ type msgItem struct {
 }
 
 // messageItems are what the message's menu offers: what msgMenu says it can do.
-func (a *App) messageItems(ev model.Event) []msgItem {
+func (a *App) messageItems(room string, ev model.Event) []msgItem {
 	st := a.msgMenu(ev)
 	items := []msgItem{{kit.IconReply, "Reply", kit.MsgReply, false}}
 	add := func(icon *ui.SVG, title string, ch kit.MessageChoice) {
 		items = append(items, msgItem{icon, title, ch, false})
+	}
+	if a.canMarkMessageUnread(room, ev) {
+		add(kit.IconInbox, kit.MarkUnreadFromHere, kit.MsgMarkUnread)
 	}
 	if st.HasText {
 		add(kit.IconCopy, "Copy text", kit.MsgCopyText)
@@ -127,7 +130,7 @@ func (a *App) messageMenuView(c *ui.Context) {
 		a.msgPop.Open = false
 		return
 	}
-	items := a.messageItems(ev)
+	items := a.messageItems(r.ID, ev)
 	p := kit.Of(c)
 	w, h := c.Size()
 	safeTop, _, safeBottom, _ := c.SafeArea()

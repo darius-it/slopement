@@ -324,9 +324,11 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 // communityCounts sums a community's rooms.
 func (a *App) communityCounts(cm model.Community) (unread bool, mentions int) {
 	for _, id := range a.communityRoomIDs(cm, 0) {
-		if r, ok := a.src.Room(id); ok && !r.Muted {
-			unread = unread || r.Unread > 0
-			mentions += r.Mentions
+		if r, ok := a.src.Room(id); ok {
+			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.Unread > 0)
+			if !r.Muted {
+				mentions += r.Mentions
+			}
 		}
 	}
 	return
@@ -559,19 +561,22 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 			} else if cnt.unread > 0 {
 				label += ", " + strconv.Itoa(cnt.unread) + " unread"
 			}
-			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).AccessSelected(i == a.phoneTab).Radius(kit.RadiusMd)
+			tab := ui.ButtonBase(c.Key("tab:" + n)).Grow(1).Gap(2).Column().AlignItems(ui.Center).Label(label).
+				Description(cnt.markerDescription()).AccessSelected(i == a.phoneTab).Radius(kit.RadiusMd)
 			kit.PressFill(c, tab)
 			tab.Children(func() {
 				// The count sits on the icon's top right corner, solid, so a tab
 				// with something waiting reads from the bar (Mobbin's chat apps).
 				ui.Box(c).Children(func() {
 					ui.Icon(c, icons[i]).Size(22, 22).TextColor(fg)
-					if cnt.unread > 0 || cnt.mentions > 0 {
+					if cnt.unread > 0 || cnt.mentions > 0 || cnt.marked {
 						ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(1).Left(2).PassThrough().Children(func() {
 							if cnt.mentions > 0 {
 								kit.SolidCount(c, cnt.mentions, true, p.Bg)
-							} else {
+							} else if cnt.unread > 0 {
 								kit.SolidCount(c, cnt.unread, false, p.Bg)
+							} else {
+								kit.Dot(c, false)
 							}
 						})
 					}

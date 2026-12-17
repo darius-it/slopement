@@ -46,6 +46,8 @@ func (a *App) msgMenu(ev model.Event) kit.MessageMenuState {
 func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 	acts, canAct := a.src.(model.Actions)
 	switch ch {
+	case kit.MsgMarkUnread:
+		a.markMessageUnread(room, ev)
 	case kit.MsgThread:
 		a.openThread(room, ev)
 	case kit.MsgOpenSheet:
@@ -388,4 +390,3 @@ func (a *App) pinCard(c *ui.Context, r model.Room, ev model.Event, acts model.Ac
 		a.jumpToEvent(r.ID, ev)
 	}
 }
-

@@ -18,6 +18,8 @@ type RoomRowData struct {
 	Muted   bool
 	Fav     bool
 	Channel bool // use a hash if there is no channel image
+
+	LocalUnread bool // a local marker, not a count of new messages
 	// LoadAvatar supplies an uncached image only when its row is visible.
 	LoadAvatar func() *ui.Bitmap
 	// Typing replaces the preview while someone types.
@@ -62,7 +64,7 @@ func roomRowContent(c *ui.Context, r RoomRowData, s RowState, compact bool) {
 	unread := r.Unread > 0 || r.Mention > 0
 	name, meta := p.Text, p.TextMuted
 	weight := WeightMedium
-	hot := unread && !r.Muted && !s.Selected // news in a room that notifies
+	hot := ((unread && !r.Muted) || r.LocalUnread) && !s.Selected
 	if hot {
 		weight = WeightSemibold
 		meta = p.AccentStrong // the time takes the accent, so unread rows read at a glance
@@ -151,8 +153,13 @@ func roomRowBadge(c *ui.Context, p *Palette, r RoomRowData) {
 		Count(c, r.Mention, true)
 	case r.Muted:
 		ui.Icon(c, IconBellOff).Size(13, 13).Shrink(0).TextColor(p.TextFaint).AccessHidden(true)
+		if r.LocalUnread {
+			Dot(c, false).AccessHidden(true)
+		}
 	case r.Unread > 0:
 		Count(c, r.Unread, false)
+	case r.LocalUnread:
+		Dot(c, false).AccessHidden(true)
 	}
 }
 
@@ -254,6 +261,9 @@ func roomRow(c *ui.Context, r RoomRowData, selected, compact bool, menu func(m *
 		b.Description("Muted")
 	} else if r.Unread > 0 && r.Mention == 0 {
 		b.Description(CountText(r.Unread) + " unread")
+	}
+	if r.LocalUnread {
+		b.Description("Unread marker on this device")
 	}
 	if menu != nil {
 		ContextMenu(c, b, menu)

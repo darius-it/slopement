@@ -47,10 +47,13 @@ func (a *App) openCompactInbox() {
 	a.view, a.pushed, a.phoneTab = viewUnreadInbox, false, phoneInboxTab
 }
 
-// inboxCount uses the same muted-room policy as the desktop tray and phone tabs.
+// inboxCount keeps server unread counts separate from local markers.
 func (a *App) inboxCount() tabCount {
 	chats, rooms := a.tabCounts()
-	return tabCount{chats.unread + rooms.unread, chats.mentions + rooms.mentions}
+	return tabCount{
+		unread: chats.unread + rooms.unread, mentions: chats.mentions + rooms.mentions,
+		marked: chats.marked || rooms.marked,
+	}
 }
 
 func (a *App) inboxButton(c *ui.Context) {
@@ -60,11 +63,11 @@ func (a *App) inboxButton(c *ui.Context) {
 		label = unreadInboxHint()
 	}
 	b := kit.IconButton(c.Key("unread-inbox"), kit.Ghost, kit.IconInbox, label).
-		Label("Open unread inbox")
+		Label("Open unread inbox").Description(count.markerDescription())
 	if !a.narrow {
 		b.KeyShortcuts(ui.Cmd, unreadInboxKey)
 	}
-	if count.unread > 0 || count.mentions > 0 {
+	if count.unread > 0 || count.mentions > 0 || count.marked {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(kit.S1).Left(-kit.S1).PassThrough().Children(func() {
 				kit.Dot(c, count.mentions > 0)
@@ -77,12 +80,12 @@ func (a *App) inboxButton(c *ui.Context) {
 }
 
 type unreadInboxLine struct {
-	room  model.Room
-	title string
+	room   model.Room
+	title  string
+	marker bool
 }
 
-// unreadInboxLines lists each room once. Place the current space and DMs
-// first, but never hide unread rooms in another space.
+// Live unread and a saved marker are separate destinations, even for the same room.
 func (a *App) unreadInboxLines() []unreadInboxLine {
 	a.scEnsure()
 	if a.sc.unreadInboxOK && a.sc.unreadInboxScope == a.community {
@@ -97,14 +100,15 @@ func (a *App) unreadInboxLines() []unreadInboxLine {
 	}
 	var first, rest []unreadInboxLine
 	for _, r := range a.roomList() {
-		if r.Muted || (r.Unread == 0 && r.Mentions == 0) {
-			continue
-		}
-		line := unreadInboxLine{room: r}
+		dest := &rest
 		if priority != nil && (r.Kind == model.KindDM || priority[r.ID]) {
-			first = append(first, line)
-		} else {
-			rest = append(rest, line)
+			dest = &first
+		}
+		if !r.Muted && (r.Unread > 0 || r.Mentions > 0) {
+			*dest = append(*dest, unreadInboxLine{room: r})
+		}
+		if a.hasMessageUnread(r.ID) {
+			*dest = append(*dest, unreadInboxLine{room: r, marker: true})
 		}
 	}
 	lines := rest
@@ -185,11 +189,14 @@ func (a *App) unreadInboxList(c *ui.Context, popup bool, height float32) {
 			if name := lines[i].title; name != "" {
 				return name
 			}
-			return inboxRoomLabel(lines[i].room)
+			return lines[i].label()
 		}
 	}
 	ls.Key = func(i int) any {
 		l := lines[i]
+		if l.marker {
+			return "marker:" + l.room.ID
+		}
 		if l.room.ID != "" {
 			return l.room.ID
 		}
@@ -206,12 +213,12 @@ func (a *App) unreadInboxList(c *ui.Context, popup bool, height float32) {
 			}
 			return
 		}
-		a.unreadInboxRow(c, l.room, row, popup)
+		a.unreadInboxRow(c, l, row, popup)
 	})
 	if popup {
 		list.MaxHeight(height).AutoFocus().Label("Unread rooms").OnSubmit(func() {
 			if i := a.unreadPopup.selected; a.unreadPopup.open && i >= 0 && i < len(lines) {
-				a.openInboxRoom(lines[i].room.ID)
+				a.activateInboxLine(lines[i])
 			}
 		})
 	} else {
@@ -221,26 +228,48 @@ func (a *App) unreadInboxList(c *ui.Context, popup bool, height float32) {
 
 func inboxRoomLabel(r model.Room) string { return "Open " + r.Name + " from Inbox" }
 
-func (a *App) unreadInboxRow(c *ui.Context, r model.Room, row ui.ListRow, popup bool) {
+func (l unreadInboxLine) label() string {
+	if l.marker {
+		return "Jump to unread marker in " + l.room.Name
+	}
+	return inboxRoomLabel(l.room)
+}
+
+func (a *App) unreadInboxRow(c *ui.Context, entry unreadInboxLine, row ui.ListRow, popup bool) {
+	r := entry.room
 	d := a.row(r)
-	if cm, ok := a.communityOf(r.Community); ok {
+	d.LocalUnread = entry.marker
+	cm, inCommunity := a.communityOf(r.Community)
+	if entry.marker {
+		d.Unread, d.Mention, d.Typing = 0, 0, ""
+		d.Preview = "Unread marker on this device"
+	}
+	if inCommunity {
 		d.Avatar.Square = true
-		d.Preview = cm.Name
-		if r.Preview != "" {
-			d.Preview += " · " + r.Preview
+		switch {
+		case d.LocalUnread:
+			d.Preview += " · " + cm.Name
+		case r.Preview == "":
+			d.Preview = cm.Name
+		default:
+			d.Preview = cm.Name + " · " + r.Preview
 		}
 	}
-	menu := func(m *ui.Menu) {
+	roomMenu := func(m *ui.Menu) {
 		act := kit.RoomMenu(m, a.menuState(r), a.now)
 		if act.Settings && popup {
-			a.openInboxRoom(r.ID)
+			a.openInboxRoom(r.ID, openRoomNormally)
 			a.panel = panelInfo
 		} else {
 			a.roomAction(r.ID, act)
 		}
 	}
+	var menu func(*ui.Menu)
+	if !entry.marker {
+		menu = roomMenu
+	}
 	if !popup {
-		kit.RoomRow(c, d, false, menu).Label(inboxRoomLabel(r)).OnClick(func() { a.openInboxRoom(r.ID) })
+		kit.RoomRow(c, d, false, menu).Label(entry.label()).OnClick(func() { a.activateInboxLine(entry) })
 		return
 	}
 	s := kit.RowState{Hovered: row.Hovered(), Pressed: row.Pressed(), Selected: row.Selected()}
@@ -254,17 +283,35 @@ func (a *App) unreadInboxRow(c *ui.Context, r model.Room, row ui.ListRow, popup 
 	case s.Hovered:
 		line.Background(p.Hover)
 	}
-	kit.ContextMenu(c, line, menu)
+	if menu != nil {
+		kit.ContextMenu(c, line, menu)
+	}
 	line.Children(func() { kit.RoomRowContent(c, d, s) })
 	if line.RowClicked() && a.unreadPopup.open {
-		a.openInboxRoom(r.ID)
+		a.activateInboxLine(entry)
 	}
 }
 
-func (a *App) openInboxRoom(id string) {
+func (a *App) activateInboxLine(entry unreadInboxLine) {
+	id := entry.room.ID
+	if entry.marker && !a.hasMessageUnread(id) {
+		return
+	}
+	mode := openRoomNormally
+	if entry.marker {
+		mode = openRoomAtMarker
+	} else if a.unreadReviewRoom == id || a.markerPositioned[id] || a.unreadLatest.room == id {
+		mode = openRoomLatestAfterMarker
+	}
+	if a.openInboxRoom(id, mode) && entry.marker {
+		a.jumpToMessageUnread(id)
+	}
+}
+
+func (a *App) openInboxRoom(id string, mode roomOpenMode) bool {
 	r, ok := a.src.Room(id)
 	if !ok {
-		return
+		return false
 	}
 	if !a.narrow {
 		a.community, a.tab = r.Community, 0
@@ -272,7 +319,8 @@ func (a *App) openInboxRoom(id string) {
 			a.tab = 1
 		}
 	}
-	a.open(id)
+	a.openRoom(id, mode)
+	return true
 }
 
 func inboxRailLabel(count tabCount) string {

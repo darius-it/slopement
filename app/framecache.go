@@ -39,24 +39,33 @@ type srcCache struct {
 
 // tabCount is what a phone's tab bar says is waiting in a tab: how many
 // unread messages, and how many of them mention the user.
-type tabCount struct{ unread, mentions int }
+type tabCount struct {
+	unread, mentions int
+	marked           bool // local marker: a dot, not an extra unread message
+}
 
-// tabCounts are the counts for the Chats tab (rooms in no community) and the
-// Communities tab (rooms in one), muted rooms left out. Kept with the source's
-// lists, which it is made from.
+func (t tabCount) markerDescription() string {
+	if t.marked {
+		return "Has unread markers on this device"
+	}
+	return ""
+}
+
+// tabCounts are the indicators for Chats (rooms in no community) and Communities
+// (rooms in one). Muted rooms contribute their local marks, but not counts.
 func (a *App) tabCounts() (chats, comms tabCount) {
 	a.scEnsure()
 	if !a.sc.tabsOK {
 		for _, r := range a.roomList() {
-			if r.Muted {
-				continue
-			}
 			t := &a.sc.tabs[0]
 			if r.Community != "" {
 				t = &a.sc.tabs[1]
 			}
-			t.unread += r.Unread
-			t.mentions += r.Mentions
+			t.marked = t.marked || a.hasMessageUnread(r.ID)
+			if !r.Muted {
+				t.unread += r.Unread
+				t.mentions += r.Mentions
+			}
 		}
 		a.sc.tabsOK = true
 	}

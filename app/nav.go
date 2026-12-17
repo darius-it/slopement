@@ -84,6 +84,7 @@ func (a *App) navGo(by int) {
 			}
 		}
 		n.at = i
+		a.endUnreadReview()
 		a.view, a.community, a.settings = p.view, p.community, p.settings
 		if p.view == viewRoom && p.room != "" {
 			a.stopTyping(a.room)

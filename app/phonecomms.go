@@ -160,11 +160,13 @@ func (a *App) peekRooms(ids []string) []model.Room {
 	}
 	rank := func(r model.Room) int {
 		switch {
+		case r.Muted && a.hasMessageUnread(r.ID):
+			return 2
 		case r.Muted:
 			return 0
 		case r.Mentions > 0:
 			return 3
-		case r.Unread > 0:
+		case r.Unread > 0 || a.hasMessageUnread(r.ID):
 			return 2
 		}
 		return 1

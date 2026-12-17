@@ -9,6 +9,7 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Added
+- From a message's menu, mark it unread on this device. Revisit it from the unread Inbox or the chat's marker bar, and clear the marker when you're done.
 - Start a chat from People with a full Matrix ID or `@name` on your homeserver.
 - Appearance has an Accessibility group with optional increased contrast.
 - In the desktop Rail profile popup, choose how this session advertises presence when it syncs. Passive keeps you connected and doesn't make you invisible.

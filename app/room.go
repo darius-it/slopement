@@ -11,12 +11,13 @@ import (
 	"slopement/model"
 )
 
-// trow is a row of the timeline: a date separator, or an event.
+// trow is a row of the timeline: a separator or an event.
 type trow struct {
-	key   string
-	day   string // a separator's label
-	ev    *model.Event
-	first bool // the first of a run from one sender
+	key    string
+	day    string // a separator's label
+	ev     *model.Event
+	first  bool // the first of a run from one sender
+	unread bool // this account's local unread divider
 }
 
 // rows lays out a room's timeline: separators between days, runs of one
@@ -39,6 +40,7 @@ func (a *App) rows(room string) []trow {
 		evs = a.collapseMembership(held) // a run of joins is one line
 	}
 	out := make([]trow, 0, len(evs)+2)
+	marked := a.messageUnread[room].Event
 	saidBefore := false
 	for i := range evs {
 		ev := &evs[i]
@@ -63,6 +65,10 @@ func (a *App) rows(room string) []trow {
 		}
 		first := newDay || prev.Sender != ev.Sender || ev.Time.Sub(prev.Time) > 5*time.Minute ||
 			prev.Kind == model.EventSystem || ev.Kind == model.EventPoll || prev.Kind == model.EventPoll
+		if marked != "" && ev.ID == marked && unreadAnchorEligible(*ev) {
+			out = append(out, trow{key: "unread:" + marked, unread: true})
+			first = true
+		}
 		out = append(out, trow{key: ev.ID, ev: ev, first: first})
 		prev = ev
 	}
@@ -119,6 +125,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 		a.roomHeader(c, r, back)
 		a.pinnedBanner(c, r, false)
 		a.findBar(c) // ⌘F, under the header
+		a.messageUnreadBar(c, r.ID)
 		a.callReturnBar(c, r)
 		if r.Call && !(kit.PhoneOS() && a.inCall == r.ID) {
 			if kit.CallBanner(c, r.CallCount, a.inCall == r.ID) {
@@ -137,7 +144,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ls.Key = func(i int) any { return rows[i].key }
 			a.jumpStep(r.ID, rows, ls)
 			a.editorStep(r.ID, rows, ls)
-			a.readStep(r, rows, ls)
+			a.readStep(c, r, rows, ls)
 			a.failStep(r.ID, rows)
 			a.pageStep(r.ID, ls)
 			// The timeline with what floats over it: who is typing and Jump to
@@ -147,7 +154,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ui.Column(c.Key("tlarea:" + r.ID)).Grow(1).Children(func() {
 				// 24 under the last message before the composer, as Meetup's and
 				// Fresha's web chats leave (Mobbin); it scrolls with the messages.
-				ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i]) }) }).
+				ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
 					Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S6, 0).TrackScroll(a.scrollState(r.ID)).
 					Selectable(). // one selection over the messages built: a drag crosses them
 					Children(func() {
@@ -155,9 +162,10 @@ func (a *App) roomView(c *ui.Context, back bool) {
 							emptyNote(c, "No messages yet. Say hi!")
 						}
 					})
-				if !ls.AtEnd() && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) { // the seeking pill takes its place
+				if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) { // the seeking pill takes its place
 					ui.Row(c.Key("jump")).Attach(ui.AnchorBottom, ui.AnchorBottom).Top(-kit.S1).Children(func() {
 						if kit.Button(c, kit.Secondary, "Jump to latest", kit.IconArrowDown).Clicked() {
+							a.endUnreadReview()
 							// The list knows where its end is, rows it has not
 							// measured yet included: aiming the scroll at a far
 							// offset instead overshoots and then snaps back.
@@ -178,6 +186,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			if !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if !c.ShortcutRepeated() {
+						a.endUnreadReview()
 						ls.ScrollToEnd()
 					}
 				})
@@ -346,7 +355,11 @@ func (a *App) togglePanel(p panel) {
 }
 
 // timelineRow builds one row: a separator, a system line, or a message.
-func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
+func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow, mainTimeline bool) {
+	if tr.unread {
+		kit.LocalUnreadDivider(c)
+		return
+	}
 	if tr.ev == nil {
 		kit.DateSeparator(c, tr.day)
 		return
@@ -388,6 +401,7 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow) {
 		}
 	}
 	m.Menu = a.msgMenu(ev)
+	m.Menu.MarkUnread = mainTimeline && a.canMarkMessageUnread(r.ID, ev)
 	if ev.Poll != nil {
 		m.Poll = a.pollData(ev.ID, *ev.Poll, me)
 	}
@@ -709,6 +723,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		if a.find.Open && a.find.Room == r.ID {
 			a.findBar(c) // the same bar as wide windows, under the header
 		}
+		a.messageUnreadBar(c, r.ID)
 		if a.inCall == r.ID {
 			// Keep the call controls and composer reachable when the phone
 			// rotates or the keyboard leaves a short viewport.
@@ -723,7 +738,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		ls := a.listState(r.ID)
 		ls.Key = func(i int) any { return rows[i].key }
 		a.jumpStep(r.ID, rows, ls)
-		a.readStep(r, rows, ls)
+		a.readStep(c, r, rows, ls)
 		a.failStep(r.ID, rows)
 		a.pageStep(r.ID, ls)
 		// The messages, then who is typing: a bubble of its own under the last
@@ -745,8 +760,9 @@ func (a *App) phoneRoom(c *ui.Context) {
 			}
 			// Away from the newest messages: a small arrow on the right takes
 			// you back (the seeking pill, when it shows, takes its place).
-			if !ls.AtEnd() && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) {
+			if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				if kit.JumpToLatest(c, r.Unread, r.Mentions) {
+					a.endUnreadReview()
 					ls.ScrollToEnd() // the list knows where its end is, rows not measured yet too
 				}
 			}
@@ -782,6 +798,10 @@ func (a *App) bubbleRow(c *ui.Context, r model.Room, rows []trow, i int) {
 func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifted bool) {
 	me := a.src.Me().ID
 	tr := rows[i]
+	if tr.unread {
+		kit.LocalUnreadDivider(c)
+		return
+	}
 	if tr.ev == nil {
 		kit.DatePill(c, tr.day)
 		return

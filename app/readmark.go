@@ -15,7 +15,14 @@ import (
 // down.
 //
 // Called each frame by the room's view, after the list's state is known.
-func (a *App) readStep(r model.Room, rows []trow, ls *ui.ListState) {
+func (a *App) readStep(c *ui.Context, r model.Room, rows []trow, ls *ui.ListState) {
+	if a.unreadLatest.room != "" && a.unreadLatest.room == r.ID {
+		a.readAfterMarker(c, r, rows, ls)
+		return
+	}
+	if a.unreadReviewRoom == r.ID || (a.jumpUnread && a.jumpRoom == r.ID) {
+		return
+	}
 	if r.Unread == 0 && r.Mentions == 0 {
 		return
 	}
@@ -37,4 +44,36 @@ func (a *App) readStep(r model.Room, rows []trow, ls *ui.ListState) {
 	}
 	a.readMarked[r.ID] = last
 	a.src.MarkRead(r.ID)
+}
+
+type unreadLatestHandoff struct {
+	room string
+	tail string // identity of the tail in the layout we requested
+}
+
+func (a *App) readAfterMarker(c *ui.Context, r model.Room, rows []trow, ls *ui.ListState) {
+	if a.view != viewRoom || a.unreadPopup.open || a.room != r.ID || (a.narrow && !a.pushed) || len(rows) == 0 {
+		return
+	}
+	h := &a.unreadLatest
+	tail := rows[len(rows)-1].key
+	if h.tail != tail {
+		h.tail = tail
+		ls.ScrollToEnd()
+		c.Invalidate() // also confirm a layout that was already at the end
+		return         // the current AtEnd/Visible still describe the previous layout
+	}
+	first, last := ls.Visible()
+	if !ls.AtEnd() || first > last || last != len(rows)-1 || (a.win != nil && !a.win.IsFocused()) {
+		return
+	}
+	for i := last; i >= first; i-- {
+		if ev := rows[i].ev; ev != nil && !ev.Pending && !ev.Failed {
+			a.unreadLatest = unreadLatestHandoff{}
+			delete(a.markerPositioned, r.ID)
+			a.readMarked[r.ID] = ev.ID
+			a.src.MarkRead(r.ID)
+			return
+		}
+	}
 }

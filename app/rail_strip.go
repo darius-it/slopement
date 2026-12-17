@@ -51,8 +51,8 @@ func (a *App) railSearchRow(c *ui.Context, width float32) {
 func (a *App) badgedInboxButton(c *ui.Context) {
 	count := a.inboxCount()
 	b := kit.IconButton(c.Key("rail-inbox"), kit.Ghost, kit.IconInbox, unreadInboxHint()).
-		Label(inboxRailLabel(count)).KeyShortcuts(ui.Cmd, unreadInboxKey)
-	if count.unread > 0 || count.mentions > 0 {
+		Label(inboxRailLabel(count)).Description(count.markerDescription()).KeyShortcuts(ui.Cmd, unreadInboxKey)
+	if count.unread > 0 || count.mentions > 0 || count.marked {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(-1).Left(2).PassThrough().AccessHidden(true).Children(func() {
 				if count.mentions > 0 {

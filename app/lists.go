@@ -440,7 +440,7 @@ func (a *App) inboxModel() *inboxData {
 }
 
 func (a *App) buildInbox() *inboxData {
-	unread := func(r model.Room) bool { return r.Unread > 0 || r.Mentions > 0 }
+	unread := func(r model.Room) bool { return r.Unread > 0 || r.Mentions > 0 || a.hasMessageUnread(r.ID) }
 	keep := func(r model.Room) bool { return a.filter != 3 || unread(r) }
 	var favs []model.Room
 	if a.filter != 2 {
