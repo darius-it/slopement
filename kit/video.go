@@ -53,13 +53,15 @@ func inlineVideo(c *ui.Context, m MediaSpec, width float32, rv Reveals) {
 			videoBrowserLink(c, m.Video.BrowserURL)
 			return
 		}
-		picture := ui.Box(c.Key("video-picture")).Height(h).Shrink(0)
+		picture := ui.Box(c.Key(videoPictureKey{player})).Height(h).Shrink(0)
+		var click *videoPictureClick
 		if player != nil && player.Err() == nil {
-			videoPictureInput(c, picture, player, m.Video.Expand)
+			click = bindVideoPictureInput(picture)
 		}
 		message = videoPicture(c, picture, player, message)
-		if player != nil && player.Err() == nil {
-			videoControls(c, player, false, m.Video.Expand)
+		if click != nil {
+			videoControls(c, player, false, m.Video.Expand, click)
+			click.apply(c, picture, player, m.Video.Expand)
 		} else if message != "Loading video…" {
 			ui.Row(c).Padding(S1).Gap(S1).Children(func() {
 				if Button(c, Secondary, "Retry video", nil).Clicked() {
@@ -93,12 +95,16 @@ func FullscreenVideo(c *ui.Context, player *ui.VideoPlayer, exit func()) {
 		panel.Size(w, h).Label("Fullscreen video").Background(Of(c).BgInset).
 			Padding(top+bar.Height, right, bottom+bar.Bottom, left)
 		ui.Column(c).Fill().Children(func() {
-			picture := ui.Box(c.Key("video-picture")).Grow(1).MinHeight(0)
+			picture := ui.Box(c.Key(videoPictureKey{player})).Grow(1).MinHeight(0)
+			var click *videoPictureClick
 			if player.Err() == nil {
-				videoPictureInput(c, picture, player, exit)
+				click = bindVideoPictureInput(picture)
 			}
 			videoPicture(c, picture, player, "")
-			videoControls(c, player, true, exit)
+			videoControls(c, player, true, exit, click)
+			if click != nil {
+				click.apply(c, picture, player, exit)
+			}
 		})
 		if panel.OverlayShortcut(0, ui.KeyBack) {
 			open = false
@@ -128,31 +134,72 @@ func videoPicture(c *ui.Context, picture ui.Element, player *ui.VideoPlayer, mes
 	return message
 }
 
-// MyGo reports a double on the second press but still reports individual
-// clicks. Wait out the default double-click interval before toggling playback.
-const videoDoubleClickWait = 500 * time.Millisecond
+// Key input to the player and its presentation, not the timeline row alone.
+// A release belongs to the picture where it started, even if that picture
+// went away before the release (MyGo cancels the old press).
+type videoPictureKey struct{ player *ui.VideoPlayer }
 
-func videoPictureInput(c *ui.Context, picture ui.Element, player *ui.VideoPlayer, expand func()) {
-	picture.Label("Video picture").Cursor(ui.CursorPointer)
-	pending := ui.Local(picture, "video-click", func() time.Time { return time.Time{} })
-	clicked := picture.Clicked()
-	if picture.DoubleClicked() && expand != nil {
-		*pending = time.Time{}
-		expand()
+type videoPictureClick struct {
+	first, wasPlaying bool
+	releaseCount      int
+	interrupted       bool
+}
+
+func bindVideoPictureInput(picture ui.Element) *videoPictureClick {
+	click := ui.Local(picture, "video-click", func() videoPictureClick { return videoPictureClick{} })
+	picture.Label("Video picture").Cursor(ui.CursorPointer).HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Button == 0 {
+			switch ev.Kind {
+			case ui.InputPointerDown:
+				click.interrupted = false
+				if ev.Clicks != 2 {
+					click.first = false
+				}
+			case ui.InputPointerUp:
+				if ev.Canceled {
+					click.first, click.releaseCount = false, 0
+				} else {
+					click.releaseCount = ev.Clicks
+				}
+			}
+		}
+		// Leave the events to MyGo: Clicks confirms a release inside the
+		// picture and still supports activation by assistive technology.
+		return false
+	})
+	return click
+}
+
+// Apply after the transport controls: a keyboard Pause or seek and a
+// picture release can be delivered in the same build, and the explicit
+// transport action must be able to interrupt that release.
+func (click *videoPictureClick) apply(c *ui.Context, picture ui.Element, player *ui.VideoPlayer, expand func()) {
+	// DoubleClicked fires on the second press, even if the press is later
+	// canceled. Use MyGo's target-relative release count instead and move
+	// the player only after both clicks complete.
+	if n := picture.Clicks(); n > 0 {
+		count := click.releaseCount
+		click.releaseCount = 0
+		switch {
+		case click.interrupted && count != 0:
+			// An explicit transport action superseded this press.
+		case count == 2 && expand != nil && (click.first || n == 2):
+			if click.first && player.Playing() != click.wasPlaying {
+				toggleVideo(player)
+			}
+			click.first = false
+			expand()
+		default:
+			click.first, click.wasPlaying = count == 1, player.Playing()
+			if n%2 != 0 {
+				toggleVideo(player)
+			}
+		}
 		c.Invalidate()
-		return
-	}
-	now := c.Now()
-	if !pending.IsZero() && !now.Before(*pending) {
-		*pending = time.Time{}
-		toggleVideo(player)
-		c.Invalidate()
-	}
-	if clicked {
-		*pending = now.Add(videoDoubleClickWait)
-	}
-	if !pending.IsZero() {
-		c.After(pending.Sub(now))
+	} else if _, held := picture.PressedButton(); !held {
+		// A release outside the picture didn't produce a click. Don't let
+		// its count label a later non-pointer activation as a double.
+		click.releaseCount = 0
 	}
 }
 
@@ -164,7 +211,13 @@ func toggleVideo(player *ui.VideoPlayer) {
 	}
 }
 
-func videoControls(c *ui.Context, player *ui.VideoPlayer, fullscreen bool, expand func()) {
+func (click *videoPictureClick) interrupt() {
+	if click != nil {
+		click.first, click.interrupted = false, true
+	}
+}
+
+func videoControls(c *ui.Context, player *ui.VideoPlayer, fullscreen bool, expand func(), click *videoPictureClick) {
 	ui.Row(c.Key("video-controls")).PaddingX(S2).Gap(S2).AlignItems(ui.Center).
 		Background(Of(c).Raised).Children(func() {
 		icon, label := IconPause, "Pause video"
@@ -172,6 +225,7 @@ func videoControls(c *ui.Context, player *ui.VideoPlayer, fullscreen bool, expan
 			icon, label = IconPlay, "Play video"
 		}
 		if IconButton(c.Key("toggle"), Ghost, icon, label).Clicked() {
+			click.interrupt()
 			toggleVideo(player)
 		}
 		position, duration := player.Position(), player.Duration()
@@ -179,6 +233,7 @@ func videoControls(c *ui.Context, player *ui.VideoPlayer, fullscreen bool, expan
 			value := min(position, duration).Seconds()
 			if ui.Slider(c.Key("seek"), &value, 0, duration.Seconds()).Grow(1).MinWidth(24).
 				Step(1).Label("Video timeline").Changed() {
+				click.interrupt()
 				player.Seek(time.Duration(value * float64(time.Second)))
 			}
 			ui.Text(c, videoTime(position)+" / "+videoTime(duration)).SingleLine().
@@ -190,6 +245,7 @@ func videoControls(c *ui.Context, player *ui.VideoPlayer, fullscreen bool, expan
 		speed.PopoverMenuButton(func(m *ui.Menu) {
 			for _, rate := range [...]float64{0.5, 0.75, 1, 1.25, 1.5, 1.75, 2} {
 				if m.Item(videoRateLabel(rate)).Radio(rate == player.Rate()).Chosen() {
+					click.interrupt()
 					player.SetRate(rate)
 				}
 			}

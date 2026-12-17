@@ -14,6 +14,7 @@ would notice; when you tag a release, rename that heading to the tag
 - In the desktop Rail profile popup, choose how this session advertises presence when it syncs. Passive keeps you connected and doesn't make you invisible.
 
 ### Fixed
+- Clicking the video picture now pauses or resumes playback immediately. Double-click still toggles fullscreen.
 - Open People on desktop with Ctrl+Shift+P (⌘⇧P on Mac), or use the People icon next to Inbox in Rail from Chats or any community.
 - In the default desktop Rail layout, Switch account is at the bottom of the account card's profile popup. Hover over it or activate it to see saved accounts, followed by Add account. Account settings still shows your sign-in and lets you log out.
 - In the default Rail layout, click your avatar, name, or status to start typing a status immediately. Your own timeline name or avatar and your entry in Members open the same popup when the sidebar is shown. Edit your name without hiding your status draft, clear your status without closing the popup, and find name colours and pronouns below the status editor. You can also change or enlarge your picture. The Settings gear stays separate.

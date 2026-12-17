@@ -187,7 +187,14 @@ func testNativeVideoControls(t *testing.T, data []byte, width, height int, suffi
 	a.runUI = func(f func()) { updates <- f }
 	a.open("!crit")
 	t.Cleanup(a.Detach)
-	tt := ui.NewTester(a.View, width, height)
+	var beforeView func()
+	tt := ui.NewTester(func(c *ui.Context) {
+		if f := beforeView; f != nil {
+			beforeView = nil
+			f()
+		}
+		a.View(c)
+	}, width, height)
 	settle(tt)
 	for until := time.Now().Add(5 * time.Second); !hasVideoPattern(tt); {
 		if time.Now().After(until) {
@@ -285,29 +292,54 @@ func testNativeVideoControls(t *testing.T, data []byte, width, height int, suffi
 				if err := tt.Click("Video picture"); err != nil {
 					t.Fatal(err)
 				}
-				tt.Advance(501 * time.Millisecond)
 				if v.player.Playing() || v.fullscreen {
-					t.Fatal("single picture click did not pause inline playback")
+					t.Fatal("single picture click did not pause inline playback immediately")
+				}
+				tt.Advance(time.Second)
+				if v.player.Playing() || v.fullscreen {
+					t.Fatal("single picture click produced a delayed action")
 				}
 				if err := tt.Click("Video picture"); err != nil {
 					t.Fatal(err)
 				}
-				tt.Advance(501 * time.Millisecond)
 				if !v.player.Playing() || v.fullscreen {
-					t.Fatal("single picture click did not resume inline playback")
+					t.Fatal("separate picture click did not resume inline playback immediately")
 				}
-				for i := 0; i < 2; i++ {
-					if err := tt.Click("Video picture"); err != nil {
-						t.Fatal(err)
-					}
-				}
-				tt.Advance(501 * time.Millisecond)
-				if _, ok := tt.Access("Exit fullscreen"); !ok || !v.player.Playing() {
-					t.Fatal("double click did not enter fullscreen without toggling playback")
-				}
+				tt.Advance(time.Second)
+				checkVideoPictureDoubleClick(t, tt, a, v, false, true)
 				tt.Key(0, ui.KeyBack)
-				if v.fullscreen || a.room != "!crit" || a.playingVideo != v {
-					t.Fatal("Back should leave fullscreen, not leave the conversation")
+				if v.fullscreen || a.room != "!crit" || a.playingVideo != v || !v.player.Playing() {
+					t.Fatal("Back should leave fullscreen, not leave the conversation or pause playback")
+				}
+				if err := tt.Click("Pause video"); err != nil || v.player.Playing() {
+					t.Fatalf("pause before double click failed: %v", err)
+				}
+				checkVideoPictureDoubleClick(t, tt, a, v, false, false)
+				checkVideoPictureDoubleClick(t, tt, a, v, true, false)
+				checkVideoPictureInterruptedClicks(t, tt, v)
+				if suffix == "-phone" {
+					checkVideoPictureTap(t, tt, v)
+				}
+				if err := tt.Click("Enter fullscreen"); err != nil {
+					t.Fatal(err)
+				}
+				checkVideoPictureTransportDuringPress(t, tt, v, nil)
+				checkVideoPictureTransportDuringPress(t, tt, v, func(input func()) {
+					// Dispatch both real events at the start of a frame. The
+					// Tester's nested settle attempts can't build while MyGo
+					// is already in a frame, so both reach this same view pass.
+					beforeView = input
+					tt.Frame()
+				})
+				// Escape while a picture press is held must not turn its late
+				// release into a click on the reappearing inline video.
+				playing := v.player.Playing()
+				x, y := videoPictureCenter(t, tt)
+				tt.Press(x, y)
+				tt.Key(0, ui.KeyEscape)
+				tt.Release(x, y)
+				if v.fullscreen || v.player.Playing() != playing {
+					t.Fatal("a press that outlived fullscreen changed playback on release")
 				}
 				if err := tt.Click("Enter fullscreen"); err != nil {
 					t.Fatal(err)
@@ -323,6 +355,113 @@ func testNativeVideoControls(t *testing.T, data []byte, width, height int, suffi
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("no decoded video reached the inline player: %+v", a.playingVideo)
+}
+
+func checkVideoPictureDoubleClick(t *testing.T, tt *ui.Tester, a *App, v *playingVideo, fullscreen, playing bool) {
+	t.Helper()
+	tt.Advance(time.Second)
+	x, y := videoPictureCenter(t, tt)
+	tt.ClickAt(x, y)
+	if v.player.Playing() == playing || v.fullscreen != fullscreen {
+		t.Fatal("first click should toggle immediately without changing fullscreen")
+	}
+	tt.Press(x, y)
+	if v.fullscreen != fullscreen || v.player.Playing() == playing {
+		t.Fatal("a second press alone should not commit the double click")
+	}
+	tt.Release(x, y)
+	if v.fullscreen == fullscreen || v.player.Playing() != playing {
+		t.Fatalf("double click from fullscreen=%t, playing=%t ended at fullscreen=%t, playing=%t", fullscreen, playing, v.fullscreen, v.player.Playing())
+	}
+	label := "Exit fullscreen"
+	if fullscreen {
+		label = "Enter fullscreen"
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Access(label); !ok || a.playingVideo != v || v.player.Playing() != playing || v.player.Rate() != 1.5 {
+		t.Fatal("the new presentation did not retain the same player, playback state and speed")
+	}
+}
+
+func checkVideoPictureInterruptedClicks(t *testing.T, tt *ui.Tester, v *playingVideo) {
+	t.Helper()
+	x, y := videoPictureCenter(t, tt)
+	tt.ClickAt(x, y)
+	tt.Press(x, y)
+	tt.CancelPress()
+	if v.fullscreen || !v.player.Playing() {
+		t.Fatal("a canceled second click undid the first picture click")
+	}
+	if err := tt.Click("Pause video"); err != nil || v.player.Playing() {
+		t.Fatalf("the explicit pause did not take precedence: %v", err)
+	}
+	tt.ClickAt(x, y)
+	if v.fullscreen || !v.player.Playing() {
+		t.Fatal("a picture click after an explicit pause did not behave as a fresh single")
+	}
+	tt.Advance(time.Second)
+	if v.fullscreen || !v.player.Playing() {
+		t.Fatal("an interrupted gesture changed playback later")
+	}
+}
+
+func checkVideoPictureTransportDuringPress(t *testing.T, tt *ui.Tester, v *playingVideo, batch func(func())) {
+	t.Helper()
+	if v.player.Playing() {
+		if err := tt.Click("Pause video"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt.Advance(time.Second)
+	x, y := videoPictureCenter(t, tt)
+	tt.ClickAt(x, y) // starts playing, so the explicit action is Pause
+	tt.Press(x, y)   // start the second click without releasing it
+	for i := 0; i < 6 && !tt.Focused("Pause video"); i++ {
+		tt.Key(0, ui.KeyTab)
+	}
+	if !tt.Focused("Pause video") || !v.player.Playing() {
+		t.Fatal("could not focus Pause during the second picture press")
+	}
+	if batch == nil {
+		tt.Key(0, ui.KeyEnter)
+		if v.player.Playing() || !v.fullscreen {
+			t.Fatal("the explicit pause did not take effect")
+		}
+		tt.Release(x, y)
+	} else {
+		batch(func() {
+			tt.Key(0, ui.KeyEnter)
+			tt.Release(x, y)
+			if !v.player.Playing() || !v.fullscreen {
+				t.Fatal("test did not queue both inputs before the view handled them")
+			}
+		})
+	}
+	if v.player.Playing() || !v.fullscreen {
+		t.Fatalf("stale second release overrode explicit Pause (same frame=%t, playing=%t, fullscreen=%t)", batch != nil, v.player.Playing(), v.fullscreen)
+	}
+}
+
+func checkVideoPictureTap(t *testing.T, tt *ui.Tester, v *playingVideo) {
+	t.Helper()
+	x, y := videoPictureCenter(t, tt)
+	tt.FingerDown(x, y)
+	if !v.player.Playing() {
+		t.Fatal("holding a finger down paused before the tap completed")
+	}
+	tt.FingerUp(x, y)
+	if v.player.Playing() || v.fullscreen {
+		t.Fatal("a completed tap did not pause immediately")
+	}
+}
+
+func videoPictureCenter(t *testing.T, tt *ui.Tester) (float32, float32) {
+	t.Helper()
+	picture, ok := tt.Access("Video picture")
+	if !ok {
+		t.Fatal("missing video picture")
+	}
+	return picture.Bounds.X + picture.Bounds.W/2, picture.Bounds.Y + picture.Bounds.H/2
 }
 
 // Detect the generated test pattern's saturated green pixels inside the tile,
