@@ -27,6 +27,7 @@ would notice; when you tag a release, rename that heading to the tag
 - The invite dialog shows one Close button, and invite search no longer lets you select someone from a previous search while the new one loads.
 - The tray unread count updates as soon as you read a chat.
 - A late read receipt no longer clears newer unread messages in a chat.
+- Reading the main chat on another device no longer clears the unread count for thread replies when the server omits updated counts.
 - The desktop space rail scrolls in short windows instead of squeezing its controls.
 - Long drafts scroll inside the composer in short windows so recent messages stay visible.
 - Message menus scroll when there is too little room to show every action.

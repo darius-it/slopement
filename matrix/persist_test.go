@@ -80,6 +80,84 @@ func TestReadSyncDoesNotRestoreUnreadBadgeFromCache(t *testing.T) {
 	}
 }
 
+func TestRoomUnreadFallbackRespectsReceiptScope(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		scope      event.ThreadID
+		target     id.EventID
+		withThread bool
+		counts     *mautrix.UnreadNotificationCounts
+		wantUnread int
+		wantHits   int
+	}{
+		{name: "main leaves an older thread unread", scope: event.ReadReceiptThreadMain, target: "$main", withThread: true, wantUnread: 4, wantHits: 2},
+		{name: "main cannot clear cached counts without visible threads", scope: event.ReadReceiptThreadMain, target: "$main", wantUnread: 4, wantHits: 2},
+		{name: "thread cannot clear combined counts", scope: "$root", target: "$reply", withThread: true, wantUnread: 4, wantHits: 2},
+		{name: "unthreaded still clears the combined fallback", target: "$main", withThread: true},
+		{name: "explicit counts still win", scope: event.ReadReceiptThreadMain, target: "$main", counts: &mautrix.UnreadNotificationCounts{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			openTest(t)
+			ctx := context.Background()
+			a, err := Open(ctx, testUser, testDevice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+
+			s := cached(t, a, testDevice)
+			r := s.roomOf("!a")
+			if tc.withThread {
+				s.onMessage(ctx, msgEvent("$reply", "!a", "@sender:example.org", 1000, &event.MessageEventContent{
+					MsgType: event.MsgText, Body: "Thread reply",
+					RelatesTo: &event.RelatesTo{Type: event.RelThread, EventID: "$root"},
+				}))
+			}
+			s.onMessage(ctx, msgEvent("$main", "!a", "@sender:example.org", 2000, &event.MessageEventContent{
+				MsgType: event.MsgText, Body: "Main timeline",
+			}))
+			r.unread, r.mentions = 4, 2 // server totals may include events outside the timeline cache
+			s.token, s.tokenDirty = "before", true
+			s.persistNow()
+			a.Cache.flush()
+
+			s = cached(t, a, testDevice)
+			if !s.loadCache(ctx) || s.token != "before" || s.rooms["!a"].unread != 4 || s.rooms["!a"].mentions != 2 {
+				t.Fatal("fixture did not restore the combined unread counts")
+			}
+			b := &batchSyncer{DefaultSyncer: mautrix.NewDefaultSyncer(), src: s}
+			b.OnSync(func(_ context.Context, resp *mautrix.RespSync, _ string) bool {
+				s.onSync(resp)
+				return true
+			})
+			b.OnEventType(event.EphemeralEventReceipt, s.onReceipt)
+			content := event.ReceiptEventContent{}
+			content.Set(tc.target, event.ReceiptTypeReadPrivate, testUser, event.ReadReceipt{ThreadID: tc.scope})
+			room := &mautrix.SyncJoinedRoom{UnreadNotifications: tc.counts}
+			room.Ephemeral.Events = []*event.Event{{Type: event.EphemeralEventReceipt, Content: event.Content{Parsed: &content}}}
+			resp := &mautrix.RespSync{NextBatch: "after", Rooms: mautrix.RespSyncRooms{Join: map[id.RoomID]*mautrix.SyncJoinedRoom{"!a": room}}}
+			if err := b.ProcessResponse(ctx, resp, s.token); err != nil {
+				t.Fatal(err)
+			}
+			check := func(s *Source) {
+				t.Helper()
+				rooms := s.Rooms()
+				if len(rooms) != 1 || rooms[0].Unread != tc.wantUnread || rooms[0].Mentions != tc.wantHits {
+					t.Fatalf("rooms = %+v; want %d unread, %d mentions", rooms, tc.wantUnread, tc.wantHits)
+				}
+			}
+			check(s)
+			s.persistNow()
+			a.Cache.flush()
+			resumed := cached(t, a, testDevice)
+			if !resumed.loadCache(ctx) || resumed.token != "after" {
+				t.Fatal("fixture did not restore the new sync token")
+			}
+			check(resumed)
+		})
+	}
+}
+
 func TestMegolmCacheDoesNotInventUnreadOnUnlock(t *testing.T) {
 	for _, readBeforeRestart := range []bool{false, true} {
 		name := "unconfirmed after restart"

@@ -740,8 +740,10 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 				if user.String() == s.me.ID {
 					if typ == event.ReceiptTypeRead || typ == event.ReceiptTypeReadPrivate {
 						own = append(own, ownReceipt{eventID, rr.ThreadID})
-						if !rr.IsThread() {
-							mine = append(mine, eventID.String()) // fallback when server omits counts
+						// The fallback operates on combined room totals, which
+						// a scoped receipt (including "main") cannot clear.
+						if rr.ThreadID == "" {
+							mine = append(mine, eventID.String())
 						}
 					}
 					continue
