@@ -301,7 +301,7 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			a.joinCall(r)
 		}
 		if !back {
-			if kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+kit.CmdF()+")").Clicked() {
+			if kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+kit.CmdF()+")").KeyShortcuts(ui.Cmd, ui.KeyF).Clicked() {
 				if a.find.Open {
 					a.closeFind()
 				} else {
@@ -313,7 +313,12 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			if n := len(a.pinnedEvents(r.ID)); n > 0 {
 				pinLabel += " (" + strconv.Itoa(n) + ")"
 			}
-			if kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel).AccessSelected(a.panel == panelPins).Clicked() {
+			pinKeys := "Ctrl+P"
+			if ui.Cmd == ui.Super {
+				pinKeys = "⌘P"
+			}
+			if kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys).
+				Label(pinLabel).KeyShortcuts(ui.Cmd, ui.KeyP).AccessSelected(a.panel == panelPins).Clicked() {
 				a.togglePanel(panelPins)
 			}
 			if !dm {

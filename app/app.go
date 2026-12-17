@@ -454,7 +454,7 @@ func (a *App) View(c *ui.Context) {
 		kit.Backdrop(c, kit.Of(c).Wallpaper)
 	}
 	kit.SwitcherShortcut(c, &a.switcher)
-	if !a.narrow && !a.unreadPopup.open && c.Shortcut(unreadInboxMods, unreadInboxKey) {
+	if !a.narrow && !a.unreadPopup.open && (c.Shortcut(ui.Cmd, unreadInboxKey) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO)) {
 		a.openUnreadInbox(c)
 	}
 	a.navKeys(c)
@@ -464,6 +464,9 @@ func (a *App) View(c *ui.Context) {
 		a.openSearch("")
 	} else if c.Shortcut(ui.Cmd, ui.KeyF) { // ⌘F: find in this chat
 		a.openFind()
+	}
+	if !a.narrow && a.view == viewRoom && a.room != "" && c.Shortcut(ui.Cmd, ui.KeyP) {
+		a.togglePanel(panelPins)
 	}
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material

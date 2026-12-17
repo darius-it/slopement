@@ -11,9 +11,7 @@ import (
 
 const phoneInboxTab = 4
 
-const unreadInboxKey = ui.KeyO
-
-var unreadInboxMods = ui.Cmd | ui.Shift
+const unreadInboxKey = ui.KeyI
 
 // Desktop state stays separate from the compact tab's selection and scroll.
 type unreadInboxPopupState struct {
@@ -25,9 +23,9 @@ type unreadInboxPopupState struct {
 
 func unreadInboxKeys() string {
 	if ui.Cmd == ui.Super {
-		return "⌘⇧O"
+		return "⌘I"
 	}
-	return "Ctrl+Shift+O"
+	return "Ctrl+I"
 }
 
 func unreadInboxHint() string { return "Open unread inbox (" + unreadInboxKeys() + ")" }
@@ -64,7 +62,7 @@ func (a *App) inboxButton(c *ui.Context) {
 	b := kit.IconButton(c.Key("unread-inbox"), kit.Ghost, kit.IconInbox, label).
 		Label("Open unread inbox")
 	if !a.narrow {
-		b.KeyShortcuts(unreadInboxMods, unreadInboxKey)
+		b.KeyShortcuts(ui.Cmd, unreadInboxKey)
 	}
 	if count.unread > 0 || count.mentions > 0 {
 		b.Children(func() {
@@ -139,7 +137,7 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 	p := kit.Of(c)
 	_, h := c.Size()
 	ui.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
-		if !st.open || panel.OverlayShortcut(unreadInboxMods, unreadInboxKey) {
+		if !st.open || panel.OverlayShortcut(ui.Cmd, unreadInboxKey) || panel.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyO) {
 			st.open = false
 			return
 		}

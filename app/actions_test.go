@@ -172,6 +172,38 @@ func TestPinPreviewDoesNotRevealSpoilers(t *testing.T) {
 	}
 }
 
+func TestPinsShortcut(t *testing.T) {
+	a, _, _ := actApp(t)
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelPins || !tt.HasText("Nothing pinned yet") {
+		t.Fatal("pins shortcut did not show the current chat's pins")
+	}
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone || tt.HasText("Nothing pinned yet") {
+		t.Fatal("pressing the pins shortcut again did not close pins")
+	}
+	tt.Key(ui.Cmd, ui.KeyI)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone || !a.unreadPopup.open {
+		t.Fatal("the pins shortcut leaked through the Inbox popup")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	a.view = viewPeople
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyP)
+	settle(tt)
+	if a.panel != panelNone {
+		t.Fatal("pins shortcut changed the panel while the chat was hidden")
+	}
+}
+
 // The pins panel (the pin button beside call and search) lists what is
 // pinned, and says so when nothing is.
 func TestPinsPanel(t *testing.T) {

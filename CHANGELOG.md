@@ -49,7 +49,8 @@ would notice; when you tag a release, rename that heading to the tag
 
 ### Changed
 - Report an issue from Settings → About to open the GitHub issue tracker.
-- Open unread Inbox without leaving your chat on desktop (Ctrl+Shift+O or ⌘⇧O), or use the Inbox tab in compact windows.
+- Open unread Inbox without leaving your chat on desktop (Ctrl+I or ⌘I), or use the Inbox tab in compact windows.
+- Press Ctrl+P (⌘P on Mac) to show or hide the current chat’s pinned messages on desktop. Ctrl+F finds messages in the current chat; Ctrl+Shift+F searches all chats (use ⌘ on Mac).
 - Rail layout puts your account and status below the room list and keeps Inbox beside Search. You can switch back to the classic account controls in Appearance.
 - The Rail account bar is shorter. Click your name to edit your profile, or your avatar to see your Matrix ID, edit your status, and switch directly to a saved account.
 - New custom statuses default to “Don’t clear.”

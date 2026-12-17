@@ -42,7 +42,7 @@ func TestUnreadInboxPopupDismissal(t *testing.T) {
 				t.Fatal("test did not start with the composer focused")
 			}
 			src.reads = nil
-			tt.Key(ui.Cmd|ui.Shift, ui.KeyO)
+			tt.Key(ui.Cmd, ui.KeyI)
 			settle(tt)
 			if _, ok := tt.AccessByRole(ui.RoleDialog, "Unread Inbox"); !ok {
 				t.Fatal("Inbox shortcut did not open a dialog")
@@ -56,7 +56,7 @@ func TestUnreadInboxPopupDismissal(t *testing.T) {
 			case "backdrop":
 				tt.ClickAt(20, 20)
 			case "shortcut":
-				tt.Key(ui.Cmd|ui.Shift, ui.KeyO)
+				tt.Key(ui.Cmd, ui.KeyI)
 			case "close button":
 				if err := tt.Click("Close unread inbox"); err != nil {
 					t.Fatal(err)
