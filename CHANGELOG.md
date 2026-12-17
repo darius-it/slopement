@@ -66,7 +66,7 @@ would notice; when you tag a release, rename that heading to the tag
 - See earlier versions of an edited message from its message menu.
 - Create a room directly inside a community from its menu.
 - Explore can search another homeserver’s public room directory and shows which server listed the results.
-- Hover over a reaction to see who added it and when, where the details are available.
+- Hover over a reaction to see who added it and when (DD.MM.YY, HH:MM), where the details are available.
 - Copy pictures or file attachments to the clipboard from their message menus. Copying a file is available on desktop.
 - Press Escape to jump to the latest message when reading older messages.
 - Quick reactions show the emoji you use most often, with more recent ones first when tied.

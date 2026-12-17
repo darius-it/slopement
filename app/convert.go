@@ -478,7 +478,7 @@ func (a *App) reactions(rs []model.Reaction) []kit.Reaction {
 				name = who.Sender
 			}
 			if who.Timestamp != 0 {
-				name += " — " + fullTime(time.UnixMilli(who.Timestamp), a.now)
+				name += " — " + time.UnixMilli(who.Timestamp).Local().Format("02.01.06, 15:04")
 			}
 			people = append(people, name)
 		}

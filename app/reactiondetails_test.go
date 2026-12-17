@@ -26,7 +26,7 @@ func TestMockReactionAuthorsOnHoverAndKeyboardFocus(t *testing.T) {
 			a.pushed = true
 			tt := ui.NewTester(a.View, width, 950)
 			settle(tt)
-			who := "Alex Rivera — " + fullTime(now.Add(-8*time.Minute), a.now)
+			who := "Alex Rivera — " + now.Add(-8*time.Minute).Local().Format("02.01.06, 15:04")
 			shown := func() bool {
 				bounds, ok := tt.Find(who) // exact tooltip text, not the chip's accessible label
 				return ok && bounds.W > 0 && bounds.H > 0
@@ -73,7 +73,8 @@ func TestMockReactionAuthorsOnHoverAndKeyboardFocus(t *testing.T) {
 func TestReactionTooltipShowsNamesAndTime(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a, src, room := actApp(t)
-	when := time.Now().Add(-time.Hour).Truncate(time.Minute)
+	when := time.Date(2026, time.January, 2, 9, 5, 0, 0, time.Local)
+	const details = "Alex Rivera — 02.01.26, 09:05\nsomebody"
 	src.tl = append(src.tl, model.Event{ID: "$reacted", Room: room.ID, Kind: model.EventText, Body: "a reaction example",
 		Sender: room.Partner, Time: when, Reactions: []model.Reaction{{Key: "👍", Count: 2, People: []model.ReactionPerson{
 			{Sender: room.Partner, Timestamp: when.UnixMilli()}, {Sender: "@somebody:example.org"},
@@ -85,7 +86,7 @@ func TestReactionTooltipShowsNamesAndTime(t *testing.T) {
 		if item.Offscreen || !strings.HasPrefix(item.Name, "👍 2:") {
 			continue
 		}
-		if !strings.Contains(item.Name, "Alex Rivera") || !strings.Contains(item.Name, when.Format("15:04")) {
+		if !strings.Contains(item.Name, "Alex Rivera — 02.01.26, 09:05") {
 			t.Fatalf("reaction label lacks names or time: %q", item.Name)
 		}
 		tt.Move(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
@@ -96,7 +97,7 @@ func TestReactionTooltipShowsNamesAndTime(t *testing.T) {
 		t.Fatal("reaction details were not available")
 	}
 	settle(tt)
-	if _, ok := tt.Find("Alex Rivera — " + fullTime(when, a.now) + "\nsomebody"); !ok {
+	if _, ok := tt.Find(details); !ok {
 		t.Fatal("hover did not reveal the reaction details")
 	}
 	snap(t, "reaction-details", tt)
