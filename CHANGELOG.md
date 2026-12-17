@@ -47,6 +47,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Rail layout puts your account and status below the room list and keeps Inbox beside Search. You can switch back to the classic account controls in Appearance.
 - New custom statuses default to “Don’t clear.”
 - Video attachments and standalone direct video links play in the conversation, with pause and seek controls where native playback is supported.
+- Small video attachments without a thumbnail can show their first frame before you press Play. Direct video links still load only when you press Play.
 - Appearance groups link previews, animation, and timeline events separately; the GIFs page now holds the choice to send GIFs as files.
 - The latest pinned message appears above the chat. Select it to jump to the message.
 - Pick a name colour visually or enter a hex code from anyone’s profile. It follows that person across chats and spaces on this device.

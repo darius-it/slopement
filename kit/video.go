@@ -11,6 +11,7 @@ import (
 type InlineVideo struct {
 	Start   func()
 	Current func(visible bool) (active bool, player *ui.VideoPlayer, message string)
+	Poster  func() *ui.VideoPlayer // called for visible, revealed tiles without a thumbnail
 }
 
 func inlineVideo(c *ui.Context, m MediaSpec, width float32, rv Reveals) {
@@ -18,11 +19,15 @@ func inlineVideo(c *ui.Context, m MediaSpec, width float32, rv Reveals) {
 	card := ui.Column(c.Key("inline:" + m.ID)).Width(w).MaxWidthPercent(100).
 		Radius(RadiusMd).Clip().Background(Of(c).BgInset)
 	card.Children(func() {
-		active, player, message := m.Video.Current(card.InView())
+		visible := card.InView()
+		active, player, message := m.Video.Current(visible)
 		if !active {
 			// mediaTile consumes the first press to reveal a spoiler. Only
 			// a press on an already revealed tile should start playback.
 			hidden := m.Spoiler && !rv["media:"+m.ID]
+			if visible && !hidden && m.Still == nil && m.Video.Poster != nil {
+				m.videoPoster = m.Video.Poster()
+			}
 			tile := mediaTile(c, m, w, h, 0, rv).MaxWidthPercent(100)
 			if tile.Clicked() && !hidden {
 				m.Video.Start()

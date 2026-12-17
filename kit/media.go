@@ -33,7 +33,8 @@ type MediaSpec struct {
 	// once it fills the window and is zoomed.
 	Full func() ui.ImageSource
 	// Video controls playback of the attachment in its message.
-	Video *InlineVideo
+	Video       *InlineVideo
+	videoPoster *ui.VideoPlayer // paused native frame for the inline tile
 	// W and H are the media's size: the preview keeps its aspect ratio
 	// from the start, so the timeline never jumps as it loads.
 	W, H     float32
@@ -128,6 +129,8 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 			pic = ui.Video(c, m.Player).Fill().Fit(ui.Cover)
 		case m.Still != nil:
 			pic = ui.Image(c, m.Still).Fill().Fit(ui.Cover)
+		case m.videoPoster != nil:
+			pic = ui.Video(c.Key("poster"), m.videoPoster).Fill().Fit(ui.Contain)
 		case m.URL != "":
 			pic = netimage.Image(c, m.URL, netimage.Options{MaxSide: int(max(w, h) * 2)}).Fill().Fit(ui.Cover)
 		case m.Kind == MediaVideo:

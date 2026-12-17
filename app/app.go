@@ -231,6 +231,8 @@ type App struct {
 	viewerItems     []kit.MediaSpec
 	playingVideo    *playingVideo
 	inlineVideoSeen bool
+	videoPosters    map[videoPosterKey]*videoPoster
+	posterSlots     int // includes loads for tiles that have since left view
 	viewerAt        int
 	people          kit.PeopleState
 	call            kit.CallState
@@ -372,6 +374,7 @@ func (a *App) Attach(w *mygo.Window) {
 func (a *App) Detach() {
 	a.detached = true
 	a.closeInlineVideo()
+	a.sweepVideoPosters(true)
 	a.closeClips()
 }
 
@@ -384,6 +387,7 @@ func (a *App) open(id string) {
 	if a.room != id {
 		a.stopTyping(a.room) // they left the room they were typing in
 		a.closeInlineVideo()
+		a.sweepVideoPosters(true)
 	}
 	a.room, a.view, a.pushed = id, viewRoom, true
 	a.focusRoom = id   // the composer takes the keyboard when the room is built (not on phones)
@@ -407,6 +411,10 @@ func (a *App) View(c *ui.Context) {
 	defer func() {
 		if !a.inlineVideoSeen || a.viewer || a.view != viewRoom {
 			a.closeInlineVideo()
+		}
+		if a.sweepVideoPosters(!a.showVideoPosters()) {
+			// Give newly visible tiles a build with any freed slots.
+			c.Invalidate()
 		}
 	}()
 	a.now = time.Now()

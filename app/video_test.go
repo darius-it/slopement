@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -47,6 +48,69 @@ func TestSpoilerVideoRevealsBeforePlayback(t *testing.T) {
 	}
 }
 
+func TestVisibleMatrixVideoPosterWaitsForSpoilerReveal(t *testing.T) {
+	src := &inlineVideoTestSource{Source: mock.New(time.Now()), spoiler: true, url: "mxc://example.org/clip", size: 1024}
+	a := New(src, nil)
+	a.runUI = func(func()) {} // the fixture holds the download in flight
+	a.open("!crit")
+	tt := ui.NewTester(a.View, 1100, 780)
+	settle(tt)
+	if len(src.loads) != 0 {
+		t.Fatal("hidden spoiler requested its video")
+	}
+	if err := tt.Click("Test pattern.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if len(src.loads) != 1 || src.loads[0] != src.url || a.playingVideo != nil {
+		t.Fatalf("revealed spoiler should request its poster without playing; loads=%v, playing=%v", src.loads, a.playingVideo != nil)
+	}
+}
+
+func TestDirectVideoLinkDoesNotOfferAPreload(t *testing.T) {
+	a := New(mock.New(time.Now()), nil)
+	_, media, _ := a.content(model.Event{ID: "$link", Kind: model.EventText, Body: "https://example.invalid/clip.mp4"})
+	if len(media) != 1 || media[0].Video == nil || media[0].Video.Poster != nil {
+		t.Fatal("a direct video link must be playable without exposing a preload callback")
+	}
+}
+
+func TestVideoPosterLimitIncludesOutOfViewDownloads(t *testing.T) {
+	src := &inlineVideoTestSource{Source: mock.New(time.Now()), url: "mxc://example.org/clip", size: 1024}
+	a := New(src, nil)
+	updates := make(chan func(), 1)
+	a.runUI = func(f func()) { updates <- f }
+	a.open("!crit")
+	for i := 0; i < videoPosterSlots+1; i++ {
+		ev := src.Timeline("!crit")[0]
+		ev.ID += strconv.Itoa(i)
+		_, media, _ := a.content(ev)
+		media[0].Video.Poster()
+	}
+	if len(src.loads) != videoPosterSlots {
+		t.Fatalf("got %d downloads; want %d", len(src.loads), videoPosterSlots)
+	}
+	a.open("!trip")
+	ev := src.Timeline("!crit")[0]
+	ev.ID += "next-room"
+	_, media, _ := a.content(ev)
+	media[0].Video.Poster()
+	if len(a.videoPosters) != 0 || len(src.loads) != videoPosterSlots {
+		t.Fatal("opening a new room retained old posters or exceeded the in-flight limit")
+	}
+	src.done[0](nil, nil)
+	select {
+	case f := <-updates:
+		f()
+	case <-time.After(time.Second):
+		t.Fatal("poster download did not release its slot")
+	}
+	media[0].Video.Poster()
+	if len(src.loads) != videoPosterSlots+1 {
+		t.Fatal("freed slot was not reusable")
+	}
+}
+
 func TestNativeVideoPlaysInline(t *testing.T) {
 	if os.Getenv("SLOPEMENT_TEST_NATIVE_VIDEO") != "1" {
 		t.Skip("requires system video codecs")
@@ -69,15 +133,46 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 	updates := make(chan func(), 8)
 	a.runUI = func(f func()) { updates <- f }
 	a.open("!crit")
+	t.Cleanup(a.Detach)
 	tt := ui.NewTester(a.View, 1100, 780)
 	settle(tt)
+	for until := time.Now().Add(5 * time.Second); !hasVideoPattern(tt); {
+		if time.Now().After(until) {
+			t.Fatal("no decoded video preview before Play")
+		}
+		select {
+		case f := <-updates:
+			f()
+		default:
+		}
+		tt.Frame()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if a.playingVideo != nil {
+		t.Fatal("the preview started inline playback without a click")
+	}
+	var poster *ui.VideoPlayer
+	for _, p := range a.videoPosters {
+		poster = p.player
+	}
+	if poster == nil || !poster.Ready() || poster.Playing() || !poster.Muted() {
+		t.Fatal("expected a ready, paused, muted poster player")
+	}
+	position := poster.Position()
+	tt.Advance(time.Second)
+	if poster.Position() != position || poster.Playing() {
+		t.Fatal("the poster advanced before Play")
+	}
+	snap(t, "slopement-video-poster", tt)
 	if err := tt.Click("Test pattern.mp4"); err != nil {
 		t.Fatal(err)
 	}
 	if a.viewer {
 		t.Fatal("video opened a fullscreen viewer instead of playing inline")
 	}
-	defer a.closeInlineVideo()
+	if a.playingVideo == nil || a.playingVideo.player != poster || poster.Muted() {
+		t.Fatal("Play did not reuse and unmute the prepared poster")
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
@@ -126,10 +221,43 @@ func TestNativeVideoPlaysInline(t *testing.T) {
 	t.Fatalf("no decoded video reached the inline player: %+v", a.playingVideo)
 }
 
+// Detect the generated test pattern's saturated green pixels inside the tile,
+// not merely a native player object that may never have painted a frame.
+func hasVideoPattern(tt *ui.Tester) bool {
+	tile, ok := tt.Access("Test pattern.mp4")
+	if !ok {
+		return false
+	}
+	img := tt.Image()
+	b := tile.Bounds
+	green := 0
+	for y := int(b.Y); y < int(b.Y+b.H); y += 4 {
+		for x := int(b.X); x < int(b.X+b.W); x += 4 {
+			p := img.RGBAAt(x, y)
+			if p.G > 180 && p.R < 70 && p.B < 70 {
+				green++
+				if green >= 10 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 type inlineVideoTestSource struct {
 	*mock.Source
 	clip    []byte
 	spoiler bool
+	url     string
+	size    int64
+	loads   []string
+	done    []func([]byte, error)
+}
+
+func (s *inlineVideoTestSource) LoadMediaBounded(m model.Media, _ int64, done func([]byte, error)) {
+	s.loads = append(s.loads, m.URL)
+	s.done = append(s.done, done)
 }
 
 func (s *inlineVideoTestSource) Timeline(room string) []model.Event {
@@ -138,6 +266,6 @@ func (s *inlineVideoTestSource) Timeline(room string) []model.Event {
 	}
 	return []model.Event{{ID: "$test-clip", Room: room, Sender: s.Me().ID, Time: time.Now(),
 		Kind: model.EventMedia, Body: "Test pattern.mp4",
-		Media: []model.Media{{Kind: model.MediaVideo, Name: "Test pattern.mp4", Mime: "video/mp4", Local: s.clip, Spoiler: s.spoiler}},
+		Media: []model.Media{{Kind: model.MediaVideo, Name: "Test pattern.mp4", Mime: "video/mp4", Local: s.clip, Spoiler: s.spoiler, URL: s.url, Size: s.size}},
 	}}
 }
