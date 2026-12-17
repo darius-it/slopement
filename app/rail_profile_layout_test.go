@@ -96,11 +96,15 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				if src.Me().Name != want || src.removals != 0 || a.profileSheet.Open || src.Me().Status.Text != "" {
 					t.Fatalf("%s caused an unintended change: name=%q avatar removals=%d status=%q", action, src.Me().Name, src.removals, src.Me().Status.Text)
 				}
+				tt.Scroll(x, y, 0, 400)
+				settle(tt)
 				clickAt("Manage accounts")
 				if !tt.Focused("Add account") {
 					t.Fatal("the account action should be usable after closing the name editor")
 				}
 				tt.Key(0, ui.KeyEscape)
+				settle(tt)
+				tt.Scroll(x, y, 0, -400)
 				settle(tt)
 				verifyStatus()
 			}

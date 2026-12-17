@@ -87,22 +87,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
-			var switchable bool
-			if acc != nil && acc.List != nil {
-				entries = acc.List()
-				for _, e := range entries {
-					switchable = switchable || !e.Current && acc.Switch != nil
-				}
-			}
 			nameInput = a.railProfileIdentity(c, me, draft)
-			// Keep the primary status actions in view while editing the name.
-			if !nameInput.Valid() && acc != nil && acc.List != nil && (switchable || acc.Add != nil || acc.Remove != nil && len(entries) > 0) {
-				label := "Manage accounts"
-				if switchable {
-					label = "Switch account"
-				}
-				accountTrigger = profileAction(c.Key("switch-accounts"), kit.IconUsers, label, true)
-			}
 			var act kit.StatusAction
 			act, statusInput = kit.StatusFields(c, d, a.now, true)
 			switch {
@@ -116,6 +101,20 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				cleared = true
 			}
 			a.railProfileDetails(c.Key("details"), me)
+			if acc != nil && acc.List != nil {
+				entries = acc.List()
+				var switchable bool
+				for _, e := range entries {
+					switchable = switchable || !e.Current && acc.Switch != nil
+				}
+				if switchable || acc.Add != nil || acc.Remove != nil && len(entries) > 0 {
+					label := "Manage accounts"
+					if switchable {
+						label = "Switch account"
+					}
+					accountTrigger = profileAction(c.Key("switch-accounts"), kit.IconUsers, label, true)
+				}
+			}
 		})
 	})
 	if modal && popup.Valid() && popup.Dismissed() {

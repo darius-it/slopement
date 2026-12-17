@@ -38,13 +38,20 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 		t.Helper()
 		clickRail(t, tt, "Account menu")
 		panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
-		jump, ok := tt.AccessByRole(ui.RoleButton, "Switch account")
-		if !ok || !jump.Focusable || jump.Bounds.H <= 0 || jump.Bounds.Y < panel.Bounds.Y || jump.Bounds.Y+jump.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
-			t.Fatalf("Switch account is not fully visible near the identity: %v in %v", jump.Bounds, panel.Bounds)
-		}
 		save, ok := tt.AccessByRole(ui.RoleButton, "Save")
 		if !tt.Focused("Status") || !ok || save.Bounds.Y+save.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
 			t.Fatal("account switching displaced status autofocus or clipped Save")
+		}
+		r := panel.Bounds
+		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 500)
+		settle(tt)
+		jump, ok := tt.AccessByRole(ui.RoleButton, "Switch account")
+		if !ok || !jump.Focusable || jump.Bounds.H <= 0 || jump.Bounds.Y < r.Y || jump.Bounds.Y+jump.Bounds.H > r.Y+r.H {
+			t.Fatalf("scrolling should bring Switch account fully into view: %v in %v", jump.Bounds, r)
+		}
+		colour, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour")
+		if !ok || jump.Bounds.Y < colour.Bounds.Y+colour.Bounds.H {
+			t.Fatalf("Switch account should follow profile details: switch %v, name colour %v", jump.Bounds, colour.Bounds)
 		}
 		return jump.Bounds
 	}
@@ -96,6 +103,11 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 	if !ok || row.Bounds.H <= 0 || row.Bounds.Y < panel.Bounds.Y || row.Bounds.Y+row.Bounds.H > panel.Bounds.Y+panel.Bounds.H || !tt.Focused("Switch to "+other) {
 		t.Fatalf("Switch account did not reveal and focus the adjacent saved account row: %v in %v", row.Bounds, panel.Bounds)
 	}
+	current, hasCurrent := tt.AccessByRole(ui.RoleGroup, src.Me().ID+", current account")
+	add, hasAdd := tt.AccessByRole(ui.RoleButton, "Add account")
+	if !hasCurrent || !hasAdd || add.Bounds.Y < row.Bounds.Y+row.Bounds.H || add.Bounds.Y < current.Bounds.Y+current.Bounds.H || add.Bounds.X < panel.Bounds.X || add.Bounds.X+add.Bounds.W > panel.Bounds.X+panel.Bounds.W || add.Bounds.Y+add.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
+		t.Fatalf("Add account should appear below the saved rows inside the same submenu: add %v, current %v, switch %v, submenu %v", add.Bounds, current.Bounds, row.Bounds, panel.Bounds)
+	}
 	if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); field.Value != "Keep this draft!" || a.profileSheet.Open || switched != "" {
 		t.Fatal("revealing saved accounts lost the draft, opened a second profile, or switched prematurely")
 	}
@@ -118,6 +130,10 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Switch account"); ok {
 		t.Fatal("a single-account sign-in cannot switch accounts")
 	}
+	profile, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+	r := profile.Bounds
+	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 500)
+	settle(tt)
 	clickRail(t, tt, "Manage accounts")
 	if !tt.Focused("Add account") {
 		t.Fatal("the single-account submenu should focus Add account")
@@ -137,12 +153,17 @@ func TestRailAccountSubmenuKeyboardAndScroll(t *testing.T) {
 	tt := ui.NewTester(a.View, int(kit.CompactWidth), 300)
 	settle(tt)
 	clickRail(t, tt, "Account menu")
-	for i := 0; i < 4 && !tt.Focused("Switch account"); i++ {
-		tt.Key(ui.Shift, ui.KeyTab)
+	for i := 0; i < 16 && !tt.Focused("Switch account"); i++ {
+		tt.Key(0, ui.KeyTab)
 		settle(tt)
 	}
 	if !tt.Focused("Switch account") {
-		t.Fatal("the account submenu trigger should be reachable from the status field")
+		t.Fatal("the bottom account action should be reachable by tabbing forward from Status")
+	}
+	profile, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+	trigger, _ := tt.AccessByRole(ui.RoleButton, "Switch account")
+	if trigger.Bounds.Y < profile.Bounds.Y || trigger.Bounds.Y+trigger.Bounds.H > profile.Bounds.Y+profile.Bounds.H {
+		t.Fatalf("Tab should scroll the bottom action into view: %v inside %v", trigger.Bounds, profile.Bounds)
 	}
 	tt.Key(0, ui.KeyRight)
 	settle(tt)

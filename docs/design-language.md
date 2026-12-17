@@ -271,6 +271,11 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   in place. A picture can be changed or enlarged without leaving the popup.
   Pronouns, name colours, and any applicable trust warning appear below the
   status editor without a disclosure. The whole popup scrolls in short windows.
+  Switch account is the last row, after all profile details. Hover, click,
+  or keyboard activation opens a submenu beside that row, with Add account
+  immediately after the saved accounts when adding is available. Account-list
+  references: [Databricks on web](https://mobbin.com/explore/flows/25088d59-44dc-4680-987f-94edf4c2000f)
+  and [Instagram on iOS](https://mobbin.com/explore/mobile/flows/switching-account).
   Your timeline name or picture and your row in Members open the same popup
   when its footer is present. Docked Members stays open; a modal Members
   dialog closes so it does not block the editor.

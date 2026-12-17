@@ -303,6 +303,10 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		open()
 		tt.SetSize(800, 300)
 		settle(tt)
+		profile, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+		r := profile.Bounds
+		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 500)
+		settle(tt)
 		clickRail(t, tt, "Switch account")
 		short, _ := tt.AccessByRole(ui.RolePopup, "Saved accounts")
 		account, _ := tt.AccessByRole(ui.RoleButton, "Switch to @kai:example.net")
