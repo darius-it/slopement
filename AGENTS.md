@@ -399,5 +399,6 @@ When tagging, rename Unreleased to the tag and start a new Unreleased above it.
   would shrink the repository (the .git is ~31 MB); that is the owner's call.
 - Delete `slopement.exe` at the repository root (a Windows build made to check
   the code compiles; it is ignored, not tracked).
+- Delete `app/rail_profile.go.bak` (a stray backup from a shell `sed -i`).
 - Delete `matrix/sync_test.go.bak` (a stray backup from a shell `sed -i`; the
   edit itself is already in `matrix/sync_test.go`).

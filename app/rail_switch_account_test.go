@@ -49,7 +49,7 @@ func TestRailSwitchAccountActionRevealsSavedAccounts(t *testing.T) {
 		if !ok || !jump.Focusable || jump.Bounds.H <= 0 || jump.Bounds.Y < r.Y || jump.Bounds.Y+jump.Bounds.H > r.Y+r.H {
 			t.Fatalf("scrolling should bring Switch account fully into view: %v in %v", jump.Bounds, r)
 		}
-		colour, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour")
+		colour, ok := tt.AccessByRole(ui.RoleButton, "Name colour")
 		if !ok || jump.Bounds.Y < colour.Bounds.Y+colour.Bounds.H {
 			t.Fatalf("Switch account should follow profile details: switch %v, name colour %v", jump.Bounds, colour.Bounds)
 		}

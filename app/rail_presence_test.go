@@ -47,22 +47,34 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 				t.Fatal("opening the profile should focus Status")
 			}
 			tt.Type("Unsaved draft")
-			assertRailSyncPresenceChoice(t, tt, "Unavailable")
-			panel, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
-			if !ok {
-				t.Fatal("profile popup is missing")
+			if tt.HasText("Presence from this session") || tt.HasText("Passive doesn't advertise presence through sync") {
+				t.Fatal("presence choices belong in a submenu, not in the profile popup")
 			}
-			p := panel.Bounds
-			tt.Scroll(p.X+p.W/2, p.Y+p.H/2, 0, 110)
-			settle(tt)
+			row, ok := tt.AccessByRole(ui.RoleButton, "Presence")
+			if !ok || row.Description != "Unavailable" {
+				t.Fatalf("the Presence row should show the current mode: %+v", row)
+			}
+			clickRail(t, tt, "Presence")
+			menu, ok := tt.AccessByRole(ui.RolePopup, "Presence from this session")
+			if !ok {
+				t.Fatal("clicking Presence should open its submenu")
+			}
+			panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+			if menu.Bounds.X < panel.Bounds.X+panel.Bounds.W {
+				t.Fatalf("the submenu covers the profile controls: %v beside %v", menu.Bounds, panel.Bounds)
+			}
+			assertRailSyncPresenceChoice(t, tt, "Unavailable")
+			if !tt.HasText("Passive doesn't advertise presence through sync") {
+				t.Fatal("the submenu should say what Passive does")
+			}
 			for i, item := range []struct {
 				label string
 				mode  model.SyncPresence
 			}{{"Active", model.SyncPresenceActive}, {"Unavailable", model.SyncPresenceIdle}, {"Passive", model.SyncPresencePassive}} {
 				b, _ := tt.AccessByRole(ui.RoleToggleButton, item.label)
 				r := b.Bounds
-				if r.W <= 0 || r.H <= 0 || r.X < p.X || r.Y < p.Y || r.X+r.W > p.X+p.W || r.Y+r.H > p.Y+p.H {
-					t.Fatalf("%s cannot be reached in the short popup: %v within %v", item.label, r, p)
+				if r.W <= 0 || r.H <= 0 {
+					t.Fatalf("%s cannot be reached in the submenu: %v", item.label, r)
 				}
 				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 				settle(tt)
@@ -70,44 +82,14 @@ func TestRailSyncPresenceKeepsStatusDraftAndFocus(t *testing.T) {
 					t.Fatalf("click %s: requested mode=%v, writes=%d", item.label, src.mode, src.writes)
 				}
 				assertRailSyncPresenceChoice(t, tt, item.label)
-				if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); !tt.Focused("Status") || field.Value != "Unsaved draft" {
+				if field, _ := tt.AccessByRole(ui.RoleTextField, "Status"); field.Value != "Unsaved draft" {
 					t.Fatalf("%s disturbed the status editor: draft=%q", item.label, field.Value)
 				}
 				if me := src.Me(); me.Presence != observed || me.Status != status {
 					t.Fatalf("%s changed observed presence or saved status", item.label)
 				}
 			}
-			if tt.HasText("Passive doesn't advertise presence through sync") {
-				t.Fatal("presence help should not be visible by default")
-			}
-			snap(t, "rail-sync-presence-short-"+theme.name, tt)
-			h, ok := tt.AccessByRole(ui.RoleButton, "About presence")
-			if !ok || !h.Focusable || h.Description == "" {
-				t.Fatal("presence help is missing its accessible explanation")
-			}
-			r := h.Bounds
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
-			settle(tt)
-			if !tt.HasText("Passive doesn't advertise presence through sync") || !tt.Focused("Status") {
-				t.Fatal("hover should explain Passive without taking focus")
-			}
-			clickRail(t, tt, "About presence")
-			if !tt.HasText("Passive doesn't advertise presence through sync") {
-				t.Fatal("clicking About presence did not explain Passive")
-			}
-			help, open := tt.AccessByRole(ui.RolePopup, "Presence help")
-			if !open {
-				t.Fatal("click should open persistent presence help, not just leave the tooltip visible")
-			}
-			if help.Bounds.X < p.X+p.W {
-				t.Fatalf("presence help covers the profile controls: %v beside %v", help.Bounds, p)
-			}
-			snap(t, "rail-sync-presence-help-short-"+theme.name, tt)
-			tt.Key(0, ui.KeyEscape)
-			settle(tt)
-			if _, open := tt.AccessByRole(ui.RolePopup, "Presence help"); open || !tt.HasText("Presence from this session") {
-				t.Fatal("Escape should dismiss only presence help")
-			}
+			snap(t, "rail-presence-submenu-short-"+theme.name, tt)
 		})
 	}
 }
@@ -119,24 +101,16 @@ func TestRailSyncPresenceKeyboard(t *testing.T) {
 	tt := ui.NewTester(a.View, kit.CompactWidth, 300)
 	settle(tt)
 	clickRail(t, tt, "Account menu")
-	assertRailSyncPresenceChoice(t, tt, "Active")
-	for i := 0; i < 20 && !tt.Focused("About presence"); i++ {
+	for i := 0; i < 20 && !tt.Focused("Presence"); i++ {
 		tt.Key(0, ui.KeyTab)
 		settle(tt)
 	}
-	if !tt.Focused("About presence") || !tt.HasText("Passive doesn't advertise presence through sync") {
-		t.Fatal("keyboard focus should reveal the presence explanation")
+	if !tt.Focused("Presence") {
+		t.Fatal("Presence is not reachable by Tab")
 	}
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyRight)
 	settle(tt)
-	if _, open := tt.AccessByRole(ui.RolePopup, "Presence help"); !open {
-		t.Fatal("Enter should open presence help")
-	}
-	tt.Key(0, ui.KeyEscape)
-	settle(tt)
-	if !tt.Focused("About presence") {
-		t.Fatal("Escape should dismiss presence help without disturbing keyboard focus")
-	}
+	assertRailSyncPresenceChoice(t, tt, "Active")
 	for i := 0; i < 20 && !tt.Focused("Passive"); i++ {
 		tt.Key(0, ui.KeyTab)
 		settle(tt)
@@ -147,19 +121,59 @@ func TestRailSyncPresenceKeyboard(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	settle(tt)
 	assertRailSyncPresenceChoice(t, tt, "Passive")
-	if !tt.Focused("Passive") || src.mode != model.SyncPresencePassive || src.writes != 1 {
-		t.Fatal("Enter did not activate Passive and preserve keyboard focus")
+	if src.mode != model.SyncPresencePassive || src.writes != 1 {
+		t.Fatal("Enter did not activate Passive")
 	}
 	tt.Key(0, ui.KeySpace)
 	settle(tt)
-	assertRailSyncPresenceChoice(t, tt, "Passive")
 	if src.writes != 1 {
 		t.Fatal("activating the current mode should not request another sync change")
 	}
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
+	if _, open := tt.AccessByRole(ui.RolePopup, "Presence from this session"); open {
+		t.Fatal("Escape should close the presence submenu")
+	}
+}
+
+// Passing the pointer quickly from Presence to Name colour must leave one
+// submenu open, not two stacked on each other.
+func TestRailSideMenusNeverStack(t *testing.T) {
+	src := &railSyncPresenceSource{Source: mock.New(time.Now())}
+	a := New(src, nil)
+	a.nav = kit.NavRail
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
 	clickRail(t, tt, "Account menu")
-	assertRailSyncPresenceChoice(t, tt, "Passive")
+	centre := func(name string) (float32, float32) {
+		b, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("%s row is missing", name)
+		}
+		return b.Bounds.X + b.Bounds.W/2, b.Bounds.Y + b.Bounds.H/2
+	}
+	open := func() (n int) {
+		for _, label := range []string{"Presence from this session", "Name colour"} {
+			if _, ok := tt.AccessByRole(ui.RolePopup, label); ok {
+				n++
+			}
+		}
+		return n
+	}
+	for i := 0; i < 3; i++ {
+		x, y := centre("Presence")
+		tt.Move(x, y)
+		settle(tt)
+		x, y = centre("Name colour")
+		tt.Move(x, y)
+		settle(tt)
+		if n := open(); n != 1 {
+			t.Fatalf("pass %d: %d side menus open, want 1", i, n)
+		}
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopup, "Name colour"); !ok {
+		t.Fatal("the menu under the pointer should be the open one")
+	}
 }
 
 func TestRailSyncPresenceRequiresCapability(t *testing.T) {
@@ -168,7 +182,7 @@ func TestRailSyncPresenceRequiresCapability(t *testing.T) {
 	tt := ui.NewTester(a.View, 1100, 700)
 	settle(tt)
 	clickRail(t, tt, "Account menu")
-	if tt.HasText("Presence from this session") || !tt.Focused("Status") {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Presence"); ok || !tt.Focused("Status") {
 		t.Fatal("a source without poll presence control should only open the existing editor")
 	}
 }

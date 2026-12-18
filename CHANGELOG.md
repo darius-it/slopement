@@ -8,6 +8,11 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Fixed
+- The Rail profile popup is laid out like Discord's: your name and picture, the status in its own card, then two quiet groups of rows. Presence and Name colour open submenus beside it and show your current choice, Switch account comes before Log out, and Log out is red.
+- The account card at the bottom of the Rail lines its name and status up with the picture, and its hover highlight sits inside the card.
+- In Rail, the search box is more compact and lines up with the chat list, and the account card at the bottom sits closer to the edge with less padding.
+
 ## v0.4.0-alpha.1
 
 ### Added

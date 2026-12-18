@@ -38,8 +38,10 @@ func (a *App) railSearchRow(c *ui.Context, width float32) {
 	if width < searchKeycapMinSidebarWidth {
 		hint = ""
 	}
-	ui.Row(c.Key("rail-tools")).Shrink(0).PaddingX(kit.S2).PaddingY(kit.S1).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-		if kit.SearchButton(c.Key("search"), "Search", hint).Grow(1).MinWidth(0).
+	// The box is as compact as the icon buttons beside it, and starts where
+	// the chat rows' content does (Substack, Threads: https://mobbin.com/screens/6f927b6f-94f0-4c33-a93f-7f0c5d50ea5f).
+	ui.Row(c.Key("rail-tools")).Shrink(0).PaddingX(kit.S3).PaddingY(kit.S2).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
+		if kit.SearchButton(c.Key("search"), "Search", hint).Height(32).Grow(1).MinWidth(0).
 			Tooltip("Search (" + kit.CmdK() + ")").Clicked() {
 			a.switcher.Toggle()
 		}
