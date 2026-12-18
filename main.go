@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,7 +25,6 @@ import (
 	"slopement/internal/dotenv"
 	"slopement/login"
 	"slopement/matrix"
-	"slopement/model/mock"
 	"slopement/picker"
 	"slopement/platform"
 	"slopement/sharetarget"
@@ -71,7 +69,7 @@ func main() {
 	// The app signs in. The fake account (model/mock) is for developing the
 	// interface only, and only with SLOPEMENT_MOCK=1: a build never starts on it.
 	if os.Getenv("SLOPEMENT_MOCK") == "1" {
-		a = app.New(mock.New(time.Now()), pick)
+		a = newMockApp(pick)
 	} else {
 		lg = login.New()
 	}
