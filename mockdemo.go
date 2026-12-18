@@ -44,6 +44,7 @@ func (m *mockDemo) SetSyncPresence(p model.SyncPresence) bool {
 
 func newMockApp(pick *picker.Controller) *app.App {
 	src := mock.New(time.Now())
+	src.Realistic(time.Now())
 	a := app.New(&mockDemo{Source: src}, pick)
 	me := src.Me().ID
 	a.SetAccounts(&app.Accounts{
