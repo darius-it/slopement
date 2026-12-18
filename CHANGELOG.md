@@ -8,6 +8,8 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+## v0.4.0-alpha.1
+
 ### Added
 - From a message's menu, mark it unread on this device. Revisit it from the unread Inbox or the chat's marker bar, and clear the marker when you're done.
 - Start a chat from People with a full Matrix ID or `@name` on your homeserver.
