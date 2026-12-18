@@ -8,6 +8,8 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+## v0.4.1-alpha.1
+
 ### Changed
 - The timeline has more room: more space between messages, between the parts of one message and between groups of messages. Compact timeline keeps the tighter spacing.
 - A message that mentions you has an accent edge and a stronger tint, and mentions in a sentence stand out more.
