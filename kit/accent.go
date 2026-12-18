@@ -85,5 +85,5 @@ func rowPad() float32 {
 	if Dense {
 		return 1
 	}
-	return S05
+	return S1 // between the old 2 and Element's roomier 6: Discord's rhythm
 }

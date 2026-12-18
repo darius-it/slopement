@@ -240,7 +240,7 @@ func (b *bodyBuilder) inline(n *format.Node, path string) {
 		// A mention is a pill: a tinted box around the name, in the accent,
 		// so a ping stands out in the sentence without shouting. On an
 		// accent bubble it becomes a lighter box on the fill instead.
-		bg, fg := p.AccentSubtle, p.AccentStrong
+		bg, fg := mentionPillTint(p), p.AccentStrong
 		if b.s.OnAccent {
 			bg, fg = b.textColor().Alpha(0.18), b.textColor()
 		}

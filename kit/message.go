@@ -222,7 +222,29 @@ func profilePopover(c *ui.Context, anchor ui.Element, m MessageData, colors *Use
 var QuickReactions = []string{"👍", "❤️", "😂"}
 
 // MessageGroupGap is the room above the first message of a group.
-const MessageGroupGap = S3
+const MessageGroupGap = S4
+
+// mentionBarWidth is the accent edge of a message that mentions you.
+const mentionBarWidth = 3
+
+// mentionRowTint is the fill behind a message that mentions you: about 1.3:1
+// against the page on dark and about 1.2:1 on light, enough to see at a
+// glance with the text keeping more than 9:1 on it. The accent bar beside it
+// carries the rest.
+func mentionRowTint(p *Palette) ui.Color {
+	if p.Dark {
+		return p.Accent.Alpha(0.15)
+	}
+	return p.Accent.Alpha(0.15)
+}
+
+// mentionPillTint is the box behind a @mention in a sentence.
+func mentionPillTint(p *Palette) ui.Color {
+	if p.Dark {
+		return p.Accent.Alpha(0.26)
+	}
+	return p.Accent.Alpha(0.2)
+}
 
 // moreHalo is how far around the ⋯ button still counts as on it: a little,
 // so the pointer can drift, not so much that it grabs the buttons beside.
@@ -258,7 +280,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 	}
 	bg := ui.Transparent
 	if m.Highlight {
-		bg = p.AccentSubtle.Alpha(0.45)
+		bg = mentionRowTint(p)
 	}
 	if hov {
 		bg = p.Hover.Over(bg.Over(p.Bg))
@@ -277,7 +299,14 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 	if m.First {
 		top = groupGap()
 	}
-	row.Padding(top, S4, rowPad(), S4).Gap(S3).AlignItems(ui.Start).
+	left := float32(S4)
+	if m.Highlight {
+		// A ping has an accent edge as well as a tint (Element does the
+		// same); the padding gives back what the bar takes.
+		row.BorderWidth(0, 0, 0, mentionBarWidth).BorderColor(p.Accent)
+		left -= mentionBarWidth
+	}
+	row.Padding(top, S4, rowPad(), left).Gap(S3).AlignItems(ui.Start).
 		Background(row.AnimateColor("bg", bg, anim))
 	row.Children(func() {
 		// The gutter.
@@ -297,7 +326,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 					}
 				}
 			} else if hov {
-				ts := ui.Text(c, m.Time).FontSize(SizeCaption - 1).FontFeatures("tnum").TextColor(p.TextFaint).
+				ts := ui.Text(c, m.Time).FontSize(SizeCaption - 1).FontFeatures("tnum").TextColor(p.TextMuted).
 					SingleLine().MarginY(3)
 				if m.TimeFull != "" {
 					ts.Tooltip(m.TimeFull)
@@ -423,7 +452,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 				}
 			}
 			if len(m.Reactions) > 0 {
-				ui.Row(c).Wrap().Gap(S1).MarginY(S05).Children(func() {
+				ui.Row(c).Wrap().Gap(S1).Margin(S05, 0, 0, 0).Children(func() {
 					for _, r := range m.Reactions {
 						if ReactionPill(c, r).Clicked() {
 							a.React = r.Key
@@ -538,24 +567,29 @@ func (a *MessageAction) chose(ch MessageChoice) {
 	}
 }
 
-// ReplyQuote is the line a reply shows above its text: a thin neutral bar,
-// the quoted sender, and the start of what they said, on one quiet line.
-// It is a button: clicking it jumps to the quoted message.
+// ReplyQuote is the block a reply shows above its text: a bar in the quoted
+// sender's colour, their picture and name, and up to two lines of what they
+// said. A bar in the sender's colour (not a neutral hairline) is what makes
+// it read as a quote, as in Element. It is a button: clicking it jumps to
+// the quoted message.
 func ReplyQuote(c *ui.Context, q *Quote, colors *UserColors) ui.Element {
 	p := Of(c)
-	b := ui.ButtonBase(c.Key("reply")).Gap(S2).AlignItems(ui.Center).Justify(ui.Start).MaxWidth(560).
-		AlignSelf(ui.Start).PaddingY(1).Label("Reply to " + q.Sender)
+	sender := colors.Color(p, q.SenderID)
+	b := ui.ButtonBase(c.Key("reply")).Gap(S2).AlignItems(ui.Stretch).Justify(ui.Start).MaxWidth(560).
+		AlignSelf(ui.Start).Padding(S05, S2, S05, 0).Label("Reply to " + q.Sender)
 	fg := p.TextMuted
 	if b.Hovered() {
 		fg = p.Text
 	}
 	b.Children(func() {
-		ui.Box(c).Width(2).Height(14).Radius(1).Background(p.BorderStrong).Shrink(0)
-		quoteAvatar(c, q, 16, colors)
-		ui.RichText(c,
-			ui.Span{Text: q.Sender, Color: colors.Color(p, q.SenderID), Weight: WeightMedium},
-			ui.Span{Text: "  " + q.Body, Color: b.AnimateColor("fg", fg, Color)},
-		).FontSize(SizeSmall).SingleLine().Shrink(1).MinWidth(0)
+		ui.Box(c).Width(3).Radius(1.5).Background(sender).Shrink(0)
+		ui.Column(c).Gap(S05).MinWidth(0).Shrink(1).Children(func() {
+			ui.Row(c).Gap(S15).AlignItems(ui.Center).Children(func() {
+				quoteAvatar(c, q, 16, colors)
+				ui.Text(c, q.Sender).FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(sender).SingleLine()
+			})
+			ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(b.AnimateColor("fg", fg, Color)).MaxLines(2).Ellipsis("…")
+		})
 	})
 	return b
 }

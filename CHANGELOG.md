@@ -8,6 +8,11 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Changed
+- The timeline has more room: more space between messages, between the parts of one message and between groups of messages. Compact timeline keeps the tighter spacing.
+- A message that mentions you has an accent edge and a stronger tint, and mentions in a sentence stand out more.
+- A reply shows its quote as a block with a bar in the quoted person's colour, their name and up to two lines.
+
 ### Fixed
 - The Rail profile popup is laid out like Discord's: your name and picture, the status in its own card, then two quiet groups of rows. Presence and Name colour open submenus beside it and show your current choice, Switch account comes before Log out, and Log out is red.
 - The account card at the bottom of the Rail lines its name and status up with the picture, and its hover highlight sits inside the card.
