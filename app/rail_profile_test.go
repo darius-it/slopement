@@ -182,8 +182,8 @@ func TestRailPopupShowsOwnDetailsWithoutSecondProfile(t *testing.T) {
 			if !tt.HasText("they/them") || a.profileSheet.Open || a.view != viewRoom || a.room != room {
 				t.Fatal("profile details did not show pronouns inline in the current room")
 			}
-			if _, ok := tt.AccessByRole(ui.RoleButton, "Custom name colour"); !ok {
-				t.Fatal("profile details lost the custom name colour control")
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Name colour"); !ok {
+				t.Fatal("profile popup lost the name colour submenu")
 			}
 			if size.label == "short" {
 				panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
@@ -193,19 +193,27 @@ func TestRailPopupShowsOwnDetailsWithoutSecondProfile(t *testing.T) {
 			snap(t, "rail-unified-profile-details-"+size.label, tt)
 			a.colors.Custom = map[string]string{src.Me().ID: "#FF8800"}
 			settle(tt)
-			panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+			clickRail(t, tt, "Name colour")
 			color, ok := tt.AccessByRole(ui.RoleButton, "Automatic color")
-			if !ok || color.Bounds.Y < panel.Bounds.Y || color.Bounds.Y+color.Bounds.H > panel.Bounds.Y+panel.Bounds.H {
-				t.Fatalf("Automatic color is not fully visible after scrolling: %v in %v", color.Bounds, panel.Bounds)
+			if !ok || color.Bounds.W <= 0 || color.Bounds.H <= 0 {
+				t.Fatalf("Automatic color is not shown in the name colour submenu: %v", color.Bounds)
 			}
 			clickRail(t, tt, "Automatic color")
 			if got := a.colors.Custom[src.Me().ID]; got != "" {
 				t.Fatalf("automatic colour did not clear local custom colour: %q", got)
 			}
-			tt.Key(0, ui.KeyEscape)
-			settle(tt)
+			// The name colour submenu closes first, then the popup.
+			for i := 0; i < 3; i++ {
+				tt.Key(0, ui.KeyEscape)
+				settle(tt)
+				if _, open := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !open {
+					break
+				}
+			}
 			if !tt.Focused("Account menu") || src.Me().Status.Text != "" {
-				t.Fatal("dismissal did not restore the anchor and leave the draft unsaved")
+				_, popupOpen := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
+				_, subOpen := tt.AccessByRole(ui.RolePopup, "Name colour")
+				t.Fatalf("dismissal did not restore the anchor and leave the draft unsaved: popup=%v sub=%v status=%q", popupOpen, subOpen, src.Me().Status.Text)
 			}
 		})
 	}
@@ -253,6 +261,7 @@ func TestRailPopupCustomColourAtShortHeight(t *testing.T) {
 	panel, _ := tt.AccessByRole(ui.RolePopup, "Your profile and accounts")
 	tt.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 240)
 	settle(tt)
+	clickRail(t, tt, "Name colour")
 	clickRail(t, tt, "Custom name colour")
 	if !a.nameColorEd.sheet.Open || a.nameColorEd.id != src.Me().ID || a.profileSheet.Open {
 		t.Fatal("custom colour did not open the existing picker for the signed-in user")

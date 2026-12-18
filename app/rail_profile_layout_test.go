@@ -142,7 +142,7 @@ func TestRailPopupNameEditWithExistingAvatarFitsAndPreservesStatus(t *testing.T)
 				x, y := panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2
 				tt.Scroll(x, y, 0, 400)
 				settle(tt)
-				bounds(ui.RoleButton, "Custom name colour")
+				bounds(ui.RoleButton, "Name colour")
 				snap(t, "rail-inline-profile-avatar-name-edit-details-"+strconv.Itoa(height), tt)
 				tt.Scroll(x, y, 0, -400)
 				settle(tt)

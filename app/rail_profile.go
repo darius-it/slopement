@@ -49,7 +49,8 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	kit.RowFill(c, b, false)
 	b.Children(func() {
 		kit.Avatar(c, a.avatar(me, avatarSize)).AccessHidden(true)
-		ui.Column(c).Grow(1).MinWidth(0).Padding(kit.S05, 0, 0, 0).AccessHidden(true).Children(func() {
+		// Centered on the picture, as Discord's footer: no extra top padding.
+		ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).AccessHidden(true).Children(func() {
 			ui.Text(c, me.Name).MinWidth(0).FontSize(kit.SizeBody).FontWeight(kit.WeightSemibold).
 				TextColor(p.Text).SingleLine().Ellipsis("…")
 			kit.StatusFooter(c, s, a.now)
@@ -73,7 +74,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	case clicked && !requested:
 		d.Open = false
 	}
-	var statusInput, nameInput, presenceHelp, accountTrigger ui.Element
+	var statusInput, nameInput, presenceTrigger, colourTrigger, accountTrigger ui.Element
 	var entries []AccountEntry
 	acc := a.accounts
 	var cleared bool
@@ -87,9 +88,15 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
+			// As Discord's profile card: who you are, the status on its own,
+			// then two quiet groups of rows (yours, then accounts).
 			nameInput = a.railProfileIdentity(c, me, draft)
+			a.railProfileDetails(c.Key("details"), me)
 			var act kit.StatusAction
-			act, statusInput = kit.StatusFields(c, d, a.now, true)
+			ui.Column(c.Key("status-card")).Gap(kit.S2).Padding(kit.S2).MarginY(kit.S1).
+				Radius(kit.RadiusMd).Background(p.BgInset).Border(1, p.Border).Children(func() {
+				act, statusInput = kit.StatusFields(c, d, a.now, true)
+			})
 			switch {
 			case act.Save:
 				s := d.Status(a.now)
@@ -100,14 +107,22 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 				d.Edit(kit.Status{})
 				cleared = true
 			}
-			presenceHelp = a.railPresence(c.Key("sync-presence"))
-			a.railProfileDetails(c.Key("details"), me)
-			if acc != nil && acc.Remove != nil && me.ID != "" {
-				if profileAction(c.Key("logout"), kit.IconLogOut, "Log out", false).HasPopup(ui.PopupDialog).Clicked() {
-					d.Open = false
-					a.removing, a.removeAccount.Open = me.ID, true
-				}
+			_, hasPresence := a.src.(model.SyncPresenceControl)
+			hasColour := a.profile(me.ID).Recolor
+			if hasPresence || hasColour {
+				profileGroup(c.Key("group-you"), func(divide func()) {
+					if hasPresence {
+						divide()
+						presenceTrigger = profileValueAction(c.Key("presence"), kit.IconPresenceActive, "Presence", a.railPresenceLabel(), true)
+					}
+					if hasColour {
+						divide()
+						colourTrigger = profileAction(c.Key("colour"), kit.IconPalette, "Name colour", true)
+					}
+				})
 			}
+			canLogout := acc != nil && acc.Remove != nil && me.ID != ""
+			var label string
 			if acc != nil && acc.List != nil {
 				entries = acc.List()
 				var switchable bool
@@ -115,12 +130,26 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 					switchable = switchable || !e.Current && acc.Switch != nil
 				}
 				if switchable || acc.Add != nil {
-					label := "Manage accounts"
+					label = "Manage accounts"
 					if switchable {
 						label = "Switch account"
 					}
-					accountTrigger = profileAction(c.Key("switch-accounts"), kit.IconUsers, label, true)
 				}
+			}
+			if canLogout || label != "" {
+				profileGroup(c.Key("group-accounts"), func(divide func()) {
+					if label != "" {
+						divide()
+						accountTrigger = profileAction(c.Key("switch-accounts"), kit.IconUsers, label, true)
+					}
+					if canLogout {
+						divide()
+						if profileDangerAction(c.Key("logout"), kit.IconLogOut, "Log out").HasPopup(ui.PopupDialog).Clicked() {
+							d.Open = false
+							a.removing, a.removeAccount.Open = me.ID, true
+						}
+					}
+				})
 			}
 		})
 	})
@@ -140,8 +169,13 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 		}
 		// Build after the profile panel registers Escape, so the child gets
 		// the first Escape even when hover left focus in the status field.
-		if presenceHelp.Valid() && !modal {
-			railPresenceHelp(c, presenceHelp)
+		if presenceTrigger.Valid() && !modal {
+			railSideMenu(c, presenceTrigger, popup, me.ID+":presence", "Presence from this session", "presence-rows", 248,
+				func() ui.Element { return a.railPresenceRows(c) })
+		}
+		if colourTrigger.Valid() && !modal {
+			railSideMenu(c, colourTrigger, popup, me.ID+":colour", "Name colour", "colour-rows", 248,
+				func() ui.Element { return a.railColourRows(c, me) })
 		}
 		if accountTrigger.Valid() && !modal {
 			a.railAccountsPopover(c, accountTrigger, popup, &d.Open, acc, entries, me)
@@ -149,15 +183,20 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	}
 }
 
+// railNameRowHeight is the profile name's row, as a button and as an editor:
+// only as tall as the name, so the handle sits right under it.
+const railNameRowHeight = 26
+
 func (a *App) railProfileNameEditor(c *ui.Context, me model.Person, edit *railNameEdit) (in ui.Element) {
-	ui.Row(c).Height(kit.RowCompact).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
+	// The same height as the name button, so starting to edit moves nothing.
+	ui.Row(c).Height(railNameRowHeight).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			in = kit.TextField(c.Key("display-name"), &edit.text, "", "Display name").Label("Display name").MinWidth(0)
+			in = kit.TextField(c.Key("display-name"), &edit.text, "", "Display name").Label("Display name").MinWidth(0).Height(railNameRowHeight)
 		})
 		name := strings.TrimSpace(edit.text)
 		canSave := !a.nameSaving && name != "" && name != me.Name
-		save := kit.IconButton(c.Key("save"), kit.Secondary, kit.IconCheck, "Save name").Disabled(!canSave).FocusRing(true)
-		cancel := kit.IconButton(c.Key("cancel"), kit.Ghost, kit.IconX, "Cancel").FocusRing(true)
+		save := kit.IconButton(c.Key("save"), kit.Secondary, kit.IconCheck, "Save name").Size(railNameRowHeight, railNameRowHeight).Disabled(!canSave).FocusRing(true)
+		cancel := kit.IconButton(c.Key("cancel"), kit.Ghost, kit.IconX, "Cancel").Size(railNameRowHeight, railNameRowHeight).FocusRing(true)
 		if cancel.Clicked() {
 			edit.done = true
 		} else if (save.Clicked() || in.Submitted()) && canSave {
@@ -185,12 +224,12 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 		} else {
 			kit.Avatar(c, avatar).AccessHidden(true)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(kit.S05).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			if edit := draft.name; editable && edit != nil && !edit.done {
 				nameInput = a.railProfileNameEditor(c.Key("name-editor"), me, edit)
 			} else if editable {
 				draft.name = nil
-				b := ui.ButtonBase(c.Key("name")).Height(kit.RowCompact).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
+				b := ui.ButtonBase(c.Key("name")).Height(railNameRowHeight).MinWidth(0).Gap(kit.S1).AlignItems(ui.Center).Justify(ui.Start).
 					Radius(kit.RadiusSm).Label("Change display name").Description(me.Name).
 					Tooltip("Change display name").FocusRing(true).FocusRingOffset(-2)
 				kit.RowFill(c, b, false)
@@ -233,7 +272,9 @@ func (a *App) railProfileDetails(c *ui.Context, me model.Person) {
 			ui.Text(c, "Your nickname: "+spec.Nickname).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Selectable()
 		}
 		var act kit.ProfileAction
-		kit.ProfileDetails(c, *spec, &act)
+		rest := *spec
+		rest.Recolor = false // the name colour lives in its own submenu
+		kit.ProfileDetails(c, rest, &act)
 		a.profileActs(me.ID, act)
 	})
 }
@@ -242,14 +283,54 @@ func railProfileName(c *ui.Context, name string) ui.Element {
 	return ui.Text(c, name).MinWidth(0).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold).SingleLine().Ellipsis("…")
 }
 
-func profileAction(c *ui.Context, icon *ui.SVG, label string, submenu bool) ui.Element {
+// profileGroup is a quiet inset card of rows with a hairline between them;
+// rows calls divide before each row, which draws it from the second on.
+func profileGroup(c *ui.Context, rows func(divide func())) {
 	p := kit.Of(c)
+	ui.Column(c).Padding(kit.S1).Radius(kit.RadiusMd).Background(p.BgInset).Border(1, p.Border).Children(func() {
+		n := 0
+		rows(func() {
+			if n > 0 {
+				ui.Box(c).Height(1).Background(p.Border).MarginX(kit.S2).MarginY(kit.S05)
+			}
+			n++
+		})
+	})
+}
+
+func profileAction(c *ui.Context, icon *ui.SVG, label string, submenu bool) ui.Element {
+	return profileValueAction(c, icon, label, "", submenu)
+}
+
+// profileValueAction is a profile popup row; value is the current choice,
+// shown muted before the chevron of a submenu row ("Presence   Active ›").
+func profileValueAction(c *ui.Context, icon *ui.SVG, label, value string, submenu bool) ui.Element {
+	return profileRow(c, icon, label, value, submenu, false)
+}
+
+// profileDangerAction is a row that ends something (Log out), in the danger colour.
+func profileDangerAction(c *ui.Context, icon *ui.SVG, label string) ui.Element {
+	return profileRow(c, icon, label, "", false, true)
+}
+
+func profileRow(c *ui.Context, icon *ui.SVG, label, value string, submenu, danger bool) ui.Element {
+	p := kit.Of(c)
+	iconColor, textColor := p.TextMuted, p.Text
+	if danger {
+		iconColor, textColor = p.Danger, p.Danger
+	}
 	b := ui.ButtonBase(c).Height(32).Radius(kit.RadiusSm).PaddingX(kit.S2).Gap(kit.S2).
 		AlignItems(ui.Center).Justify(ui.Start).Label(label).FocusRing(true).FocusRingOffset(-2)
+	if value != "" {
+		b.Description(value)
+	}
 	kit.RowFill(c, b, false)
 	b.Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(p.TextMuted)
-		ui.Text(c, label).Grow(1).FontSize(kit.SizeBody).TextColor(p.Text).AccessHidden(true)
+		ui.Icon(c, icon).Size(16, 16).TextColor(iconColor)
+		ui.Text(c, label).Grow(1).FontSize(kit.SizeBody).TextColor(textColor).AccessHidden(true)
+		if value != "" {
+			ui.Text(c, value).FontSize(kit.SizeSmall).TextColor(p.TextMuted).SingleLine().AccessHidden(true)
+		}
 		if submenu {
 			ui.Icon(c, kit.IconChevronR).Size(16, 16).TextColor(p.TextMuted).AccessHidden(true)
 		}
@@ -263,7 +344,15 @@ type railAccountsMenu struct {
 }
 
 func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) {
-	state := ui.Local(trigger, me.ID, func() railAccountsMenu { return railAccountsMenu{} })
+	railSideMenu(c, trigger, profile, me.ID, "Saved accounts", "account-rows", 288, func() ui.Element {
+		return a.savedAccounts(c, open, acc, entries, me)
+	})
+}
+
+// railSideMenu opens a submenu beside the profile popup on hover, click or
+// Right/Down, as the saved accounts do; body returns the element to focus first.
+func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll string, width float32, body func() ui.Element) {
+	state := ui.Local(trigger, id, func() railAccountsMenu { return railAccountsMenu{} })
 	// A trigger scrolled out of the profile must not leave a floating menu.
 	r, p := trigger.Bounds(), profile.Bounds()
 	if r.H > 0 && (r.Y < p.Y || r.Y+r.H > p.Y+p.H) {
@@ -283,16 +372,29 @@ func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, op
 	} else if hover && !state.suppressHover {
 		state.open = true
 	}
+	// One side menu at a time: the one the pointer or keys reached last owns
+	// the slot, and any other still lingering (its leave delay) closes now,
+	// so quick passes over Presence and Name colour never leave two open.
+	owner := ui.Local(profile, "side-menu-owner", func() string { return "" })
+	switch {
+	case state.open && (hover || activate || *owner == ""):
+		*owner = id
+	case state.open && *owner != id:
+		*state = railAccountsMenu{suppressHover: hover}
+		c.Invalidate()
+	case !state.open && *owner == id:
+		*owner = ""
+	}
 	trigger.HasPopup(ui.PopupDialog).Expanded(state.open)
 	var first ui.Element
 	colors := kit.Of(c)
 	menu := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
-		panel.Label("Saved accounts").Width(288).
-			AttachTo(trigger, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(0, 0, 0, kit.S3).
+		panel.Label(label).Width(width).
+			AttachTo(trigger, ui.AnchorTopRight, ui.AnchorTopLeft).Margin(0, 0, 0, kit.S3+kit.S3).
 			Radius(kit.RadiusMd).Background(colors.Raised).Border(1, colors.Border).
 			Shadow(0, 12, 32, -6, colors.Shadow)
-		ui.Scroll(c.Key("account-rows")).MinHeight(0).Padding(kit.S2).Gap(kit.S1).Children(func() {
-			first = a.savedAccounts(c, open, acc, entries, me)
+		ui.Scroll(c.Key(scroll)).MinHeight(0).Padding(kit.S2).Gap(kit.S1).Children(func() {
+			first = body()
 		})
 	})
 	if !menu.Valid() {
@@ -306,7 +408,7 @@ func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, op
 		c.Invalidate()
 		return
 	}
-	if activate && state.open && *open && first.Valid() {
+	if activate && state.open && first.Valid() {
 		first.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest}).Focus()
 	}
 	// Match a submenu's pointer travel: keep the small gap traversable,

@@ -387,8 +387,8 @@ func TestRailProfilePopupSwitchesSavedAccount(t *testing.T) {
 		open()
 		logout, _ := tt.AccessByRole(ui.RoleButton, "Log out")
 		switcher, _ := tt.AccessByRole(ui.RoleButton, "Switch account")
-		if logout.Bounds.H == 0 || logout.Bounds.Y+logout.Bounds.H > switcher.Bounds.Y {
-			t.Fatal("Log out must appear immediately before the bottom Switch account action")
+		if logout.Bounds.H == 0 || switcher.Bounds.Y+switcher.Bounds.H > logout.Bounds.Y {
+			t.Fatal("Switch account must appear immediately before the bottom Log out action")
 		}
 		clickRail(t, tt, "Switch account")
 		for _, user := range []string{"@kai:example.net", "@kai:example.org"} {
