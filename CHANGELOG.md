@@ -8,6 +8,9 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Fixed
+- Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
+
 ## v0.4.1-alpha.1
 
 ### Changed

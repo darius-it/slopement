@@ -27,12 +27,12 @@ func (a *App) receiptsSync() {
 // receiptState is where the user's own messages stand in a room, as
 // Element X and WhatsApp show it: the last one is "sent" (a hollow check)
 // until someone reaches it; then the check fills with the picture of whoever
-// has read it — several, overlapping, in a group. Each reader shows once, on
-// the user's last message at or before their place.
+// has read it — several, overlapping, in a group. Each reader shows once,
+// at their own place, which need not be on an outgoing message.
 type receiptState struct {
 	sentID string              // the user's last message, when nobody has read it yet
-	readID string              // the user's last message that someone has read up to
-	readBy map[string][]string // the user's message → who has read up to it (and no further one of theirs)
+	readID string              // furthest displayed reader position
+	readBy map[string][]string // message → who is at this position
 }
 
 // delivered says the server has the message: it is not still being sent, and
@@ -41,8 +41,8 @@ func delivered(ev model.Event) bool { return !ev.Pending && !ev.Failed }
 
 // receiptStateOf reads it off a room's timeline (one pass, once a frame).
 //
-// Someone who wrote after a message has read it, whether or not their client
-// sent a receipt for it.
+// A reader's own sent message advances their displayed position even if
+// their client hasn't sent a receipt. This is only a display inference.
 //
 // With the setting off no reader is ever shown. The user's last message still
 // says "sent" (the server has it, nothing about anyone else) until somebody
@@ -62,8 +62,8 @@ func (a *App) receiptStateOf(room string) (st receiptState) {
 			place[who] = i
 		}
 	}
-	own := func(ev model.Event) bool {
-		return ev.Sender == me && ev.Kind != model.EventSystem && delivered(ev) && (inlineReplies || ev.ThreadRoot == "")
+	visible := func(ev model.Event) bool {
+		return ev.Kind != model.EventSystem && delivered(ev) && (inlineReplies || ev.ThreadRoot == "")
 	}
 	lastOwn := -1
 	for i, ev := range evs {
@@ -72,29 +72,34 @@ func (a *App) receiptStateOf(room string) (st receiptState) {
 				at(who, i)
 			}
 		}
-		if ev.Sender != me && ev.Kind != model.EventSystem && !ev.Pending {
+		if ev.Kind != model.EventSystem && delivered(ev) {
 			at(ev.Sender, i)
 		}
-		if own(ev) {
+		if ev.Sender == me && visible(ev) {
 			lastOwn = i
 		}
 	}
-	// Each reader on the user's last message at or before their place.
+	// The Sent check still depends on whether a reader reached the latest
+	// outgoing message, independently of which row displays that reader.
 	readers := make([]string, 0, len(place))
 	for who := range place {
 		readers = append(readers, who)
 	}
 	sort.Strings(readers) // the same order every frame
-	furthest := -1
+	furthest, furthestVisible := -1, -1
 	for _, who := range readers {
-		for i := min(place[who], lastOwn); i >= 0; i-- {
-			if own(evs[i]) {
+		furthest = max(furthest, place[who])
+		if !a.prefs.receipts {
+			continue
+		}
+		for i := place[who]; i >= 0; i-- {
+			if visible(evs[i]) && evs[i].Kind != model.EventUndecryptable {
 				if st.readBy == nil {
 					st.readBy = map[string][]string{}
 				}
 				st.readBy[evs[i].ID] = append(st.readBy[evs[i].ID], who)
-				if i > furthest {
-					furthest, st.readID = i, evs[i].ID
+				if i > furthestVisible {
+					furthestVisible, st.readID = i, evs[i].ID
 				}
 				break
 			}
@@ -103,15 +108,10 @@ func (a *App) receiptStateOf(room string) (st receiptState) {
 	if lastOwn >= 0 && lastOwn > furthest {
 		st.sentID = evs[lastOwn].ID
 	}
-	if !a.prefs.receipts {
-		st.readID, st.readBy = "", nil
-	}
 	return
 }
 
-// readers are the pictures of who has read up to ev and no further message of
-// the user's: the circles that fill its check. Only the user's own messages
-// have them.
+// readers are the pictures of the people whose displayed position is ev.
 func (a *App) readers(ev model.Event) []kit.AvatarSpec {
 	ids := a.rs.readBy[ev.ID]
 	if len(ids) == 0 {
