@@ -64,7 +64,7 @@ func TestApplySuggestionAndMentionLinks(t *testing.T) {
 
 	st.Text = "hi @" + strings.ToLower(partner.Name[:2])
 	got := a.suggestions(room.ID, st)
-	a.applySuggestion(room.ID, st, got[0])
+	a.applySuggestion(st, got[0], ui.KeyEnter)
 	if st.Text != "hi @"+partner.Name+" " {
 		t.Fatalf("text = %q", st.Text)
 	}
@@ -80,7 +80,7 @@ func TestApplySuggestionAndMentionLinks(t *testing.T) {
 
 	// An emoji replaces the word, and is no link.
 	st.Text = "ok :smi"
-	a.applySuggestion(room.ID, st, a.suggestions(room.ID, st)[0])
+	a.applySuggestion(st, a.suggestions(room.ID, st)[0], ui.KeyEnter)
 	if !strings.HasPrefix(st.Text, "ok ") || strings.Contains(st.Text, ":smi") {
 		t.Fatalf("text = %q", st.Text)
 	}
@@ -118,7 +118,7 @@ func TestRoomSuggestions(t *testing.T) {
 			t.Fatalf("a chat with a person was suggested as a room: %+v", it)
 		}
 	}
-	a.applySuggestion(room.ID, st, got[0])
+	a.applySuggestion(st, got[0], ui.KeyEnter)
 	if !strings.HasPrefix(st.Text, "see #") {
 		t.Fatalf("text = %q", st.Text)
 	}
@@ -135,10 +135,9 @@ func TestRoomSuggestions(t *testing.T) {
 	}
 }
 
-// The field keeps the keyboard focus while suggestions show: typing goes on,
-// Up and Down move the highlight, Tab takes the highlighted one (and not
-// Enter, which sends), and typing goes on after it — nothing in between asks
-// the user to click back into the field.
+// The field keeps the keyboard focus while suggestions show: Up and Down
+// move the highlight, Tab takes the highlighted one, and typing continues
+// without another click in the field.
 func TestTypingAndKeysWhileSuggestionsShow(t *testing.T) {
 	a := testApp()
 	room, tl := longTimeline(a, 6)
@@ -185,6 +184,147 @@ func TestTypingAndKeysWhileSuggestionsShow(t *testing.T) {
 	if st.Text != second+"ok" {
 		t.Fatalf("typing after the pick was lost: %q (was %q)", st.Text, second)
 	}
+}
+
+func TestClosedEmojiShortcodeEnterCompletesBeforeSending(t *testing.T) {
+	a, tt, room := emojiComposer(t, false)
+	st := a.draft(room.ID)
+	before := len(a.src.Timeline(room.ID))
+
+	tt.Type("é  :grinning_face")
+	settle(tt)
+	tt.Type(":")
+	settle(tt)
+	snap(t, "closed-emoji-shortcode", tt)
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if got := len(a.src.Timeline(room.ID)); got != before {
+		t.Fatalf("the first Enter sent a message (timeline count %d, was %d)", got, before)
+	}
+	const want = "é  😀"
+	if st.Text != want {
+		t.Fatalf("first Enter left %q, want %q", st.Text, want)
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if tl := a.src.Timeline(room.ID); len(tl) != before+1 || tl[len(tl)-1].Body != want || st.Text != "" {
+		t.Fatalf("second Enter: timeline count %d, last body %q, draft %q", len(tl), tl[len(tl)-1].Body, st.Text)
+	}
+}
+
+func TestEmojiShortcodeLiteralEnter(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		moveCaret  bool
+	}{
+		{name: "not an exact match", text: ":grinning_f:"},
+		{name: "unknown", text: ":no_such_emoji:"},
+		{name: "typed trailing spaces", text: ":grinning_face:  "},
+		{name: "caret moved away", text: ":grinning_face:", moveCaret: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, room := emojiComposer(t, false)
+			before := len(a.src.Timeline(room.ID))
+			tt.Type(tc.text)
+			if tc.moveCaret {
+				tt.Key(0, ui.KeyLeft)
+			}
+			tt.Key(0, ui.KeyEnter)
+			settle(tt)
+			if tl := a.src.Timeline(room.ID); len(tl) != before+1 || tl[len(tl)-1].Body != tc.text {
+				t.Fatalf("Enter did not send %q literally; draft %q, last body %q", tc.text, a.draft(room.ID).Text, tl[len(tl)-1].Body)
+			}
+		})
+	}
+}
+
+func TestOpenEmojiShortcodeCompletionKeepsCaret(t *testing.T) {
+	a, tt, room := emojiComposer(t, false)
+	st := a.draft(room.ID)
+	before := len(a.src.Timeline(room.ID))
+	tt.Type(":grinning_face")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if st.Text != "😀" || len(a.src.Timeline(room.ID)) != before {
+		t.Fatalf("first Enter: draft %q, want emoji without sending", st.Text)
+	}
+	tt.Type("  then")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if tl := a.src.Timeline(room.ID); len(tl) != before+1 || tl[len(tl)-1].Body != "😀  then" {
+		t.Fatalf("typed text did not follow the emoji as-is; draft %q, last body %q", st.Text, tl[len(tl)-1].Body)
+	}
+}
+
+func TestCustomEmojiShortcodeEnterCompletesOnce(t *testing.T) {
+	for _, token := range []string{":wa", ":wave:"} {
+		t.Run(token, func(t *testing.T) {
+			a, tt, room := emojiComposer(t, true)
+			st := a.draft(room.ID)
+			for range 2 { // the same shortcode can be completed again in a fresh draft
+				before := len(a.src.Timeline(room.ID))
+				tt.Type("hello " + token)
+				tt.Key(0, ui.KeyEnter)
+				settle(tt)
+				const want = "hello :wave:"
+				if st.Text != want || len(a.src.Timeline(room.ID)) != before {
+					t.Fatalf("first Enter: draft %q, want %q without sending", st.Text, want)
+				}
+				tt.Key(0, ui.KeyEnter)
+				settle(tt)
+				if tl := a.src.Timeline(room.ID); len(tl) != before+1 || tl[len(tl)-1].Body != want || st.Text != "" {
+					t.Fatalf("second Enter: timeline count %d, last body %q, draft %q", len(tl), tl[len(tl)-1].Body, st.Text)
+				}
+			}
+		})
+	}
+}
+
+func TestPickedPackEmojiIsReadyToSend(t *testing.T) {
+	a, tt, room := emojiComposer(t, true)
+	before := len(a.src.Timeline(room.ID))
+	if err := tt.Click("Emoji"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("waving"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	const want = ":wave:"
+	if got := a.draft(room.ID).Text; got != want {
+		t.Fatalf("picker left %q, want %q", got, want)
+	}
+	if err := tt.Click("Message " + room.Name); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if tl := a.src.Timeline(room.ID); len(tl) != before+1 || tl[len(tl)-1].Body != want {
+		t.Fatalf("Enter after picking did not send; draft %q, last body %q", a.draft(room.ID).Text, tl[len(tl)-1].Body)
+	}
+}
+
+func emojiComposer(t *testing.T, packs bool) (*App, *ui.Tester, model.Room) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := testApp()
+	if packs {
+		a.src = &packSource{Source: a.src}
+	}
+	room, ok := a.src.Room("!dm-alex")
+	if !ok {
+		t.Fatal("missing mock chat")
+	}
+	a.open(room.ID)
+	tt := ui.NewTester(a.View, 1100, 700)
+	settle(tt)
+	if err := tt.Click("Message " + room.Name); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	return a, tt, room
 }
 
 // Taking a suggestion shows at once: the frame the key (or click) leads to

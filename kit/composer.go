@@ -37,15 +37,17 @@ type ComposerState struct {
 	Voice                                   VoiceState
 	wantMic, wantVoiceCancel, wantVoiceSend bool
 
+	// PickerOpen leaves Escape to the full picker above this composer.
+	PickerOpen bool
+
 	// Suggest are what the word being typed could become (a person to
 	// mention, an emoji): set by the app before each build, shown above the
 	// field. sel is the highlighted one; suggestOff is the text they were
-	// put away at with Escape (they come back when it changes); wantPick:
-	// Enter or Tab took the highlighted one.
+	// dismissed at (Escape or a pick); pickKey records a deferred keyboard pick.
 	Suggest    []SuggestItem
 	sel        int
 	suggestOff string
-	wantPick   bool
+	pickKey    ui.Key
 
 	// The field is an editor over doc (composerinput.go): synced is the text
 	// doc held when Text last matched it, to tell a change from outside;
@@ -57,11 +59,11 @@ type ComposerState struct {
 	fieldH    float32 // the field's height last frame
 	composing bool    // the caret paragraph includes an IME preedit
 
-	// OnPick, set by the app, takes a suggestion at once when Tab picks it,
+	// OnPick, set by the app, takes a suggestion at once when Tab or Enter picks it,
 	// in the key's own handling — so the frame that follows the key already
 	// shows it. (Taken after the build instead, it would wait for the next
 	// event to be drawn.)
-	OnPick func(SuggestItem)
+	OnPick func(SuggestItem, ui.Key)
 }
 
 // SuggestionsOff says the user put the suggestions away for this text.
@@ -166,11 +168,12 @@ func (st *ComposerState) takePlus(r *ComposerResult) {
 	if st.wantVoiceSend {
 		r.VoiceSend, st.wantVoiceSend = true, false
 	}
-	if st.wantPick {
-		st.wantPick = false
+	if st.pickKey != ui.KeyUnknown {
 		if len(st.Suggest) > 0 {
 			r.Pick = min(st.sel, len(st.Suggest)-1)
+			r.PickKey = st.pickKey
 		}
+		st.pickKey = ui.KeyUnknown
 	}
 }
 
@@ -193,7 +196,9 @@ type ComposerResult struct {
 	RemovedFile int
 	// Pick is the suggestion taken (clicked, or Enter or Tab on the
 	// highlighted one), -1 for none.
-	Pick        int
+	Pick int
+	// PickKey distinguishes Tab, Enter and a pointer pick (KeyUnknown).
+	PickKey     ui.Key
 	Emoji       bool
 	GIF         bool
 	GIFButton   ui.Element

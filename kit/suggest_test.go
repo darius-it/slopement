@@ -11,10 +11,10 @@ import (
 func TestSuggestKeys(t *testing.T) {
 	st := &ComposerState{Text: "hi @a", Suggest: []SuggestItem{{Insert: "@a1"}, {Insert: "@a2"}, {Insert: "@a3"}}}
 
-	if !suggestKey(st, ui.TextKey{Key: ui.KeyEnter}) || !st.wantPick {
+	if !suggestKey(st, ui.TextKey{Key: ui.KeyEnter}) || st.pickKey != ui.KeyEnter {
 		t.Fatal("Enter did not take the highlighted suggestion")
 	}
-	st.wantPick = false
+	st.pickKey = ui.KeyUnknown
 	// With a modifier (Shift+Enter breaks the line) the suggestions let go.
 	if suggestKey(st, ui.TextKey{Key: ui.KeyEnter, Mods: ui.Shift}) {
 		t.Fatal("Shift+Enter was taken by the suggestions")
@@ -27,10 +27,10 @@ func TestSuggestKeys(t *testing.T) {
 	if !suggestKey(st, ui.TextKey{Key: ui.KeyUp}) || st.sel != 2 {
 		t.Fatalf("Up from the first: sel = %d, want 2", st.sel)
 	}
-	if !suggestKey(st, ui.TextKey{Key: ui.KeyTab}) || !st.wantPick {
+	if !suggestKey(st, ui.TextKey{Key: ui.KeyTab}) || st.pickKey != ui.KeyTab {
 		t.Fatal("Tab did not take the highlighted suggestion")
 	}
-	st.wantPick = false
+	st.pickKey = ui.KeyUnknown
 	if !suggestKey(st, ui.TextKey{Key: ui.KeyEscape}) || !st.SuggestionsOff() {
 		t.Fatal("Escape did not put the suggestions away")
 	}

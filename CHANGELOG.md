@@ -15,6 +15,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Fixed
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
 - Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
+- Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.
 - Wide pictures show in full in the chat, with an Open image action to view them larger.
 
 ## v0.4.1-alpha.1

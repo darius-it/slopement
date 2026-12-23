@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"slopement/kit"
 	"slopement/model"
 	"slopement/model/mock"
@@ -71,8 +73,8 @@ func TestCustomEmojiSuggestions(t *testing.T) {
 	if len(got) > suggestMax {
 		t.Fatalf("%d suggestions", len(got))
 	}
-	a.applySuggestion("!r", st, got[0])
-	if st.Text != "hello :wave: " { // a space after it, to go on typing
+	a.applySuggestion(st, got[0], ui.KeyEnter)
+	if st.Text != "hello :wave:" {
 		t.Fatalf("text = %q", st.Text)
 	}
 	// A sticker-only image is not an emoji.

@@ -138,7 +138,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 		body := func() {
 			rows := a.rows(r.ID)
 			draft := a.draft(r.ID)
-			escapeReserved := a.edit != nil || draft.Editing != "" || draft.Reply != nil || a.find.Open
+			escapeReserved := (a.edit != nil && a.edit.st.Focused(c)) || draft.Editing != "" || draft.Reply != nil || a.find.Open
 			a.rs = a.receiptStateOf(r.ID)
 			ls := a.listState(r.ID)
 			ls.Key = func(i int) any { return rows[i].key }
@@ -183,7 +183,9 @@ func (a *App) roomView(c *ui.Context, back bool) {
 				a.verifyBanner(c)
 			}
 			a.composer(c, r)
-			// Let the composer, inline editor and overlays handle Escape first.
+			// Escape belongs to the visible picker or suggestion list before
+			// it can jump the timeline, even if the field is not focused.
+			escapeReserved = escapeReserved || a.composerPickerOpen(r.ID) || (!r.ReadOnly && len(draft.Suggest) != 0)
 			if !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if !c.ShortcutRepeated() {
@@ -514,6 +516,10 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 	}
 }
 
+func (a *App) composerPickerOpen(room string) bool {
+	return a.pick != nil && a.picker.Open && a.pickerRoom == room
+}
+
 // composer is the message field with its picker: Enter sends.
 func (a *App) composer(c *ui.Context, r model.Room) {
 	if r.ReadOnly {
@@ -535,8 +541,9 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		place = "Message #" + r.Name
 	}
 	a.typingStep(r.ID, st.Text) // tell the room they are typing
+	st.PickerOpen = a.composerPickerOpen(r.ID)
 	st.Suggest = a.suggestions(r.ID, st)
-	st.OnPick = func(it kit.SuggestItem) { a.applySuggestion(r.ID, st, it) }
+	st.OnPick = func(it kit.SuggestItem, key ui.Key) { a.applySuggestion(st, it, key) }
 	a.voiceStep(r, st)
 	var res kit.ComposerResult
 	if kit.Compact(c) {
@@ -567,7 +574,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		a.takePhoto(r.ID)
 	}
 	if res.Pick >= 0 && res.Pick < len(st.Suggest) {
-		a.applySuggestion(r.ID, st, st.Suggest[res.Pick])
+		a.applySuggestion(st, st.Suggest[res.Pick], res.PickKey)
 		c.Invalidate() // changed after the build: draw it now, not at the next event
 		return         // taking a suggestion is not sending
 	}
