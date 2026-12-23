@@ -148,7 +148,7 @@ type App struct {
 	focusRoom        string                   // a room just opened: its composer takes the focus (room.go)
 	klipyDraft       string                   // the KLIPY key being typed (gifsettings.go)
 	gifFolders       []string                 // folders of pictures the GIF picker also offers (gifsettings.go)
-	files            map[string][]model.File  // per room, waiting in the composer (files.go)
+	files            map[string][]waitingFile // per room, waiting in the composer (files.go)
 	previews         map[string]*previewState // link previews by URL (previews.go)
 	noPreview        map[string]bool          // messages whose preview the user dismissed
 	msgPop           msgPopState              // phones: a message's menu, over the blurred chat (msgmenu.go)
@@ -326,7 +326,7 @@ func New(src model.Source, pick *picker.Controller) *App {
 		fulls:      map[string]*ui.Bitmap{},
 		fullBusy:   map[string]bool{},
 		readMarked: map[string]string{},
-		files:      map[string][]model.File{},
+		files:      map[string][]waitingFile{},
 		previews:   map[string]*previewState{},
 		noPreview:  map[string]bool{},
 		gifs:       map[string]*ui.VideoPlayer{},

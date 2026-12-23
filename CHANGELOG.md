@@ -21,6 +21,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.
 - Wide pictures show in full in the chat, with an Open image action to view them larger.
 - The Rail profile popup closes when you move keyboard focus elsewhere, but stays open while you use its controls, submenus or picture chooser.
+- Send, cancel, and attachment removal stay reachable in short chats when the keyboard opens. Attachments scroll in one row, and removing a file while editing no longer removes a different file from your draft.
 
 ## v0.4.1-alpha.1
 

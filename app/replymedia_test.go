@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"image/png"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +141,58 @@ func TestReplyMediaShowsStillInQuoteAndComposer(t *testing.T) {
 			settle(tt)
 			if a.flash != events[2].ID || !tt.HasText("message number 1") || a.viewer {
 				t.Fatal("pressing the thumbnail did not jump to the original message")
+			}
+		})
+	}
+}
+
+func TestReplyMediaFitsWithFilesAboveKeyboard(t *testing.T) {
+	for _, width := range []int{390, 914} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			defer kit.SetPhoneOS(kit.SetPhoneOS(true))
+			a, source, room := actApp(t)
+			quoted := &source.tl[2]
+			quoted.Kind, quoted.Body = model.EventMedia, "The quoted picture's caption"
+			quoted.Media = []model.Media{{Kind: model.MediaImage, URL: "mxc://media.invalid/reply", W: 192, H: 108}}
+			src := &replyMediaSource{timeline: source.timeline, data: replyTestBytes(t, false)}
+			a.src, a.runUI = src, func(f func()) { f() }
+			a.pushed = true
+			a.draft(room.ID).Text = strings.Repeat("A line of draft.\n", 6) + "tail"
+			labels := []string{"Cancel reply", "Remove report.pdf", "Send", "the answer to that"}
+			var first shortComposerFrame
+			first.tt = ui.NewTesterWith(first.view(a, labels...), width, 478, ui.TesterOptions{Preferences: ui.Preferences{Pointer: ui.PointerCoarse}})
+			settle(first.tt)
+			a.messageAct(room.ID, *quoted, nil, kit.MessageAction{Reply: true})
+			a.addFile(room.ID, model.File{Name: "report.pdf", Data: []byte("file")})
+			settle(first.tt)
+			first.shrink(t, 24, 230)
+			for _, label := range labels[:3] {
+				requireShortTarget(t, label, first.boxes[label], kit.TouchTarget, 24, 248)
+			}
+			if r := first.boxes[labels[3]]; r.H < kit.SizeBody {
+				t.Errorf("the latest message's text is clipped: %v", r)
+			}
+			// The timeline has a thumbnail of the same image; only count
+			// the pixels actually painted alongside the composer banner.
+			banner := first.boxes["Cancel reply"]
+			pixels := 0
+			for y := int(banner.Y); y < int(banner.Y+banner.H); y++ {
+				for x := 0; x < int(banner.X); x++ {
+					if first.img.RGBAAt(x, y) == replyTestPixel {
+						pixels++
+					}
+				}
+			}
+			if pixels < 30*30 || pixels > 33*33 {
+				t.Fatalf("the composer painted %d thumbnail pixels, want one unclipped still", pixels)
+			}
+			saveShortComposerFrame(t, "reply-thumbnail-keyboard-first-"+strconv.Itoa(width), first.img)
+			if err := first.tt.Click("Cancel reply"); err != nil {
+				t.Fatal(err)
+			}
+			if st := a.draft(room.ID); st.Reply != nil || a.replyTo[room.ID] != "" || len(st.Files) != 1 || len(src.loads) != 1 {
+				t.Fatal("cancel changed files, loaded the thumbnail again, or left the reply relation armed")
 			}
 		})
 	}

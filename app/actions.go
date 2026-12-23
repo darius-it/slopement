@@ -265,7 +265,7 @@ func pinText(ev model.Event) string {
 func (a *App) pinnedBanner(c *ui.Context, r model.Room, compact bool) {
 	// In short tiles and with a phone keyboard up, leave the space to the
 	// timeline and composer. The room's Pins action remains available.
-	if _, height := c.Size(); height < 6*kit.RowHeight {
+	if kit.ShortChat(c) {
 		return
 	}
 	pins := a.pinnedEvents(r.ID)

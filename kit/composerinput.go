@@ -176,7 +176,13 @@ func (st *ComposerState) Draft() string {
 func roomComposerLines(c *ui.Context, size float32, limit int) int {
 	_, height := c.Size()
 	top, _, bottom, _ := c.SafeArea()
-	return max(1, min(limit, int((height-top-bottom)/(4*size*1.45))))
+	available := height - top - bottom
+	if ShortChat(c) {
+		// The editor still scrolls, but can't crowd out a reply banner,
+		// the attachment row and the Send button while typing.
+		return 1
+	}
+	return max(1, min(limit, int(available/(4*size*1.45))))
 }
 
 // composerField is the text field of both composers. size is its font size;
@@ -237,6 +243,25 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 	h := line
 	if ch, ok := st.doc.ContentHeight(); ok {
 		h = min(max(ch, line), line*float32(maxLines))
+	}
+	// MyGo anchors the scroll offset on resize, not the caret line. If the
+	// shrink would hide a visible selection end, bring it back into view.
+	// ScrollBy clamps to the last painted height, so finish on the next
+	// build if the old height prevented scrolling all the way. Do not set
+	// the selection again: that would cancel an active IME composition.
+	if focused := st.Focused(c); focused && (st.keepCaret || h < st.fieldH) {
+		caret, visible := st.doc.CaretRect()
+		keep := st.keepCaret || visible
+		st.keepCaret = keep && h != st.fieldH
+		if keep && caret.H > 0 && caret.H <= h {
+			if caret.Y < 0 {
+				st.doc.ScrollBy(caret.Y)
+			} else if end := caret.Y + caret.H; end > h {
+				st.doc.ScrollBy(end - h)
+			}
+		}
+	} else {
+		st.keepCaret = false
 	}
 	if h != st.fieldH {
 		st.fieldH = h

@@ -154,8 +154,9 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ui.Column(c.Key("tlarea:" + r.ID)).Grow(1).Children(func() {
 				// 24 under the last message before the composer, as Meetup's and
 				// Fresha's web chats leave (Mobbin); it scrolls with the messages.
+				padTop, padBottom := timelinePadding(c, kit.S6)
 				list := ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
-					Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S6, 0).TrackScroll(a.scrollState(r.ID)).
+					Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0).TrackScroll(a.scrollState(r.ID)).
 					Selectable(). // one selection over the messages built: a drag crosses them
 					Children(func() {
 						if len(rows) == 0 {
@@ -764,8 +765,9 @@ func (a *App) phoneRoom(c *ui.Context) {
 		// room (the list is held to its end, so the messages move up for it):
 		// floating over the timeline it covered the last message.
 		ui.Column(c.Key("ptlarea:" + r.ID)).Grow(1).MinHeight(0).Children(func() {
+			padTop, padBottom := timelinePadding(c, kit.S4)
 			ui.List(c.Key("ptl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.bubbleRow(c, r, rows, i) }) }).
-				Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S4, 0)
+				Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0)
 			if len(r.Typing) > 0 {
 				ui.Column(c.Key("ptyping")).Shrink(0).Padding(0, 0, kit.S2, 0).Children(func() {
 					if r.Kind == model.KindDM {
@@ -788,6 +790,15 @@ func (a *App) phoneRoom(c *ui.Context) {
 		})
 		a.composer(c, r)
 	})
+}
+
+// Give the last message the space normally set aside for the timeline gutter
+// when the safe viewport has to fit the composer and its accessories too.
+func timelinePadding(c *ui.Context, bottom float32) (float32, float32) {
+	if kit.ShortChat(c) {
+		return kit.S05, kit.S1
+	}
+	return kit.S2, bottom
 }
 
 // typingWho names who is typing, for the bubble's label: "Kai", "Kai and
