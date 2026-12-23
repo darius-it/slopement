@@ -55,6 +55,7 @@ type ComposerState struct {
 	wantFocus bool
 	field     ui.Handle
 	fieldH    float32 // the field's height last frame
+	composing bool    // the caret paragraph includes an IME preedit
 
 	// OnPick, set by the app, takes a suggestion at once when Tab picks it,
 	// in the key's own handling — so the frame that follows the key already

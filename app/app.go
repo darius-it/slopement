@@ -65,7 +65,12 @@ type App struct {
 	settings  string
 	lastRooms []string // most recent first, for the switcher
 
-	roomPanelOpen bool // stable identity for the desktop overlay, derived from panel
+	roomPanelOpen         bool // stable identity for the desktop overlay, derived from panel
+	chatPane              ui.Handle
+	keyboardHelp          bool
+	workflowKeys          map[string]string // local overrides for configurable app shortcuts
+	workflowCapture       ui.Handle
+	shortcutTextComposing bool // focused non-modal built-in text field has preedit this pass
 
 	// Per-room.
 	drafts   map[string]*kit.ComposerState
@@ -492,24 +497,11 @@ func (a *App) View(c *ui.Context) {
 		// status bar and the home indicator must be that, not the page color.
 		kit.Backdrop(c, kit.Of(c).Wallpaper)
 	}
-	kit.SwitcherShortcut(c, &a.switcher)
-	if !a.narrow && !a.unreadPopup.open && (c.Shortcut(ui.Cmd, unreadInboxKey) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO)) {
-		a.openUnreadInbox(c)
+	if !a.capturingWorkflowKey(c) {
+		a.navKeys(c)
 	}
-	a.navKeys(c)
 	a.scopeSync()
 	a.navTrack()
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) { // ⌘⇧F: search every chat
-		a.openSearch("")
-	} else if c.Shortcut(ui.Cmd, ui.KeyF) { // ⌘F: find in this chat
-		a.openFind()
-	}
-	if !a.narrow && a.view == viewRoom && a.room != "" && c.Shortcut(ui.Cmd, ui.KeyP) {
-		a.togglePanel(panelPins)
-	}
-	if !a.narrow {
-		c.OnWindowShortcut(peopleMods, peopleKey, a.openPeople)
-	}
 	a.checkUnreadVisit()
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material
@@ -518,7 +510,11 @@ func (a *App) View(c *ui.Context) {
 	// the room build may change fullscreen, but the next build moves the player.
 	videoInOverlay := a.playingVideo != nil && a.playingVideo.fullscreen
 	a.railProfileMounted = false
+	a.shortcutTextComposing = false
 	root := ui.Column(c).Fill()
+	if !a.capturingWorkflowKey(c) {
+		a.keyboardShortcuts(c, root)
+	}
 	root.Children(func() {
 		// The window's controls sit in one thin bar across the top.
 		if bar := c.TitleBar(); bar.Height > 0 || bar.Bottom > 0 {
@@ -543,6 +539,7 @@ func (a *App) View(c *ui.Context) {
 	if videoInOverlay {
 		a.videoFullscreenView(c)
 	}
+	a.keyboardHelpView(c)
 	a.badgeSync()
 	kit.Toasts(c)
 	if a.toast != "" {
@@ -557,24 +554,31 @@ func (a *App) View(c *ui.Context) {
 	a.stateChanged()
 }
 
+func (a *App) openSettings() {
+	a.unreadPopup.open = false
+	a.view, a.phoneTab = viewSettings, 3
+}
+
 // Actions are the menu bar's actions.
 func (a *App) Actions() platform.Actions {
 	open := func() (model.Room, bool) { return a.src.Room(a.room) }
 	return platform.Actions{
-		QuickSwitcher: func() { a.switcher.Toggle() },
-		NewMessage:    a.openPeople,
-		NewRoom:       func() { a.openRooms(1, 0) },
-		JoinRoom:      func() { a.openRooms(0, 0) },
-		Settings: func() {
-			a.unreadPopup.open = false
-			a.view, a.phoneTab = viewSettings, 3
-		},
-		ToggleSidebar: func() { a.sidebar = !a.sidebar },
-		Appearance:    func(mode int) { a.theme = mode },
-		AppearanceNow: a.theme,
-		Layout:        func(l kit.NavLayout) { a.nav = l },
-		LayoutNow:     a.nav,
-		MarkRead:      func() { a.src.MarkRead(a.room) },
+		QuickSwitcher:     func() { a.switcher.Toggle() },
+		QuickSwitcherKeys: a.workflowKey(switcherShortcut).label(),
+		NewMessage:        a.openPeople,
+		NewMessageKeys:    peopleAlias.label(),
+		NewRoom:           func() { a.openRooms(1, 0) },
+		JoinRoom:          func() { a.openRooms(0, 0) },
+		Settings:          a.openSettings,
+		SettingsKeys:      a.workflowKey(settingsShortcut).label(),
+		ToggleSidebar:     func() { a.sidebar = !a.sidebar },
+		KeyboardHelp:      func() { a.keyboardHelp = true },
+		KeyboardHelpKeys:  a.workflowKey(workflowHelpShortcut).label(),
+		Appearance:        func(mode int) { a.theme = mode },
+		AppearanceNow:     a.theme,
+		Layout:            func(l kit.NavLayout) { a.nav = l },
+		LayoutNow:         a.nav,
+		MarkRead:          func() { a.src.MarkRead(a.room) },
 		Favourite: func() {
 			if r, ok := open(); ok {
 				a.src.SetFavourite(r.ID, !r.Favourite)

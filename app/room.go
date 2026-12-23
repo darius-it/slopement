@@ -154,7 +154,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ui.Column(c.Key("tlarea:" + r.ID)).Grow(1).Children(func() {
 				// 24 under the last message before the composer, as Meetup's and
 				// Fresha's web chats leave (Mobbin); it scrolls with the messages.
-				ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
+				list := ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
 					Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S6, 0).TrackScroll(a.scrollState(r.ID)).
 					Selectable(). // one selection over the messages built: a drag crosses them
 					Children(func() {
@@ -162,6 +162,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 							emptyNote(c, "No messages yet. Say hi!")
 						}
 					})
+				focusPane(c, list, "Timeline")
 				if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) { // the seeking pill takes its place
 					ui.Row(c.Key("jump")).Attach(ui.AnchorBottom, ui.AnchorBottom).Top(-kit.S1).Children(func() {
 						if kit.Button(c, kit.Secondary, "Jump to latest", kit.IconArrowDown).Clicked() {
@@ -312,7 +313,8 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			a.joinCall(r)
 		}
 		if !back {
-			if kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+kit.CmdF()+")").KeyShortcuts(ui.Cmd, ui.KeyF).Clicked() {
+			findKeys := a.workflowKey(findShortcut)
+			if findKeys.access(kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+findKeys.label()+")")).Clicked() {
 				if a.find.Open {
 					a.closeFind()
 				} else {
@@ -324,12 +326,9 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			if n := len(a.pinnedEvents(r.ID)); n > 0 {
 				pinLabel += " (" + strconv.Itoa(n) + ")"
 			}
-			pinKeys := "Ctrl+P"
-			if ui.Cmd == ui.Super {
-				pinKeys = "⌘P"
-			}
-			if kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys).
-				Label(pinLabel).KeyShortcuts(ui.Cmd, ui.KeyP).AccessSelected(a.panel == panelPins).Clicked() {
+			pinKeys := a.workflowKey(pinsShortcut)
+			if pinKeys.access(kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys.label())).
+				Label(pinLabel).AccessSelected(a.panel == panelPins).Clicked() {
 				a.togglePanel(panelPins)
 			}
 			if !dm {

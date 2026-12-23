@@ -124,7 +124,9 @@ func (a *App) switcherOverlay(c *ui.Context) {
 		items = append(items, kit.SwitcherItem{ID: cm.ID, Name: cm.Name, Kind: kit.KindSpace, Recent: 200,
 			Avatar: kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Square: true}})
 	}
-	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors)
+	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors, func(panel ui.Element) bool {
+		return a.workflowKey(switcherShortcut).closes(c, panel)
+	})
 	switch {
 	case chosen != nil && chosen.Kind == kit.KindSpace:
 		a.community, a.tab, a.view, a.phoneTab = chosen.ID, 1, viewRoom, 1

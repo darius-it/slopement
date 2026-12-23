@@ -182,7 +182,8 @@ func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
 // width; the close button hugs the corner, 12 DIPs in, out of the content's padding
 // (Relume, Grok on Mobbin), so it neither pushes the title nor floats
 // inside the panel.
-func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
+// An optional dismiss predicate can recognize a dialog-specific shortcut.
+func Dialog(c *ui.Context, open *bool, title string, width float32, fn func(), dismiss ...func(ui.Element) bool) {
 	p := Of(c)
 	if width == 0 {
 		width = 400
@@ -195,10 +196,10 @@ func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
 		}
 		fn()
 		closeCorner(c, open)
-	})
+	}, dismiss...)
 }
 
-func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, bottom, left float32, fn func()) {
+func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, bottom, left float32, fn func(), dismiss ...func(ui.Element) bool) {
 	if !*open {
 		return
 	}
@@ -221,6 +222,11 @@ func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, b
 			Left((left - right) / 2).Top((top - bottom) / 2).Modal().Role(role)
 		if backdrop.Clicked() || panel.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
+		}
+		for _, closeWith := range dismiss {
+			if closeWith(panel) {
+				*open = false
+			}
 		}
 		// Consume clicks on empty panel space, as DialogBase does.
 		panel.Clicked()

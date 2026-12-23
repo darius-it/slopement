@@ -38,11 +38,14 @@ func (a *App) showLines(c *ui.Context, key string, ls *ui.ListState, lines []lis
 		}
 		return i
 	}
-	ui.List(c.Key(key), ls, len(lines), func(i int) {
+	list := ui.List(c.Key(key), ls, len(lines), func(i int) {
 		if i < len(lines) {
 			lines[i].draw()
 		}
 	}).Grow(1).PaddingX(kit.S2).Gap(1)
+	if !a.narrow {
+		a.bindChatPane(c, list)
+	}
 }
 
 // chatsListView is the Chats list of every layout, scrolling.

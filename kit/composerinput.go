@@ -37,6 +37,7 @@ func (st *ComposerState) ensureDoc() {
 		return
 	}
 	if st.Text != st.synced {
+		st.composing = false
 		st.doc.SetText(rich.NewText(st.Text))
 		n := utf8.RuneCountInString(st.Text)
 		st.doc.SetSelection(n, n)
@@ -83,6 +84,13 @@ func (st *ComposerState) Focus() { st.wantFocus = true }
 
 // Focused reports whether the composer's editor has the keyboard.
 func (st *ComposerState) Focused(c *ui.Context) bool { return st.field.Focused(c) }
+
+// EditorMounted reports whether the editor was built in this pass. Call
+// after building the view: state can outlive a closed panel or hidden row.
+func (st *ComposerState) EditorMounted(c *ui.Context) bool { return c.Resolve(st.field).Valid() }
+
+// Composing reports whether the rich editor is showing uncommitted IME text.
+func (st *ComposerState) Composing() bool { return st.composing }
 
 // insertPlain puts plain text at the caret (over the selection).
 func (st *ComposerState) insertPlain(s string) {
@@ -154,6 +162,22 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 			s.Background, s.Color = frame, p.AccentStrong
 			s.Weight = WeightMedium
 			s.Radius, s.PaddingX, s.PaddingY = RadiusSm, 4, 1
+		},
+		// The pinned rich editor does not expose Element.Composing(). It
+		// includes marked text in the spans for the caret's paragraph only.
+		// Compare lengths without changing what gets drawn or committed.
+		Spans: func(paragraph int, _ rich.ParagraphStyle, spans []ui.Span) []ui.Span {
+			text := st.doc.Text()
+			_, caret := st.doc.Selection()
+			start, end := text.ParagraphRange(caret)
+			if paragraph == text.Slice(0, start).ParagraphCount()-1 {
+				n := 0
+				for _, span := range spans {
+					n += utf8.RuneCountInString(span.Text)
+				}
+				st.composing = n > end-start
+			}
+			return spans
 		},
 		OnKey: func(k ui.Key, mods ui.Modifiers) bool {
 			taken := fieldKey(st, k, mods, touch)

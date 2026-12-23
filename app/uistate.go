@@ -18,23 +18,24 @@ import (
 // uiState is what is written. Only what means something after a restart:
 // not the open dialogs, scroll offsets or the person's card that was open.
 type uiState struct {
-	Theme      int
-	Nav        int
-	Sidebar    bool
-	Panel      int
-	Room       string
-	Community  string
-	Pushed     bool
-	Tab        int
-	Filter     int
-	PhoneTab   int
-	Settings   string
-	Expanded   map[string]bool
-	LastRooms  []string
-	Drafts     map[string]string
-	Prefs      prefsState
-	GifFolders []string
-	NameColors map[string]string `json:",omitempty"`
+	Theme        int
+	Nav          int
+	Sidebar      bool
+	Panel        int
+	Room         string
+	Community    string
+	Pushed       bool
+	Tab          int
+	Filter       int
+	PhoneTab     int
+	Settings     string
+	Expanded     map[string]bool
+	LastRooms    []string
+	Drafts       map[string]string
+	Prefs        prefsState
+	GifFolders   []string
+	NameColors   map[string]string `json:",omitempty"`
+	WorkflowKeys map[string]string `json:",omitempty"`
 }
 
 // prefsState is settingsPrefs with its fields exported, for JSON.
@@ -131,6 +132,7 @@ func (a *App) applyState(st uiState) {
 	}
 	a.prefs = st.Prefs.prefs()
 	a.colors.Custom = st.NameColors
+	a.workflowKeys = restoreWorkflowKeys(st.WorkflowKeys)
 
 	a.receiptsSync() // before the last room is opened again and marked read
 	a.gifFolders = st.GifFolders
@@ -167,7 +169,7 @@ func (a *App) state() uiState {
 		Room: a.room, Community: a.community, Pushed: a.pushed,
 		Tab: a.tab, Filter: a.filter, PhoneTab: a.phoneTab, Settings: a.settings,
 		Expanded: map[string]bool{}, LastRooms: a.lastRooms, Drafts: map[string]string{},
-		Prefs: a.prefs.state(), GifFolders: a.gifFolders, NameColors: a.colors.Custom,
+		Prefs: a.prefs.state(), GifFolders: a.gifFolders, NameColors: a.colors.Custom, WorkflowKeys: a.workflowKeys,
 	}
 	// A room or community not restored yet stays what it was.
 	if a.restoreRoom != "" {

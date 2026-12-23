@@ -21,6 +21,7 @@ var settingsPages = []struct {
 	{"Security", kit.IconShield},
 	{"Calls", kit.IconPhone},
 	{"GIFs", kit.IconFolder},
+	{keyboardSettingsPage, kit.IconHelp},
 	{"Advanced", kit.IconSettings},
 	{"About", kit.IconHelp},
 }
@@ -91,6 +92,9 @@ func (a *App) settingsView(c *ui.Context, back bool) {
 	}
 	valid := false
 	for _, page := range pages {
+		if page.name == keyboardSettingsPage && kit.PhoneOS() {
+			continue
+		}
 		valid = valid || page.name == a.settings
 	}
 	if !valid {
@@ -110,6 +114,9 @@ func (a *App) settingsView(c *ui.Context, back bool) {
 		if compact {
 			ui.ScrollHorizontal(c.Key("settings-pages")).Gap(kit.S1).Scrollbars(false).Padding(kit.S2, kit.S3).Shrink(0).Children(func() {
 				for _, pg := range pages {
+					if pg.name == keyboardSettingsPage && kit.PhoneOS() {
+						continue
+					}
 					if kit.Chip(c.Key("sp:"+pg.name), pg.name, a.settings == pg.name).Clicked() {
 						a.settings = pg.name
 					}
@@ -122,6 +129,9 @@ func (a *App) settingsView(c *ui.Context, back bool) {
 			ui.Scroll(c.Key("settings-nav")).WidthPercent(34).MaxWidth(220).MinHeight(0).Shrink(0).
 				Padding(kit.S3, kit.S2).Gap(2).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 				for _, pg := range pages {
+					if pg.name == keyboardSettingsPage && kit.PhoneOS() {
+						continue
+					}
 					a.settingsNav(c, pg.name, pg.icon)
 				}
 			})
@@ -196,6 +206,7 @@ func (a *App) accountSettings(c *ui.Context) {
 			}
 			ui.Column(c).Padding(0, kit.S3, kit.S3, kit.S3).Gap(kit.S2).Children(func() {
 				in := kit.TextField(c.Key("myname"), &a.nameDraft, "Display name", me.Name)
+				a.shortcutTextField(in)
 				ui.Row(c).Gap(kit.S2).Children(func() {
 					name := strings.TrimSpace(a.nameDraft)
 					canSave := !a.nameSaving && name != "" && name != me.Name
@@ -263,6 +274,8 @@ func (a *App) settingsPage(c *ui.Context) {
 		a.accountSettings(c)
 	case "GIFs":
 		a.gifsPage(c)
+	case keyboardSettingsPage:
+		a.keyboardSettings(c)
 	case "Appearance":
 		group(c, "Theme", "", func() {
 			ui.Column(c).Padding(kit.S2).Children(func() {

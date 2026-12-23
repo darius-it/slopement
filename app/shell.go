@@ -130,7 +130,7 @@ func (a *App) emptyMain(c *ui.Context) {
 		ui.Text(c, title).FontSize(kit.SizeBody).TextColor(p.TextMuted)
 		ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "or press").FontSize(kit.SizeSmall).TextColor(p.TextFaint)
-			kit.Kbd(c, kit.CmdK())
+			kit.Kbd(c, a.workflowKey(switcherShortcut).label())
 		})
 	})
 }
@@ -340,7 +340,7 @@ func (a *App) railColumn(c *ui.Context, width float32) {
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		a.railSearchRow(c, width)
 		if cm, ok := a.communityOf(a.community); ok {
-			ui.Scroll(c.Key("cm:" + cm.ID)).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
+			a.bindChatPane(c, ui.Scroll(c.Key("cm:"+cm.ID))).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
 				a.communityHome(c, cm)
 				ui.Box(c).Height(1).Background(p.Border).MarginY(kit.S1)
 				a.communityRooms(c, cm)
@@ -371,7 +371,7 @@ func (a *App) tabsColumn(c *ui.Context, width float32) {
 		ui.Column(c).Padding(kit.S3).Gap(kit.S3).DragWindow().Children(func() {
 			kit.Tabs(c.Key("tabs"), &a.tab, "Chats", "Communities")
 			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
+				if a.switcherButton(c.Key("search")).Grow(1).MinWidth(0).Clicked() {
 					a.switcher.Toggle()
 				}
 				a.inboxButton(c)
@@ -380,7 +380,8 @@ func (a *App) tabsColumn(c *ui.Context, width float32) {
 		if a.tab == 0 {
 			a.chatsListView(c, "tab0", true)
 		} else {
-			ui.Scroll(c.Key("tab" + strconv.Itoa(a.tab))).Grow(1).PaddingX(kit.S2).Gap(1).Children(func() { a.communitiesTab(c) })
+			a.bindChatPane(c, ui.Scroll(c.Key("tab"+strconv.Itoa(a.tab)))).Grow(1).PaddingX(kit.S2).Gap(1).
+				Children(func() { a.communitiesTab(c) })
 		}
 		ui.Row(c).Padding(kit.S2, kit.S3).Gap(kit.S2).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 			a.meButton(c, 28, false)
@@ -433,7 +434,7 @@ func (a *App) inboxColumn(c *ui.Context, width float32) {
 		}
 		ui.Column(c).PaddingX(kit.S3).PaddingY(kit.S1).Gap(kit.S2).Children(func() {
 			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
+				if a.switcherButton(c.Key("search")).Grow(1).MinWidth(0).Clicked() {
 					a.switcher.Toggle()
 				}
 				a.inboxButton(c)

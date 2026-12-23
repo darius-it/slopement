@@ -180,7 +180,7 @@ func (a *App) searchView(c *ui.Context, back bool) {
 				a.view = viewRoom
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus()
+				a.shortcutTextField(kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus())
 			})
 			if !back && kit.IconButton(c, kit.Ghost, kit.IconX, "Close search").Clicked() {
 				a.view = viewRoom
@@ -229,7 +229,7 @@ func (a *App) searchHelp(c *ui.Context) {
 				ui.Text(c, row[1]).FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 			})
 		}
-		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. ⌘F finds within the open chat.").
+		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. "+a.workflowKey(findShortcut).label()+" finds within the open chat.").
 			FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 	})
 }

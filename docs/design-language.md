@@ -4,6 +4,49 @@ Minimal, quiet, content first. Neutral grays carry the interface; one light
 purple accent marks what matters. The tokens live in `kit/tokens.go`. Every
 screen uses them, and `kit/contrast_test.go` keeps every text pair at WCAG AA.
 
+## Keyboard shortcuts
+
+Desktop **Help → Keyboard Shortcuts** uses a short, read-only list: labels on
+the left, keycaps on the right, like [Zendesk's shortcut modal](https://mobbin.com/explore/screens/cb691720-0b6c-4f3e-96f6-f5d57e87024a)
+and [Front's reference panel](https://mobbin.com/explore/screens/6b6a701f-8589-415c-9c52-c91d4feade1c).
+[Discord's hotkeys](https://support.discord.com/hc/en-us/articles/225977308--Windows-Discord-Hotkeys)
+give unread chats their own navigation and the reference its own key;
+[Element's Keyboard settings](https://docs.element.io/latest/element-support/element-webdesktop-client-settings/keyboard-settings/)
+organize the reference by app area. Slopement lists app shortcuts and separates
+fixed editing, window and navigation shortcuts.
+
+Hold **Ctrl+Cmd** on macOS, **Ctrl+Super+Shift** on Linux, or
+**Ctrl+Win+Shift** on Windows. With that modifier, **H/L** move back/forward
+through the visible chat panes without selecting a room, **J/K** visit the
+next/previous unread chat, and **G** opens the shortcut reference. Unmodified
+letters just type. Use Tab inside a pane and Page Up/Down to read the timeline.
+Unread navigation wraps through account-wide recent rooms, skipping muted live
+counts but still visiting saved unread markers, like the Inbox.
+
+**Settings → Keyboard shortcuts** uses the action/key layout of
+[Amie’s shortcut settings](https://mobbin.com/explore/screens/1d734bf0-df77-4e57-a6db-c2966cb8bda9).
+Change captures one simultaneous chord. Use default restores an individual
+action and Reset restores all. The five workflow commands and seven existing
+actions share the same registry: Quick Switcher, Unread Inbox, People, Search
+all chats, Find in this chat, Pinned messages and Settings. Existing primary
+bindings stay the defaults; the Inbox alternate (Cmd/Ctrl+Shift+O) and File →
+New Message (Cmd/Ctrl+N, opens People) remain available after rebinding.
+
+Custom bindings use the workflow modifier and a restricted set of letters to
+leave native and editor chords alone. They live in the account’s local UI
+settings, not on the homeserver. The app cannot inspect user-defined desktop
+or OS bindings. The native menu still runs its clicked actions, but displays
+app-managed shortcut hints without registering duplicate accelerators.
+
+The dedicated modifier avoids Ctrl+H and Ctrl+K (macOS text editing),
+Cmd or Option+Cmd+H (Hide/Hide Others), Cmd/Ctrl+Shift+J (Join Room), and
+Cmd/Ctrl+Shift+L (MyGo task-list formatting). Shift is required on Windows
+because Win+Ctrl+L is Live Captions. Plain Option combinations can type symbols
+on macOS; Ctrl+Alt can alias AltGr on Windows. See the
+[macOS](https://support.apple.com/en-us/102650#text) and
+[Windows](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)
+shortcut references.
+
 ## Color
 
 | Token | Light | Dark | Use |
