@@ -1,44 +1,22 @@
 package matrix
 
 import (
-	"context"
-	"encoding/json"
-	"net/http"
+	"reflect"
 	"testing"
-
-	"maunium.net/go/mautrix"
 
 	"slopement/model"
 )
 
 func TestLiveCallSourceDoesNotExposeAWidgetBackend(t *testing.T) {
-	s, _ := testSynced()
-	cli, err := mautrix.NewClient("https://homeserver.invalid", "@me:homeserver.invalid", "test")
-	if err != nil {
-		t.Fatal(err)
+	source := reflect.TypeFor[*Source]()
+	for _, method := range []string{"CallSupport", "CallBackend", "CallIdentity", "WatchCall"} {
+		if _, ok := source.MethodByName(method); ok {
+			t.Errorf("the production source exposes %s", method)
+		}
 	}
-	cli.Client = &http.Client{Transport: rejectCallHTTP{t}}
-	s.cli = cli
-	if b := s.CallBackend("!room:homeserver.invalid"); b != nil {
-		t.Fatal("the production source exposed a backend that can request call credentials")
+	if _, ok := any((*Source)(nil)).(model.CallPreviewer); ok {
+		t.Fatal("the production source opted into the call simulation")
 	}
-	if got := s.CallIdentity(); got != (model.CallIdentity{}) {
-		t.Fatal("the production source exposed a widget identity")
-	}
-	if support, err := s.CallSupport(context.Background()); support != (model.CallSupport{}) || err == nil {
-		t.Fatalf("disabled source reported support: %+v, %v", support, err)
-	}
-	defer s.WatchCall("!room:homeserver.invalid", func(bool, json.RawMessage) {})()
-	if len(s.callWatch) != 0 {
-		t.Fatal("the production source registered a live widget watch")
-	}
-}
-
-type rejectCallHTTP struct{ t *testing.T }
-
-func (r rejectCallHTTP) RoundTrip(*http.Request) (*http.Response, error) {
-	r.t.Fatal("disabled calls contacted the homeserver")
-	panic("unreachable")
 }
 
 func TestDisabledCallsKeepTimelineWithoutRinging(t *testing.T) {

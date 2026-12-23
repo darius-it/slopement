@@ -66,15 +66,16 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 	// decrypt — then the member state store it reads, then us. The
 	// client's Crypto hook makes sending encrypt automatically, and the
 	// verification helper requires it.
-	// Before the machine's own listener (Init registers it): a call's media
-	// keys come as encrypted to-device events the machine would drop (todevice.go).
-	syncer.OnSync(s.interceptToDevice(helper))
+	// Leave encrypted to-device messages to mautrix. Call history uses room
+	// events and does not need an app-side decryption or forwarding hook.
 	if err := helper.Init(ctx); err != nil {
 		return nil, err
 	}
 	cli.Crypto = helper
 	syncer.OnEvent(cli.StateStoreSyncHandler)
-	syncer.OnEvent(s.onCallEvent) // a call page open in a room hears its events (rtc.go)
+	for _, typ := range callMemberTypes {
+		syncer.OnEventType(event.Type{Type: typ, Class: event.StateEventType}, s.onCallEvent)
+	}
 
 	s.helper = helper
 	syncer.src = s

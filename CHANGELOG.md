@@ -9,7 +9,7 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Changed
-- Live calls are disabled on all platforms while their security and privacy are reviewed. Messages, voice messages, and chat history still work.
+- Live calls are disabled on all platforms while their security and privacy are reviewed. The external call page is no longer part of the app. Messages, voice messages, and chat history still work.
 
 ## v0.4.1-alpha.1
 

@@ -117,9 +117,6 @@ func (a *App) roomView(c *ui.Context, back bool) {
 	if pins, ok := a.src.(model.Pins); ok {
 		pins.RefreshPins(r.ID)
 	}
-	if cs, ok := a.src.(model.CallStates); model.LiveCallsEnabled && ok {
-		cs.RefreshCall(r.ID) // who is in the room's call
-	}
 	col := ui.Column(c.Key("room:" + r.ID)).Grow(1).MinWidth(0)
 	col.Children(func() {
 		a.roomHeader(c, r, back)
@@ -132,9 +129,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 				a.joinCall(r)
 			}
 		}
-		// The room below the header: the timeline and the composer. In a call
-		// the call page sits above it, and a divider between them drags the
-		// page bigger or smaller.
+		// The timeline and composer sit below the optional local call preview.
 		body := func() {
 			rows := a.rows(r.ID)
 			draft := a.draft(r.ID)
@@ -193,8 +188,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			}
 		}
 		if a.inCall == r.ID {
-			// The page in a box of its own height, as it was when clicks reached
-			// it, and a thin grip under it that moves the height.
+			// A thin grip under the preview changes its height.
 			if a.callHeight <= 0 {
 				a.callHeight = 440
 			}
@@ -663,9 +657,6 @@ func (a *App) phoneRoom(c *ui.Context) {
 	r, _ := a.roomByID(a.room)
 	if pins, ok := a.src.(model.Pins); ok {
 		pins.RefreshPins(r.ID)
-	}
-	if cs, ok := a.src.(model.CallStates); model.LiveCallsEnabled && ok {
-		cs.RefreshCall(r.ID)
 	}
 	col := ui.Column(c).Grow(1).MinHeight(0).Background(p.Wallpaper)
 	// Where the page is (its bounds, a frame behind), for a swipe back that is

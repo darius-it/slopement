@@ -10,10 +10,7 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"time"
-
-	"slopement/calls"
 )
 
 // Presence is whether someone is around.
@@ -441,30 +438,6 @@ type DMCreator interface {
 	OpenDMAsync(person string, done func(room string))
 }
 
-// LiveCallsEnabled is a build policy, not an account preference or feature
-// flag. Do not enable it before the widget, bridge, credentials, and media
-// encryption have been reviewed together on the shipping platforms.
-const LiveCallsEnabled = false
-
-// CallSupport is what the homeserver offers for calls (matrix/rtc.go).
-type CallSupport struct {
-	LiveKit       bool   // a LiveKit service for MatrixRTC is advertised
-	Service       string // its address
-	DelayedEvents bool   // MSC4140: a call's membership can expire by itself
-}
-
-// CallHoster is what a Source may offer to run calls: the homeserver's call
-// support, the Matrix side of a call page, who it runs as, and the room's call
-// events as they arrive. This capability is disabled by LiveCallsEnabled.
-type CallHoster interface {
-	CallSupport(ctx context.Context) (CallSupport, error)
-	CallBackend(room string) calls.Backend
-	CallIdentity() CallIdentity
-	// WatchCall tells fn of a room's call events and of the to-device messages
-	// meant for its call (the call's media keys), until stop is called.
-	WatchCall(room string, fn func(toDevice bool, raw json.RawMessage)) (stop func())
-}
-
 // CallPreviewer opts a fixture source into the local-only call UI. It cannot
 // use the widget, a call service, or the camera or microphone.
 type CallPreviewer interface {
@@ -486,20 +459,11 @@ type Connectivity interface {
 	Offline() bool
 }
 
-// CallStates is what a Source may offer to show a call going on in a room: it
-// reads who is in it once a run, and Room.Call / Room.CallCount say so.
-type CallStates interface {
-	RefreshCall(room string)
-}
-
 // CallCleaner is what a Source may offer to end a call that was left badly:
 // the user's call memberships in a room are removed, and how many is said.
 type CallCleaner interface {
 	ClearCallMembership(ctx context.Context, room string, thisDeviceOnly bool) (int, error)
 }
-
-// CallIdentity is who a call page runs as.
-type CallIdentity struct{ UserID, DeviceID, BaseURL string }
 
 // RoomMembers is what a Source may offer: who is joined to a room, in an order
 // that stays put (by name). It answers with what is known at once and fills in

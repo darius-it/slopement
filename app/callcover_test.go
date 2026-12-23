@@ -11,50 +11,7 @@ import (
 	"slopement/picker"
 )
 
-// The room's timeline lays out rows whose boxes reach up over the call page (a
-// list builds a few rows past its edge); a web view counts every element built
-// after it as covering it, by its whole box, clipped or not, so unless the call
-// area is ordered above the timeline those rows cut holes in the page: an
-// invisible strip across its bottom that takes no clicks. This pins both halves:
-// the rows do overlap the page's box, and the call area is ordered above.
-func TestCallAreaIsOrderedAboveTheTimeline(t *testing.T) {
-	if callAreaZIndex <= 0 {
-		t.Fatal("the call area is not ordered above its siblings")
-	}
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m := mock.New(time.Now())
-	m.Delay = 0
-	a := New(m, picker.New(nil))
-	a.nav = kit.NavRail
-	tt := ui.NewTesterWith(a.View, 1300, 1000, ui.TesterOptions{Dark: true})
-	settle(tt)
-	a.open("!crit")
-	a.callSess = &callSession{room: "!crit", status: "Joining…"}
-	a.inCall, a.callHeight = "!crit", 440
-	settle(tt)
-	grip, ok := tt.Find("Resize the call")
-	if !ok {
-		t.Fatal("no grip under the call")
-	}
-	top, bottom := grip.Y-440, grip.Y
-	overlapping := 0
-	for _, acc := range tt.AccessAll() {
-		b := acc.Bounds
-		if b.X >= 340 && b.W >= 800 && b.H > 0 && acc.Name != "" && b.Y > top && b.Y < bottom-2 {
-			overlapping++
-		}
-	}
-	if overlapping == 0 {
-		t.Skip("the timeline no longer lays out rows over the call box; the z-order may not be needed")
-	}
-	t.Logf("%d timeline rows overlap the call box; the call area is ordered above them", overlapping)
-}
-
-// The call page takes every press inside its box: the grip under it (which
-// resizes the page) must not reach up into it. Probed by pressing at points down
-// the box's bottom edge and dragging: only the grip itself may move the height.
-func TestGripDoesNotReachIntoTheCallPage(t *testing.T) {
+func TestGripDoesNotReachIntoTheCallPreview(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := mock.New(time.Now())
@@ -65,9 +22,8 @@ func TestGripDoesNotReachIntoTheCallPage(t *testing.T) {
 	settle(tt)
 	a.open("!crit")
 	settle(tt)
-	// A session with no page yet shows the same box the page does.
-	a.callSess = &callSession{room: "!crit", status: "Joining…"}
-	a.inCall = "!crit"
+	room, _ := a.src.Room("!crit")
+	a.joinCall(room)
 	a.callHeight = 440
 	settle(tt)
 

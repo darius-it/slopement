@@ -5,9 +5,10 @@ a promise of when anything lands.
 
 ## Not built yet
 - **Live calls are disabled on all platforms** pending a security and privacy
-  review of the MatrixRTC prototype. The app does not load Element Call,
-  request call credentials or capture call media. Call events can still appear
-  in chat history. Mock call controls are only a local preview.
+  review of the MatrixRTC prototype. The app does not embed a call page,
+  expose a call bridge, request call credentials or capture call media. Call
+  events can still appear in chat history. Mock call controls are only a local
+  preview.
 - **Moderation:** no kick, ban, report or bulk delete from the app.
 - **Voice message recording is unproven.** It is built (the `modules/mic`
   native module: AVFoundation on Macs and iPhones, AudioRecord on Android) and

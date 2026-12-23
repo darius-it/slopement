@@ -382,6 +382,11 @@ When tagging, rename Unreleased to the tag and start a new Unreleased above it.
   (`picker.SetKlipyKey`, in `picker.json`; the environment's key wins).
 
 ## Pending manual cleanup (needs user; do not bypass)
+- Delete the retired `matrix/rtc_test.go` and `matrix/todevice.go` stubs and
+  the standalone `calls/` prototype (no application imports). The native app
+  binds no call services or events; remove the stale generated `src/mygo.ts`
+  with the unused web scaffold below. MyGo does not overwrite it when there
+  are no bindings to generate.
 - Delete `matrix/debug_lock_test.go` (an emptied one-off diagnostic).
 - Delete the leftover webview scaffold: `index.html`, `src/`, `vite.config.ts`,
   `tsconfig.json`, and the Vite/TS parts of `package.json` / `bun.lock`
