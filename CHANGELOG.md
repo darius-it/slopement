@@ -8,6 +8,9 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Fixed
+- Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
+
 ## v0.4.1-alpha.1
 
 ### Changed
