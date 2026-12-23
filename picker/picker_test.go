@@ -167,13 +167,32 @@ func TestMediaCacheBound(t *testing.T) {
 		}
 		p, _ := ui.NewVideoPlayer(d)
 		m.start(u)
-		m.put(u, p)
+		m.put(u, p, nil)
 	}
 	if m.Len() != 2 {
 		t.Fatalf("len = %d", m.Len())
 	}
 	if _, ok := m.get("a"); ok {
 		t.Fatal("oldest kept")
+	}
+}
+
+func TestCachedGIFStillDoesNotStartPlaybackOrDownload(t *testing.T) {
+	srv := fakeKlipy(t)
+	q := &queue{}
+	c := newAt(nil, filepath.Join(t.TempDir(), "picker.json"))
+	c.SetUpdate(q.post)
+	link := srv.URL + "/sample.gif"
+	if c.CachedGIFStill(link) != nil || c.media.entries[link] != nil {
+		t.Fatal("looking up a quoted GIF started loading it")
+	}
+	c.Animation(link) // the original GIF enters the timeline
+	q.settle(t, func() bool { return c.CachedGIFStill(link) != nil })
+	p := c.Animation(link)
+	p.Pause()
+	b := c.CachedGIFStill(link)
+	if w, h := b.Size(); w != 4 || h != 4 || p.Playing() || c.CachedGIFStill(link) != b {
+		t.Fatal("quote did not reuse the stable still, or altered playback")
 	}
 }
 

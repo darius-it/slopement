@@ -224,10 +224,16 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 					Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).
 					Children(func() {
 						ui.Icon(c, IconReply).Size(14, 14).TextColor(p.TextMuted)
-						ui.RichText(c,
-							ui.Span{Text: "Replying to ", Color: p.TextMuted},
-							ui.Span{Text: q.Sender, Color: colors.Color(p, q.SenderID), Weight: WeightSemibold},
-						).FontSize(SizeSmall).SingleLine().Grow(1)
+						quoteThumbnail(c, q)
+						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+							ui.RichText(c,
+								ui.Span{Text: "Replying to ", Color: p.TextMuted},
+								ui.Span{Text: q.Sender, Color: colors.Color(p, q.SenderID), Weight: WeightSemibold},
+							).FontSize(SizeSmall).SingleLine()
+							if q.MediaLabel != "" {
+								ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(p.TextMuted).SingleLine()
+							}
+						})
 						xs := float32(22)
 						if Touch(c) {
 							xs = 40

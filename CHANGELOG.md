@@ -12,6 +12,9 @@ would notice; when you tag a release, rename that heading to the tag
 - On desktop, use Vim-style shortcuts to move between the chat list, timeline and message field, or visit unread chats. See Help → Keyboard Shortcuts for the active bindings, and Settings → Keyboard shortcuts to change or reset them.
 - Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
 
+### Changed
+- Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
+
 ### Fixed
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
 - Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.

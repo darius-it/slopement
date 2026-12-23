@@ -40,13 +40,31 @@ func (a *App) linkCard(ev model.Event, doc *format.Node) *kit.LinkCard {
 	return a.previewCard(a.linkPreview(ev, doc))
 }
 
-// linkPreview is the shared policy and request path for cards and Tenor GIFs.
 // In an encrypted room the preview waits for the user's choice.
-func (a *App) linkPreview(ev model.Event, doc *format.Node) (string, *previewState) {
-	if !a.prefs.linkPreviews || doc == nil || a.noPreview[ev.ID] {
-		return "", nil
+func (a *App) previewAllowed(ev model.Event) bool {
+	if !a.prefs.linkPreviews || a.noPreview[ev.ID] {
+		return false
 	}
-	if r, ok := a.src.Room(ev.Room); ok && r.Encrypted && !a.prefs.previewsE2EE {
+	r, ok := a.src.Room(ev.Room)
+	return !ok || !r.Encrypted || a.prefs.previewsE2EE
+}
+
+// previewLink chooses the card's URL without starting a request.
+func (a *App) previewLink(ev model.Event, doc *format.Node) string {
+	if doc == nil || !a.previewAllowed(ev) {
+		return ""
+	}
+	for _, l := range embeds.Links(doc, 3) {
+		if e := embeds.Classify(l); e.Kind == embeds.Generic {
+			return l
+		}
+	}
+	return ""
+}
+
+func (a *App) linkPreview(ev model.Event, doc *format.Node) (string, *previewState) {
+	link := a.previewLink(ev, doc)
+	if link == "" {
 		return "", nil
 	}
 	if a.previewsDirect != a.prefs.previewsDirect {
@@ -54,16 +72,6 @@ func (a *App) linkPreview(ev model.Event, doc *format.Node) (string, *previewSta
 		// is asked again from the new one.
 		a.previewsDirect = a.prefs.previewsDirect
 		a.previews = map[string]*previewState{}
-	}
-	var link string
-	for _, l := range embeds.Links(doc, 3) {
-		if e := embeds.Classify(l); e.Kind == embeds.Generic {
-			link = l
-			break
-		}
-	}
-	if link == "" {
-		return "", nil
 	}
 	st := a.previews[link]
 	if st == nil {
@@ -83,17 +91,9 @@ func (a *App) previewCard(link string, st *previewState) *kit.LinkCard {
 	}
 	p := st.card
 	card := &kit.LinkCard{URL: link, Site: p.Site, Title: p.Title, Description: p.Description}
-	picture := p.Image
-	if picture == "" {
-		picture = p.GIF // a GIF-only Tenor page still has a first frame
-	}
+	picture := previewCardPicture(p)
 	if picture != "" {
-		var still ui.ImageSource
-		if picture == p.GIF {
-			if poster := a.tenorPosters[tenorPlayerKey(link, picture)]; poster != nil {
-				still = poster
-			}
-		}
+		still := a.cachedPreviewCardStill(link, picture, p.GIF)
 		// Share an in-flight rendition fetch, and don't retry a missing
 		// image. If only playback was rejected, the still can reload.
 		if still == nil && (picture != p.GIF || (st.gif != tenorGIFLoading && st.gif != tenorGIFUnavailable)) {
@@ -106,6 +106,26 @@ func (a *App) previewCard(link string, st *previewState) *kit.LinkCard {
 		}
 	}
 	return card
+}
+
+func previewCardPicture(p model.Preview) string {
+	if p.Image != "" {
+		return p.Image
+	}
+	return p.GIF // a GIF-only Tenor page still has a first frame
+}
+
+// cachedPreviewCardStill never starts a request or resumes a GIF player.
+func (a *App) cachedPreviewCardStill(link, picture, gif string) ui.ImageSource {
+	if picture == "" {
+		return nil
+	}
+	if picture == gif {
+		if poster := a.tenorPosters[tenorPlayerKey(link, picture)]; poster != nil {
+			return poster
+		}
+	}
+	return a.stills[a.previewStillKey(link, picture)]
 }
 
 func (a *App) previewStillKey(link, picture string) string {
@@ -183,6 +203,10 @@ func (a *App) previewStill(link, picture string, rendition bool) ui.ImageSource 
 }
 
 func decodePreviewStill(data []byte) *ui.Bitmap {
+	return decodePreviewStillAt(data, stillSide)
+}
+
+func decodePreviewStillAt(data []byte, side int) *ui.Bitmap {
 	const pixelLimit = 4 << 20
 	if animwebp.Animated(data) {
 		first, err := animwebp.FirstFrameWithin(data, pixelLimit)
@@ -202,7 +226,7 @@ func decodePreviewStill(data []byte) *ui.Bitmap {
 		}
 	}
 	// The stock bitmap decoder reads only the first frame of a GIF.
-	bmp, _ := ui.DecodeBitmapScaled(data, stillSide)
+	bmp, _ := ui.DecodeBitmapScaled(data, side)
 	return bmp
 }
 

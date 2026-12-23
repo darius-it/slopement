@@ -530,6 +530,15 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		return
 	}
 	st := a.draft(r.ID)
+	if st.Reply != nil && a.replyTo[r.ID] != "" {
+		// Look up the current event so an asynchronous thumbnail can arrive,
+		// and a redaction or changed preview preference can't leave it visible.
+		if q := a.quote(r.ID, a.replyTo[r.ID]); q != nil {
+			st.Reply = q
+		} else {
+			st.Reply.Thumbnail, st.Reply.MediaLabel = nil, ""
+		}
+	}
 	if a.focusRoom == r.ID {
 		a.focusRoom = ""
 		if !kit.Touch(c) { // a phone's keyboard would cover the chat
@@ -550,6 +559,9 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		res = kit.PhoneComposer(c.Key("composer:"+r.ID), st, "Message", &a.colors)
 	} else {
 		res = kit.Composer(c.Key("composer:"+r.ID), st, place, &a.colors)
+	}
+	if st.Reply == nil && st.Editing == "" {
+		delete(a.replyTo, r.ID)
 	}
 	a.composerAct(c, r, st, res)
 }

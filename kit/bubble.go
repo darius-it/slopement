@@ -295,7 +295,8 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 						Justify(ui.Start).Label("Go to the message " + q.Sender + " wrote")
 					qb.Children(func() {
 						ui.Box(c).Width(2).Radius(1).Background(colors.Color(p, q.SenderID)).AlignSelf(ui.Stretch)
-						ui.Column(c).Gap(1).MinWidth(0).Children(func() {
+						quoteThumbnail(c, q)
+						ui.Column(c).Gap(1).MinWidth(0).Shrink(1).Children(func() {
 							ui.Row(c).Gap(S1).AlignItems(ui.Center).Children(func() {
 								quoteAvatar(c, q, 14, colors)
 								ui.Text(c, q.Sender).FontSize(SizeSmall).FontWeight(WeightSemibold).TextColor(colors.Color(p, q.SenderID)).SingleLine()
@@ -532,6 +533,7 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 				Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).
 				Children(func() {
 					ui.Box(c).Width(2).Height(28).Radius(1).Background(colors.Color(p, q.SenderID))
+					quoteThumbnail(c, q)
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 						ui.Text(c, "Reply to "+q.Sender).FontSize(SizeSmall).FontWeight(WeightSemibold).TextColor(colors.Color(p, q.SenderID)).SingleLine()
 						ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(p.TextMuted).SingleLine()

@@ -11,6 +11,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"slopement/calls"
@@ -753,6 +754,18 @@ type MediaLoader interface {
 type BoundedMediaLoader interface {
 	LoadMediaBounded(m Media, limit int64, done func(data []byte, err error))
 }
+
+// ReplyThumbnailLoader supplies bytes for a quote's still. For unencrypted
+// media it requests the Square rendition only, never the original. Encrypted
+// originals may be downloaded and decrypted within limit. Neither may follow
+// redirects. Done may be called on any goroutine.
+type ReplyThumbnailLoader interface {
+	LoadReplyThumbnail(m Media, limit int64, done func(data []byte, err error))
+}
+
+// ErrReplyThumbnailUnavailable indicates a missing or unusable rendition,
+// as opposed to a temporary failure reaching the media repository.
+var ErrReplyThumbnailUnavailable = errors.New("reply thumbnail unavailable")
 
 // MediaKind is an attachment's kind.
 type MediaKind int

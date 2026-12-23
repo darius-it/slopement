@@ -8,12 +8,14 @@
 package picker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/gif"
 	"io"
 	"net/http"
 	"os"
@@ -540,15 +542,24 @@ func (c *Controller) mediaOf(url string) (*ui.VideoPlayer, ui.ImageSource) {
 		}
 		<-c.sem
 		var d ui.VideoDecoder
+		var still *ui.Bitmap
 		if err == nil {
 			d, err = newDecoder(data)
+			if err == nil && bytes.HasPrefix(data, []byte("GIF8")) {
+				// Keep the same small first frame even when the player is
+				// elsewhere in the GIF. This never makes another request.
+				const limit = 2048
+				if cfg, err := gif.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= limit && cfg.Height <= limit {
+					still, _ = ui.DecodeBitmapScaled(data, 96)
+				}
+			}
 		}
 		c.post(func() {
 			if err == nil {
 				var pl *ui.VideoPlayer
 				if pl, err = ui.NewVideoPlayer(d); err == nil {
 					pl.SetLoop(true).SetMuted(true)
-					c.media.put(url, pl)
+					c.media.put(url, pl, still)
 					c.refreshTiles()
 					return
 				}
@@ -610,6 +621,15 @@ func (c *Controller) Retry(t *kit.PickerTile) {
 func (c *Controller) Animation(url string) *ui.VideoPlayer {
 	p, _ := c.mediaOf(url)
 	return p
+}
+
+// CachedGIFStill reuses a loaded GIF's first frame without starting a download
+// or touching the animation's playback state.
+func (c *Controller) CachedGIFStill(url string) *ui.Bitmap {
+	if e, ok := c.media.get(url); ok {
+		return e.still
+	}
+	return nil
 }
 
 // refreshTiles gives the shown tiles the animations loaded since.
