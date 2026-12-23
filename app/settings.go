@@ -186,7 +186,7 @@ func (a *App) accountSettings(c *ui.Context) {
 	group(c, "Profile", "", func() {
 		ui.Row(c).Padding(kit.S3).Gap(kit.S4).AlignItems(ui.Center).Children(func() {
 			if kit.AvatarEditor(c, a.avatar(me, 64)).Clicked() {
-				a.pickAvatar()
+				a.pickAvatar(nil)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, me.Name).FontSize(kit.SizeTitle).FontWeight(kit.WeightSemibold)

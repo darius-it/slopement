@@ -97,6 +97,7 @@ type App struct {
 	stateWritten chan struct{}
 	// Tests' file dialogs (dialogs.go), and the key storage dialog (keys.go).
 	pickFileFn       func(title, ext string, done func(path string))
+	openPictureFn    func(mygo.OpenDialogOptions) ([]string, error)
 	saveFileFn       func(title, name string, done func(path string))
 	saveCopyFn       func(path, name string) (string, error) // a phone's picker (download.go)
 	keys             keysDialog
@@ -216,6 +217,7 @@ type App struct {
 
 	railProfileMounted bool   // the unified anchor was built in the current pass
 	railProfileRequest string // self ID for the anchor to consume on its next build
+	railPicture        *railPictureChooser
 
 	// The accounts of this device (nil on the mock) and the removal being
 	// confirmed.
@@ -367,15 +369,8 @@ func (a *App) Attach(w *mygo.Window) {
 	a.focused = true // opened in front
 	// Coming back also gives the open room's composer the keyboard, so a paste
 	// or typing lands in it without a click (room.go ignores this on phones).
-	w.OnFocus(func() {
-		w.Update(func() {
-			a.focused = true
-			if a.room != "" && a.view == viewRoom {
-				a.focusRoom = a.room
-			}
-		})
-	})
-	w.OnBlur(func() { w.Update(func() { a.focused = false }) })
+	w.OnFocus(func() { w.Update(func() { a.windowFocusChanged(true) }) })
+	w.OnBlur(func() { w.Update(func() { a.windowFocusChanged(false) }) })
 	w.OnMinimize(func() { w.Update(a.minimizedToTray) }) // "Minimize to tray", when it is on
 	w.OnClose(a.windowClosing)                           // "When the window is closed" (tray.go)
 	watchQuit(a)
@@ -391,6 +386,29 @@ func (a *App) Attach(w *mygo.Window) {
 			}
 		})
 	})
+}
+
+func (a *App) windowFocusChanged(focused bool) {
+	a.focused = focused
+	if chooser := a.railPicture; chooser != nil {
+		if !focused {
+			if chooser.open {
+				chooser.lostFocus = true
+			}
+		} else {
+			returning := chooser.protectsFocus()
+			chooser.lostFocus = false
+			if !chooser.open {
+				a.railPicture = nil
+			}
+			if returning {
+				return // the profile, not the composer, keeps the keyboard on return
+			}
+		}
+	}
+	if focused && a.room != "" && a.view == viewRoom {
+		a.focusRoom = a.room
+	}
 }
 
 // Detach ends the app's hold on the window: its handlers do nothing from
@@ -535,6 +553,7 @@ func (a *App) View(c *ui.Context) {
 	})
 	if !a.railProfileMounted {
 		a.railProfileRequest = "" // never reopen after a sidebar or layout change
+		a.railPicture = nil
 	}
 	a.overlays(c)
 	if videoInOverlay {

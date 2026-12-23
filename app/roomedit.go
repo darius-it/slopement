@@ -84,7 +84,7 @@ func (a *App) roomEditView(c *ui.Context) {
 						a.pickPicture("Choose a picture", func(f model.File) {
 							d.Err = ""
 							ed.SetRoomAvatar(d.Room, f, func(err string) { d.Err = err })
-						})
+						}, nil)
 					}
 				} else {
 					kit.Avatar(c, av)

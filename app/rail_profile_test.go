@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"slopement/kit"
@@ -58,6 +59,63 @@ func clickRail(t *testing.T, tt *ui.Tester, label string) {
 	settle(tt)
 }
 
+type pictureDialogResult struct {
+	paths []string
+	err   error
+}
+
+// Fake only the blocking OS call; the app still runs its picker worker and
+// posts completion and file results to the tester's UI owner.
+func fakeRailPictureDialog(t *testing.T, a *App) (opened func(), answer func(pictureDialogResult), update func()) {
+	ctx := t.Context()
+	requests := make(chan mygo.OpenDialogOptions, 1)
+	answers := make(chan pictureDialogResult, 1)
+	updates := make(chan func(), 2)
+	a.openPictureFn = func(opts mygo.OpenDialogOptions) ([]string, error) {
+		select {
+		case requests <- opts:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case result := <-answers:
+			return result.paths, result.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	a.runUI = func(f func()) {
+		select {
+		case updates <- f:
+		case <-ctx.Done():
+		}
+	}
+	opened = func() {
+		t.Helper()
+		select {
+		case opts := <-requests:
+			if opts.Title != "Choose a profile picture" || opts.ButtonLabel != "Use picture" || len(opts.Filters) != 1 {
+				t.Fatalf("wrong picture chooser: %+v", opts)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("the picture chooser did not open")
+		}
+	}
+	answer = func(result pictureDialogResult) {
+		answers <- result
+	}
+	update = func() {
+		t.Helper()
+		select {
+		case f := <-updates:
+			f()
+		case <-time.After(2 * time.Second):
+			t.Fatal("the picture chooser did not post its result")
+		}
+	}
+	return opened, answer, update
+}
+
 func TestRailPopupEditsNameInPlace(t *testing.T) {
 	src := &railProfileSource{Source: mock.New(time.Now())}
 	a := New(src, nil)
@@ -92,23 +150,22 @@ func TestRailPopupEditsAvatarInPlace(t *testing.T) {
 	src := &railProfileSource{Source: mock.New(time.Now())}
 	a := New(src, nil)
 	a.nav = kit.NavRail
-	var dialogTitle string
-	var choose func(string)
+	opened, answer, update := fakeRailPictureDialog(t, a)
 	path := filepath.Join(t.TempDir(), "profile.png")
 	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
-	}
-	a.pickFileFn = func(title, _ string, done func(string)) {
-		dialogTitle, choose = title, done
 	}
 	tt := ui.NewTester(a.View, 1100, 700)
 	settle(tt)
 	clickRail(t, tt, "Account menu")
 	clickRail(t, tt, "Change picture")
-	if dialogTitle != "Choose a profile picture" || choose == nil || src.picked.Name != "" {
-		t.Fatalf("the avatar did not open the picture picker: %q", dialogTitle)
+	opened()
+	if src.picked.Name != "" {
+		t.Fatal("the avatar uploaded before a picture was chosen")
 	}
-	choose(path)
+	answer(pictureDialogResult{paths: []string{path}})
+	update() // chooser ended
+	update() // file read; publish the upload
 	settle(tt)
 	if src.picked.Name != "profile.png" || string(src.picked.Data) != "fixture" || a.profileSheet.Open || a.view != viewRoom {
 		t.Fatalf("the picker did not set the picture in place: %+v", src.picked)
