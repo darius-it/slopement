@@ -117,7 +117,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 	if pins, ok := a.src.(model.Pins); ok {
 		pins.RefreshPins(r.ID)
 	}
-	if cs, ok := a.src.(model.CallStates); ok {
+	if cs, ok := a.src.(model.CallStates); model.LiveCallsEnabled && ok {
 		cs.RefreshCall(r.ID) // who is in the room's call
 	}
 	col := ui.Column(c.Key("room:" + r.ID)).Grow(1).MinWidth(0)
@@ -664,7 +664,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 	if pins, ok := a.src.(model.Pins); ok {
 		pins.RefreshPins(r.ID)
 	}
-	if cs, ok := a.src.(model.CallStates); ok {
+	if cs, ok := a.src.(model.CallStates); model.LiveCallsEnabled && ok {
 		cs.RefreshCall(r.ID)
 	}
 	col := ui.Column(c).Grow(1).MinHeight(0).Background(p.Wallpaper)

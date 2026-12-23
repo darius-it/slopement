@@ -11,8 +11,8 @@ func TestCallKeysGoToTheirRoomsPage(t *testing.T) {
 	s, _ := testSynced()
 	var got, other []json.RawMessage
 	var toDevice, otherToDevice bool
-	s.WatchCall("!a", func(td bool, raw json.RawMessage) { toDevice = td; got = append(got, raw) })
-	s.WatchCall("!b", func(td bool, raw json.RawMessage) { otherToDevice = td; other = append(other, raw) })
+	s.watchCall("!a", func(td bool, raw json.RawMessage) { toDevice = td; got = append(got, raw) })
+	s.watchCall("!b", func(td bool, raw json.RawMessage) { otherToDevice = td; other = append(other, raw) })
 
 	s.deliverToDevice("io.element.call.encryption_keys", "@kai:x", json.RawMessage(`{"room_id":"!a","keys":{"index":0,"key":"k"},"member":{"id":"m"}}`))
 	if len(got) != 1 || !toDevice || len(other) != 0 || otherToDevice {

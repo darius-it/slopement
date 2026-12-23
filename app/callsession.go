@@ -57,6 +57,7 @@ var callTrace = true
 var callPlatform = runtime.GOOS // platform seam for tests
 
 const androidCallUnavailable = "Live calls are unavailable on Android in this build."
+const liveCallsUnavailable = "Live calls are unavailable while we review their security and privacy."
 
 // callAreaZIndex orders the call area above its siblings in the room (the
 // timeline and the composer), so that none of their boxes counts as covering
@@ -76,6 +77,9 @@ type CallBridge struct{}
 
 // Post takes one message from the widget and returns what to post back.
 func (CallBridge) Post(ctx context.Context, msg string) []string {
+	if !model.LiveCallsEnabled {
+		return nil
+	}
 	s := activeCall.Load()
 	if s == nil || s.host == nil {
 		return nil
@@ -101,14 +105,18 @@ func (CallBridge) Post(ctx context.Context, msg string) []string {
 
 // Log is a line from the host page's click trace.
 func (CallBridge) Log(msg string) {
-	if callTrace {
+	if model.LiveCallsEnabled && callTrace {
 		log.Printf("call page: %s", msg)
 	}
 }
 
 // BindCalls makes the bridge callable by the host page; call it before the
 // app runs.
-func BindCalls() { mygo.Bind(&CallBridge{}) }
+func BindCalls() {
+	if model.LiveCallsEnabled {
+		mygo.Bind(&CallBridge{})
+	}
+}
 
 // callsNote says, in the words used in Settings and in the question before the
 // first call, what loading the call page from Element means.
@@ -139,6 +147,14 @@ func (a *App) askCallsConsent(r model.Room) {
 // scaffold as before.
 func (a *App) startCall(r model.Room) bool {
 	hoster, ok := a.src.(model.CallHoster)
+	if !model.LiveCallsEnabled {
+		// Missing live capabilities do not imply that the account is a demo.
+		if preview, local := a.src.(model.CallPreviewer); !ok && local && preview.PreviewCalls() {
+			return false
+		}
+		a.toast = liveCallsUnavailable
+		return true
+	}
 	if !ok {
 		return false
 	}
@@ -182,6 +198,9 @@ func (a *App) startCall(r model.Room) bool {
 // allowCallPermission accepts only explicit media requests from the widget
 // and its host page.
 func allowCallPermission(req mygo.PermissionRequest) bool {
+	if !model.LiveCallsEnabled {
+		return false
+	}
 	origin := strings.TrimSuffix(req.Origin, "/")
 	if len(req.Permissions) == 0 || (origin != callOrigin && origin != callHostOrigin) {
 		return false
@@ -196,13 +215,22 @@ func allowCallPermission(req mygo.PermissionRequest) bool {
 
 // launchCall opens the web view on Element Call for the room.
 func (a *App) launchCall(sess *callSession, hoster model.CallHoster, r model.Room) {
+	if !model.LiveCallsEnabled {
+		sess.err = liveCallsUnavailable
+		return
+	}
 	if a.win == nil {
 		sess.err = "There is no window to show the call in."
 		return
 	}
 	widgetID := "slopement-" + randomHex(6)
 	id := hoster.CallIdentity()
-	host := calls.NewHost(widgetID, hoster.CallBackend(r.ID))
+	backend := hoster.CallBackend(r.ID)
+	if backend == nil {
+		sess.err = liveCallsUnavailable
+		return
+	}
+	host := calls.NewHost(widgetID, backend)
 	if callTrace {
 		host.Logf = func(f string, args ...any) { log.Printf("call: "+f, args...) }
 	}

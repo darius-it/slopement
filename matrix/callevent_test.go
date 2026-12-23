@@ -19,44 +19,6 @@ func callNote(room, evtID, sender, kind string, age time.Duration) *event.Event 
 	}
 }
 
-// Somebody calling notifies once, while it is fresh; one's own call, a stale
-// one, a muted room and a plain room notification (not a ring) do not.
-func TestIncomingCallNotifies(t *testing.T) {
-	s, _ := testSynced()
-	s.me.ID = "@me:x"
-	s.people["@kai:x"] = &model.Person{ID: "@kai:x", Name: "Kai"}
-	r := s.roomOf("!dm")
-	r.dm, r.partner, r.name = true, "@kai:x", "Kai"
-	var got []model.Notice
-	s.notify = func(n model.Notice) { got = append(got, n) }
-
-	ring := callNote("!dm", "$1", "@kai:x", "ring", 0)
-	s.onCallNotification(nil, ring)
-	s.onCallNotification(nil, ring) // the same again: not twice
-	if len(got) != 1 || got[0].Title != "Kai" || got[0].Body != "Incoming call" || got[0].Room != "!dm" {
-		t.Fatalf("notices: %+v", got)
-	}
-	s.onCallNotification(nil, callNote("!dm", "$2", "@me:x", "ring", 0))
-	s.onCallNotification(nil, callNote("!dm", "$3", "@kai:x", "ring", 10*time.Minute))
-	r.muted = true
-	s.onCallNotification(nil, callNote("!dm", "$4", "@kai:x", "ring", 0))
-	if len(got) != 1 {
-		t.Fatalf("it notified for what it should not: %+v", got)
-	}
-
-	// In a group room, a ring tells; a plain "a call started" does not.
-	g := s.roomOf("!grp")
-	g.name = "Plans"
-	s.onCallNotification(nil, callNote("!grp", "$5", "@kai:x", "notification", 0))
-	if len(got) != 1 {
-		t.Fatalf("a plain call in a group notified: %+v", got)
-	}
-	s.onCallNotification(nil, callNote("!grp", "$6", "@kai:x", "ring", 0))
-	if len(got) != 2 || got[1].Title != "Plans" || got[1].Body != "Kai is calling" {
-		t.Fatalf("a ring in a group: %+v", got)
-	}
-}
-
 // When the last person leaves a call that was going, the chat says it ended.
 func TestCallEndedLine(t *testing.T) {
 	s, _ := testSynced()

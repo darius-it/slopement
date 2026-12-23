@@ -49,7 +49,7 @@ func TestCallBackendDoesTheMatrixSide(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.cli = cli
-	be := s.CallBackend("!r:x")
+	be := &rtcBackend{s: s, room: "!r:x"}
 	ctx := context.Background()
 
 	out, err := be.SendEvent(ctx, json.RawMessage(`{"type":"m.rtc.member","state_key":"_@me:x_D","content":{"a":1},"delay":8000}`))
@@ -126,7 +126,7 @@ func TestCallBackendTalksToTheCallService(t *testing.T) {
 	cli, _ := mautrix.NewClient(hs.URL, "@me:x", "token")
 	cli.DeviceID = "DEV"
 	s.cli = cli
-	be := s.CallBackend("!r:x")
+	be := &rtcBackend{s: s, room: "!r:x"}
 	ctx := context.Background()
 
 	tr, err := be.RTCTransports(ctx)
@@ -183,7 +183,7 @@ func TestCallTokenComesFromTheHomeserverWhenItCan(t *testing.T) {
 	s.me.ID = "@me:x"
 	cli, _ := mautrix.NewClient(hs.URL, "@me:x", "tok")
 	s.cli = cli
-	be := s.CallBackend("!r:x")
+	be := &rtcBackend{s: s, room: "!r:x"}
 	req := `{"server_name":"x","url":"wss://sfu.example/livekit","room_id":"!r:x","slot_id":"s","member_id":"m","delay_id":"d"}`
 
 	out, err := be.LiveKitToken(context.Background(), json.RawMessage(req))

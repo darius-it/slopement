@@ -36,6 +36,9 @@ type Source struct {
 
 var _ model.Source = (*Source)(nil)
 
+// PreviewCalls enables the mock's simulated call controls, without media.
+func (*Source) PreviewCalls() bool { return true }
+
 // New returns the mock account at now.
 func New(now time.Time) *Source {
 	s := &Source{

@@ -19,12 +19,17 @@ import (
 	"slopement/model"
 )
 
+var errLiveCallsDisabled = errors.New("live calls are disabled")
+
 // CallSupport asks what the account's homeserver offers for calls: a LiveKit
 // service for MatrixRTC (advertised in .well-known as org.matrix.msc4143.rtc_foci)
 // and delayed events (MSC4140), which a call's membership needs to expire when
 // the app dies. Off the UI thread.
 func (s *Source) CallSupport(ctx context.Context) (model.CallSupport, error) {
 	var out model.CallSupport
+	if !model.LiveCallsEnabled {
+		return out, errLiveCallsDisabled
+	}
 	if s.cli == nil {
 		return out, errors.New("not signed in")
 	}
@@ -63,11 +68,17 @@ func (s *Source) CallSupport(ctx context.Context) (model.CallSupport, error) {
 // CallBackend is the Matrix side of a call page in a room: what the widget
 // API's requests do on this account.
 func (s *Source) CallBackend(room string) calls.Backend {
+	if !model.LiveCallsEnabled {
+		return nil
+	}
 	return &rtcBackend{s: s, room: id.RoomID(room)}
 }
 
 // CallIdentity is who and where the call page runs as.
 func (s *Source) CallIdentity() model.CallIdentity {
+	if !model.LiveCallsEnabled {
+		return model.CallIdentity{}
+	}
 	var dev, base string
 	if s.cli != nil {
 		dev, base = string(s.cli.DeviceID), s.cli.HomeserverURL.String()
@@ -474,6 +485,13 @@ var callTypes = map[string]bool{
 // watch per room; a new one replaces the old), until stop is called. fn runs
 // on the sync goroutine and must not block.
 func (s *Source) WatchCall(room string, fn func(toDevice bool, raw json.RawMessage)) (stop func()) {
+	if !model.LiveCallsEnabled {
+		return func() {}
+	}
+	return s.watchCall(room, fn)
+}
+
+func (s *Source) watchCall(room string, fn func(toDevice bool, raw json.RawMessage)) (stop func()) {
 	s.callMu.Lock()
 	if s.callWatch == nil {
 		s.callWatch = map[string]func(bool, json.RawMessage){}

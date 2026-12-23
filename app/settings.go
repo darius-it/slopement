@@ -360,6 +360,10 @@ func (a *App) settingsPage(c *ui.Context) {
 		}
 		a.sessions(c)
 	case "Calls":
+		if !model.LiveCallsEnabled {
+			group(c, "Call system", liveCallsUnavailable, func() {})
+			break
+		}
 		if callPlatform == "android" {
 			group(c, "Call system", androidCallUnavailable, func() {})
 			break

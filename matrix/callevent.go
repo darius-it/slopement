@@ -52,7 +52,7 @@ func (s *Source) onCallNotification(_ context.Context, evt *event.Event) {
 		// Somebody calling: a notification, once, while it is fresh. A ring
 		// always tells; a plain notification (a call started in a room) only
 		// where messages would.
-		if you || evt.Mautrix.EventSource&sourceHistory != 0 || s.notify == nil || r.muted || s.ignored[sender] ||
+		if !model.LiveCallsEnabled || you || evt.Mautrix.EventSource&sourceHistory != 0 || s.notify == nil || r.muted || s.ignored[sender] ||
 			time.Since(e.Time) > notifyWindow || s.notified[e.ID] {
 			return
 		}

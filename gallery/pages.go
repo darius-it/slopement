@@ -509,7 +509,7 @@ func (a *App) verifyPage(c *ui.Context) {
 }
 
 func (a *App) callsPage(c *ui.Context) {
-	a.specimen(c, "Call", "One kind of call: it starts with the camera off and the mic on. Jitsi runs underneath in a web view, its own toolbar hidden; these controls are native.", false, func() {
+	a.specimen(c, "Call", "Local preview of the call controls. It does not use the camera, microphone, or a call service.", false, func() {
 		p := kit.Of(c)
 		kit.CallBanner(c, 3, false)
 		ui.Column(c).Height(280).Radius(kit.RadiusMd).Background(p.BgSubtle).Padding(kit.S4).Gap(kit.S4).Children(func() {
