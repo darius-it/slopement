@@ -10,6 +10,7 @@ would notice; when you tag a release, rename that heading to the tag
 
 ### Fixed
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
+- Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
 
 ## v0.4.1-alpha.1
 

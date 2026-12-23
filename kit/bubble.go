@@ -221,8 +221,8 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 			// Under the bubble, at its end: the circles of who has read up to
 			// it, or the hollow circle of a message that is sent (a clock
 			// while it is still going), as in Element X.
+			ReadStackOn(c, b.ReadBy, Of(c).Wallpaper)
 			if b.Out && !b.Failed {
-				ReadStackOn(c, b.ReadBy, Of(c).Wallpaper)
 				statusMark(c, b)
 			}
 		})
