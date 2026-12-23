@@ -11,6 +11,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Fixed
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
 - Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
+- Wide pictures show in full in the chat, with an Open image action to view them larger.
 
 ## v0.4.1-alpha.1
 

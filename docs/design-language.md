@@ -198,8 +198,11 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   chip; blocks get a card with the language and a Copy button. Quotes have
   a 3 DIP bar. Inside an outgoing bubble, links, code and quotes are
   recoloured to read on purple.
-- Media keeps its aspect ratio from the first frame. Videos get a play disc
-  and a duration pill, GIFs a small "GIF" pill. Spoiler media is blurred
+- Single chat images keep their aspect ratio as the chat narrows. The photo
+  and the labeled **Open image** row beneath it are one viewer button.
+  Keep the action off the photo so it is readable even on a panorama.
+  Videos get a play disc and a duration pill; GIFs get a small "GIF" pill.
+  Spoiler media is blurred
   (sigma 12) until clicked. Uploads show a progress ring.
 - A message that is **only** a link to a GIF, image or video (KLIPY, Tenor,
   Giphy, Imgur, a direct file) shows as that media alone; the link text is
@@ -327,6 +330,7 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 
 ## References (Mobbin)
 
+- Photos in chat: [GroupMe iOS sent photo](https://mobbin.com/explore/screens/2c54a684-321e-40a4-87d4-b49cc8981a20) for keeping text below the picture, and [Slack web attachments](https://mobbin.com/explore/screens/d2bc9282-7d92-4313-bd6a-a4861fce94d4) for keeping file controls with the attachment. Slopement shows an explicit viewer action without painting over the image.
 - Issue reporting: [Notion web support](https://mobbin.com/explore/screens/f6acddfc-612a-4cb7-8f27-b06a170c45d3) keeps help separate from everyday actions; [Clubhouse iOS issue reporting](https://mobbin.com/explore/screens/69898deb-a370-427c-90f6-1d2be7ef7ab1) names the action directly. Slopement puts the action in About and leaves the reporting form to GitHub.
 - Calls on phones: [Messenger iOS return banner](https://mobbin.com/explore/screens/41a50ec8-18df-4415-b571-3402c5d138b9), [Discord iOS controls](https://mobbin.com/explore/screens/06e4243f-897d-4faf-b537-3a8db64a2821), and [Discord Web video call](https://mobbin.com/explore/screens/886cc986-2ba3-4b71-8ef6-f22fbfe51b69). Keep Return and Leave available while browsing, and let the call panel shrink when the phone has less vertical space.
 - Unread Inbox: [Slack iOS](https://mobbin.com/explore/screens/8e65f9c9-5b08-4303-8a56-ef403676143e) and [Workable web](https://mobbin.com/explore/screens/f0a8ba1b-62a5-4192-8c7f-c6eec66f9f07) for a dedicated unread list. On desktop, open it over the current chat like the Quick Switcher ([Devin web](https://mobbin.com/screens/e37a4e69-9a61-4f36-803d-edbd89c1229d)); compact windows keep the Inbox tab.
