@@ -122,7 +122,8 @@ func Switcher(c *ui.Context, st *SwitcherState, items []SwitcherItem, colors *Us
 		st.sel = max(0, n-1)
 	}
 	compact := Compact(c)
-	ui.DialogBase(c, &st.Open, func(backdrop, panel ui.Element) {
+	// Keep the dialog's identity independent of tooltips under the pointer.
+	ui.DialogBase(c.Key("quick-switcher"), &st.Open, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.Scrim.Alpha(0.18)).Justify(ui.Start).PaddingX(S3)
 		if compact {
 			backdrop.Padding(S3)

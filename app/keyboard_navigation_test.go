@@ -17,6 +17,44 @@ type threadEditSource struct{ actSource }
 
 func (*threadEditSource) SendInThread(string, string, string) {}
 
+func TestSwitcherDismissesWithRoomOptionsTooltip(t *testing.T) {
+	for _, how := range []string{"Escape", "shortcut", "backdrop"} {
+		t.Run(how, func(t *testing.T) {
+			a, _ := keyboardTestRoom(t, kit.NavRail)
+			tt := ui.NewTester(a.View, 1600, 800)
+			settle(tt)
+			if err := tt.Click("Room options"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			if err := tt.Click("Close the panel"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			if a.panel != panelNone {
+				t.Fatal("Room info did not close")
+			}
+			tt.Key(ui.Cmd, ui.KeyK)
+			settle(tt)
+			if !a.switcher.Open || !tt.Focused("Jump to") {
+				t.Fatal("switcher did not open above the tooltip")
+			}
+			switch how {
+			case "Escape":
+				tt.Key(0, ui.KeyEscape)
+			case "shortcut":
+				tt.Key(ui.Cmd, ui.KeyK)
+			case "backdrop":
+				tt.ClickAt(8, 64)
+			}
+			settle(tt)
+			if a.switcher.Open || tt.Focused("Jump to") {
+				t.Fatal("first dismissal did not close the switcher")
+			}
+		})
+	}
+}
+
 func TestKeyboardSwitcherAfterClosingThreadEditor(t *testing.T) {
 	a, ts, _ := thrApp(t)
 	a.src = &threadEditSource{actSource{timeline: ts.timeline}}
