@@ -1,5 +1,7 @@
 # Calls: Jitsi vs Element Call (MatrixRTC) (researched 2026-11-21)
 
+> **Native replacement:** use MatrixRTC from [Matrix v1.20](https://spec.matrix.org/v1.20/client-server-api/#matrixrtc), with the [LiveKit transport](https://github.com/matrix-org/matrix-spec-proposals/pull/4195). Do not ship a Slopement-only signaling protocol or restore the retired WebView bridge. Reuse mautrix for Matrix requests and encryption and an existing LiveKit implementation for media encryption. Element's native `matrix-rust-rtc` SDK is a reference, not a dependency: its AGPL/commercial license requires separate approval. The earlier notes below describe historical designs, not the running app.
+
 > **Update 2026-11-23: Jitsi is dropped.** slopement supports MatrixRTC
 > (Element Call) only, with no fallback provider and no provider setting. This
 > file is kept as the research record; everything below about Jitsi, the

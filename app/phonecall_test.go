@@ -37,8 +37,8 @@ func TestPhoneCanReturnToACallFromChats(t *testing.T) {
 	defer kit.SetPhoneOS(kit.SetPhoneOS(true))
 	a := testApp()
 	a.open("!dm-alex")
-	a.inCall = a.room
-	a.callSess = &callSession{room: a.room, status: "Joining…"}
+	room, _ := a.src.Room(a.room)
+	a.joinCall(room)
 	tt := ui.NewTester(a.View, 390, 844)
 	settle(tt)
 	if err := tt.Click("Back"); err != nil {
@@ -53,21 +53,21 @@ func TestPhoneCanReturnToACallFromChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !a.pushed || !tt.HasText("Joining…") {
-		t.Fatal("return did not reopen the ongoing session")
+	if !a.pushed || !tt.HasText("Leave call") {
+		t.Fatal("return did not reopen the local preview")
 	}
 	tt.SetSize(390, 238)
 	settle(tt)
-	r, ok := tt.Find("Cancel")
+	r, ok := tt.Find("Leave call")
 	if !ok || r.H < kit.TouchTarget || r.Y+r.H > 238 {
 		t.Fatalf("call cancellation is out of reach in a short window: %+v", r)
 	}
-	if err := tt.Click("Cancel"); err != nil {
+	if err := tt.Click("Leave call"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if a.inCall != "" || a.callSess != nil {
-		t.Fatal("cancellation did not end the pending call")
+	if a.inCall != "" {
+		t.Fatal("leaving did not end the local preview")
 	}
 }
 
@@ -125,44 +125,35 @@ func TestRotatingPhoneKeepsCallControlsAboveComposer(t *testing.T) {
 func TestPhoneKeepsCallAndComposerAboveKeyboard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	defer kit.SetPhoneOS(kit.SetPhoneOS(true))
-	for _, kind := range []string{"preview", "joining"} {
-		t.Run(kind, func(t *testing.T) {
-			a := testApp()
-			a.open("!sync")
-			a.draft(a.room).Text = "A draft that should remain reachable."
-			tt := ui.NewTester(a.View, 390, 500)
-			settle(tt)
-			label := "Leave call"
-			if kind == "joining" {
-				a.inCall = a.room
-				a.callSess = &callSession{room: a.room, status: "Joining…"}
-				label = "Cancel"
-			} else if err := tt.Click("Join"); err != nil {
-				t.Fatal(err)
-			}
-			settle(tt)
-			const keyboardTop = 245
-			tt.SetInsets(24, 0, 500-keyboardTop, 0)
-			settle(tt)
-			input, found := tt.Find("Message")
-			if !found || input.H == 0 || input.Y+input.H > keyboardTop {
-				t.Fatalf("composer is behind the keyboard: %+v", input)
-			}
-			control, found := tt.Find(label)
-			if !found || control.H < kit.TouchTarget || control.Y+control.H > input.Y {
-				t.Fatalf("call control is out of reach: %+v (composer %+v)", control, input)
-			}
-			if kind == "preview" && tt.HasText(a.src.Me().Name) {
-				t.Fatal("the tall participant tile still crowds the call controls")
-			}
-			snap(t, "phone-call-keyboard-"+kind, tt)
-			if err := tt.Click(label); err != nil {
-				t.Fatal(err)
-			}
-			settle(tt)
-			if a.inCall != "" {
-				t.Fatal("could not leave the call while the keyboard was shown")
-			}
-		})
+	a := testApp()
+	a.open("!sync")
+	a.draft(a.room).Text = "A draft that should remain reachable."
+	tt := ui.NewTester(a.View, 390, 500)
+	settle(tt)
+	if err := tt.Click("Join"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	const keyboardTop = 245
+	tt.SetInsets(24, 0, 500-keyboardTop, 0)
+	settle(tt)
+	input, found := tt.Find("Message")
+	if !found || input.H == 0 || input.Y+input.H > keyboardTop {
+		t.Fatalf("composer is behind the keyboard: %+v", input)
+	}
+	control, found := tt.Find("Leave call")
+	if !found || control.H < kit.TouchTarget || control.Y+control.H > input.Y {
+		t.Fatalf("call control is out of reach: %+v (composer %+v)", control, input)
+	}
+	if tt.HasText(a.src.Me().Name) {
+		t.Fatal("the tall participant tile still crowds the call controls")
+	}
+	snap(t, "phone-call-keyboard-preview", tt)
+	if err := tt.Click("Leave call"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.inCall != "" {
+		t.Fatal("could not leave the call while the keyboard was shown")
 	}
 }
