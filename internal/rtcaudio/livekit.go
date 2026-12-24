@@ -72,9 +72,36 @@ type joinedAudio struct {
 	close             func()
 }
 
+func (s *Session) relayCallbacks(invalid *atomic.Bool, stopSDK func()) *lksdk.RoomCallback {
+	invalidate := func() {
+		invalid.Store(true)
+		s.Close()
+	}
+	beforeRecovery := func() {
+		invalidate()
+		// v2.20.1 continues into resume/restart as soon as this callback
+		// returns. Both paths refuse to plan another connection once the
+		// SDK is closed. Wait even if cancellation already detached audio.
+		stopSDK()
+	}
+	cb := lksdk.NewRoomCallback()
+	cb.OnDisconnected = func() {
+		// The SDK is about to clean up. In particular, its signaling
+		// reader must not wait for an SDK close that can wait for that reader.
+		invalid.Store(true)
+		s.closeMedia()
+	}
+	cb.OnReconnecting = beforeRecovery
+	cb.OnSignalReconnecting = beforeRecovery
+	cb.OnRoomMoved = func(string, string) { invalidate() }
+	cb.OnLocalTrackUnpublished = func(*lksdk.LocalTrackPublication, *lksdk.LocalParticipant) { invalidate() }
+	return cb
+}
+
 // Join connects to the authenticated endpoint provisioned by the Matrix
 // caller. It does not discover endpoints or decide whether a server is trusted.
 // No device is opened, and the encrypted publication starts without samples.
+// Use the call's context: canceling it also shuts down a successfully joined call.
 func (s *Session) Join(ctx context.Context, endpoint, token string) error {
 	return s.join(ctx, endpoint, token, false)
 }
@@ -114,39 +141,26 @@ func (s *Session) joinLiveKit(ctx context.Context, endpoint, token string) (audi
 
 	invalid := &atomic.Bool{}
 	audio.invalid = invalid
-	invalidate := func(sdkAlreadyClosing bool) {
-		if invalid.CompareAndSwap(false, true) {
-			closeAudio := s.closeMedia()
-			if !sdkAlreadyClosing && closeAudio != nil {
-				// Recovery callbacks run before the SDK tries another join.
-				// Close the live Room there, not on a later goroutine.
-				closeAudio()
-			}
-		}
-	}
-	cb := lksdk.NewRoomCallback()
-	cb.OnDisconnected = func() { invalidate(true) }
-	cb.OnReconnecting = func() { invalidate(false) }
-	cb.OnSignalReconnecting = func() { invalidate(false) }
-	cb.OnRoomMoved = func(string, string) { invalidate(false) }
-	cb.OnLocalTrackUnpublished = func(*lksdk.LocalTrackPublication, *lksdk.LocalParticipant) { invalidate(false) }
-	room := lksdk.NewRoom(cb)
-	audio.room = room
+	setupDone := make(chan struct{})
+	defer close(setupDone)
+	var room *lksdk.Room
 	var track *lksdk.LocalTrack
-	var once sync.Once
-	audio.close = func() {
-		once.Do(func() {
-			// Give a live SDK room time to send its normal leave message;
-			// interrupt the socket if that write stalls.
-			timer := time.AfterFunc(250*time.Millisecond, socket.close)
-			defer timer.Stop()
-			defer socket.close()
-			if track != nil {
-				_ = track.Close()
-			}
-			room.Disconnect()
-		})
-	}
+	audio.close = sync.OnceFunc(func() {
+		// Cancellation interrupts setup first; do not race Disconnect
+		// against the SDK's Join/Publish or read a half-installed track.
+		<-setupDone
+		// Give a live SDK room time to send its normal leave message;
+		// interrupt the socket if that write stalls.
+		timer := time.AfterFunc(250*time.Millisecond, socket.close)
+		defer timer.Stop()
+		defer socket.close()
+		room.Disconnect()
+		if track != nil {
+			_ = track.Close()
+		}
+	})
+	room = lksdk.NewRoom(s.relayCallbacks(invalid, audio.close))
+	audio.room = room
 	err = room.JoinWithContextAndToken(traced, endpoint, token,
 		lksdk.WithLogger(logger.GetDiscardLogger()), lksdk.WithAutoSubscribe(false),
 		lksdk.WithDisableRegionDiscovery(), lksdk.WithDisableTURN(), lksdk.WithConnectTimeout(4*time.Second))

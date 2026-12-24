@@ -154,7 +154,7 @@ func TestLocalSFUEncryptedAudio(t *testing.T) {
 	defer cancel()
 	_, err := admin.CreateRoom(ctx, &livekit.CreateRoomRequest{Name: fixtureCall.SFURoom, EmptyTimeout: 20})
 	must(t, err)
-	newSession := func(self Member) *Session {
+	newSession := func(ctx context.Context, self Member) *Session {
 		s, err := New(self)
 		must(t, err)
 		t.Cleanup(s.Close)
@@ -173,7 +173,9 @@ func TestLocalSFUEncryptedAudio(t *testing.T) {
 	if err := mismatch.join(ctx, fixtureURL, mint(bad), true); !errors.Is(err, ErrJoin) {
 		t.Fatal("joined as unexpected participant")
 	}
-	a, b := newSession(alice), newSession(bob)
+	callCtxB, endCallB := context.WithCancel(ctx)
+	defer endCallB()
+	a, b := newSession(ctx, alice), newSession(callCtxB, bob)
 	must(t, a.StageTransmit(1, 255, material(1), time.Now()))
 	must(t, a.ActivateTransmit(1))
 	if a.SendReady() || !errors.Is(a.SendPCM(tone(440, 0)), ErrNotReady) {
@@ -250,7 +252,10 @@ func TestLocalSFUEncryptedAudio(t *testing.T) {
 	if a.SendReady() || !errors.Is(a.SendPCM(tone(440, 0)), ErrClosed) {
 		t.Fatal("server-ended transport did not revoke transmission")
 	}
-	b.Close()
+	endCallB()
+	if b.SendReady() || !errors.Is(b.Authorize(alice), ErrClosed) {
+		t.Fatal("canceling the call left media authorization open")
+	}
 	for deadline := time.Now().Add(3 * time.Second); ; {
 		res, err := admin.ListParticipants(ctx, &livekit.ListParticipantsRequest{Room: fixtureCall.SFURoom})
 		must(t, err)

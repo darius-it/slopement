@@ -31,7 +31,7 @@ func (s *Session) Receive(ctx context.Context, member Member, play func([]int16)
 	}
 
 	s.mu.Lock()
-	if s.closed {
+	if s.ended() {
 		s.mu.Unlock()
 		return ErrClosed
 	}
@@ -160,7 +160,7 @@ func (s *Session) Receive(ctx context.Context, member Member, play func([]int16)
 // This checks the exact connection, participant object/SID and current
 // publication again at decryption and delivery, not just on subscription.
 func (s *Session) receiveReady(p *peerKeys, rp *lksdk.RemoteParticipant, pub *lksdk.RemoteTrackPublication, pc *webrtc.PeerConnection) bool {
-	if s.closed || s.keys.peer(p.member) != p || p.current == nil || !s.audio.connected(s.keys.local) ||
+	if s.ended() || s.keys.peer(p.member) != p || p.current == nil || !s.audio.connected(s.keys.local) ||
 		pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 		return false
 	}

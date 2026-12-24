@@ -33,7 +33,12 @@ no audio device.
   envelopes and authentication failures before decoding. Local and remote key
   bytes owned by this package are cleared and SDK cryptors dropped on
   retirement. Go and the SDK do not expose guaranteed erasure of internal
-  cipher copies. Use a new session on room move, transport loss or hangup.
+  cipher copies. Pass the whole call's context to `Join`, not a request-only
+  deadline: canceling it revokes access and closes the transport even after
+  `Join` returns. The pinned SDK's pre-recovery callbacks wait for the
+  same idempotent disconnect even if cancellation already detached media.
+  Do not retry with the old credentials or keys; use a new session on room
+  move, transport loss or hangup.
 
 Before wiring into the app: verify secure endpoint/token provenance and
 expiry, SDK validation redirects/recovery/TLS/proxy policy, actual Matrix

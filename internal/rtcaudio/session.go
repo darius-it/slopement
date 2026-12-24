@@ -31,6 +31,8 @@ type Session struct {
 	done            chan struct{}
 	closed, started bool
 	joinCancel      context.CancelFunc
+	lifetimeDone    <-chan struct{}
+	stopLifetime    func() bool
 	audio           joinedAudio
 	encoder         *opus.Encoder
 	retireTimer     *time.Timer
@@ -49,7 +51,7 @@ func New(local Member) (*Session, error) {
 func (s *Session) Authorize(member Member) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	return s.keys.authorize(member)
@@ -61,7 +63,7 @@ func (s *Session) Authorize(member Member) error {
 func (s *Session) Revoke(member Member) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	if err := s.keys.revoke(member); err != nil {
@@ -79,7 +81,7 @@ func (s *Session) Revoke(member Member) error {
 func (s *Session) InstallReceive(member Member, epoch uint64, kid byte, material []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	if err := s.keys.install(member, epoch, kid, material); err != nil {
@@ -95,7 +97,7 @@ func (s *Session) InstallReceive(member Member, epoch uint64, kid byte, material
 func (s *Session) StageTransmit(epoch uint64, kid byte, material []byte, notBefore time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	return s.keys.stage(epoch, kid, material, notBefore)
@@ -104,7 +106,7 @@ func (s *Session) StageTransmit(epoch uint64, kid byte, material []byte, notBefo
 func (s *Session) ActivateTransmit(epoch uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	return s.keys.activate(epoch, time.Now())
@@ -157,6 +159,10 @@ func (s *Session) startJoin(parent context.Context, connect func(context.Context
 	ctx, cancel := context.WithTimeout(parent, joinTimeout)
 	defer cancel()
 	s.started, s.joinCancel = true, cancel
+	// The shorter context bounds setup only. Keep the joined transport and
+	// its keys tied to the caller's lifetime after Join returns.
+	s.lifetimeDone = parent.Done()
+	s.stopLifetime = context.AfterFunc(parent, s.Close)
 	s.mu.Unlock()
 
 	result := make(chan error, 1)
@@ -165,7 +171,7 @@ func (s *Session) startJoin(parent context.Context, connect func(context.Context
 		// In particular Close must not race Disconnect against SDK setup.
 		audio, err := connect(ctx)
 		s.mu.Lock()
-		install := err == nil && ctx.Err() == nil && !s.closed && (audio.invalid == nil || !audio.invalid.Load())
+		install := err == nil && ctx.Err() == nil && !s.ended() && (audio.invalid == nil || !audio.invalid.Load())
 		if install {
 			s.audio = audio
 			s.joinCancel = nil
@@ -185,6 +191,10 @@ func (s *Session) startJoin(parent context.Context, connect func(context.Context
 	case err := <-result:
 		if err != nil {
 			s.Close()
+		}
+		if err == nil && parent.Err() != nil {
+			s.Close()
+			return ErrClosed
 		}
 		select {
 		case <-s.done:
@@ -214,7 +224,7 @@ func (s *Session) SendReady() bool {
 }
 
 func (s *Session) sendReady() bool {
-	return !s.closed && s.keys.tx != nil && s.audio.sendReady(s.keys.local) && s.hasParticipant()
+	return !s.ended() && s.keys.tx != nil && s.audio.sendReady(s.keys.local) && s.hasParticipant()
 }
 
 func (s *Session) hasParticipant() bool {
@@ -232,7 +242,7 @@ func (s *Session) hasParticipant() bool {
 func (s *Session) SendPCM(pcm []int16) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.ended() {
 		return ErrClosed
 	}
 	if !s.sendReady() {
@@ -278,6 +288,17 @@ func (s *Session) Close() {
 	}
 }
 
+// ended is called under mu. Refuse new operations as soon as the owner
+// cancels, even before its teardown callback can acquire the lock.
+func (s *Session) ended() bool {
+	select {
+	case <-s.lifetimeDone:
+		return true
+	default:
+		return s.closed
+	}
+}
+
 func (s *Session) closeMedia() func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -286,6 +307,10 @@ func (s *Session) closeMedia() func() {
 	}
 	s.closed = true
 	close(s.done)
+	if s.stopLifetime != nil {
+		s.stopLifetime()
+		s.stopLifetime = nil
+	}
 	if s.joinCancel != nil {
 		s.joinCancel()
 		s.joinCancel = nil
@@ -304,7 +329,7 @@ func (s *Session) closeMedia() func() {
 type transmitFrame struct{ s *Session }
 
 func (f transmitFrame) EncryptFrame(payload []byte) ([]byte, error) {
-	if len(payload) <= 1 || len(payload) > maxSendOpus || f.s.closed || f.s.keys.tx == nil ||
+	if len(payload) <= 1 || len(payload) > maxSendOpus || f.s.ended() || f.s.keys.tx == nil ||
 		!f.s.audio.connected(f.s.keys.local) || f.s.audio.pub == nil || f.s.audio.pub.IsMuted() || !f.s.hasParticipant() {
 		return nil, ErrNotReady
 	}
