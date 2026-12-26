@@ -27,7 +27,9 @@ type Source struct {
 	// changes (changed, the update runners, a room appearing).
 	spaceCache map[string]string
 
-	personNotes map[string]model.PersonNote // private nicknames and notes (notes.go)
+	personNotes          map[string]model.PersonNote // private nicknames and notes (notes.go)
+	confirmedPersonNotes map[string]model.PersonNote
+	noteSync             personNoteSync
 
 	roomNicks       map[string]string // private room names (roomnames.go)
 	uploadLimit     int64             // the server's largest file, 0 unknown (uploadlimit.go)

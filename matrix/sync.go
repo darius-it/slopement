@@ -34,6 +34,7 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 
 	s := NewSource(&Session{UserID: cli.UserID, DeviceID: cli.DeviceID})
 	s.cli, s.acc, s.cache = cli, acc, acc.Cache
+	s.noteSync.ctx = ctx
 
 	// The stores: the room state the crypto machine trusts, and the sync
 	// token — which the room cache owns: it resumes from it with the rooms
@@ -229,6 +230,7 @@ func (s *Source) Start(ctx context.Context) {
 	}
 	s.started = true
 	s.statusContext = ctx
+	s.startPersonNotes(ctx)
 	go s.fetchMe(ctx)
 	go s.watchConnection(ctx)
 	go s.fetchUploadLimit(ctx)

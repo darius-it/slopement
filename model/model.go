@@ -507,14 +507,42 @@ type CustomReactor interface {
 // PersonNote is what the user privately calls someone, and a note about them.
 type PersonNote struct{ Nick, Note string }
 
+// PersonNoteEdit changes only the selected fields; a selected empty value clears it.
+type PersonNoteEdit struct {
+	Nick, Note       string
+	SetNick, SetNote bool
+}
+
+func (e PersonNoteEdit) Apply(n PersonNote) PersonNote {
+	if e.SetNick {
+		n.Nick = e.Nick
+	}
+	if e.SetNote {
+		n.Note = e.Note
+	}
+	return n
+}
+
 // PrivateNotes is what a Source may offer: a nickname and a note for any
 // person, kept with the user's account and seen by nobody else. The nickname is
 // what they are shown by.
 type PrivateNotes interface {
 	// PersonNotes is the notes by MXID (read only: it is replaced on change).
 	PersonNotes() map[string]PersonNote
-	// SetPersonNote sets them; both empty takes them away.
-	SetPersonNote(mxid string, n PersonNote)
+	EditPersonNote(mxid string, edit PersonNoteEdit)
+}
+
+type PersonNoteSaveFailure uint8
+
+const (
+	PersonNoteNotSaved PersonNoteSaveFailure = iota
+	PersonNoteSaveUnconfirmed
+)
+
+// PrivateNoteSaveErrors optionally reports a terminal save error on the UI
+// thread. It does not expose server error text or report transient retries.
+type PrivateNoteSaveErrors interface {
+	EditPersonNoteWithError(mxid string, edit PersonNoteEdit, onError func(PersonNoteSaveFailure))
 }
 
 // PrivateRoomNames is what a Source may offer: a name of the user's own for any

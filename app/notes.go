@@ -12,11 +12,12 @@ import (
 // noteEditor is the dialog for the nickname and note the user gives someone.
 // Both are private: kept with the user's account, shown to nobody else.
 type noteEditor struct {
-	Sheet kit.SheetState
-	ID    string
-	Nick  string
-	Note  string
-	Name  string // their own display name, for the title
+	Sheet    kit.SheetState
+	ID       string
+	Nick     string
+	Note     string
+	Name     string // their own display name, for the title
+	Original model.PersonNote
 }
 
 // openNoteEditor opens the nickname and note of a person.
@@ -26,8 +27,25 @@ func (a *App) openNoteEditor(id string) {
 	}
 	p, _ := a.src.Person(id)
 	n := a.noteOf(id)
-	a.noteEd = noteEditor{ID: id, Nick: n.Nick, Note: n.Note, Name: p.Name}
+	a.noteEd = noteEditor{ID: id, Nick: n.Nick, Note: n.Note, Name: p.Name, Original: n}
 	a.noteEd.Sheet.Open = true
+}
+
+func (a *App) savePersonNote(pn model.PrivateNotes, id string, edit model.PersonNoteEdit) {
+	if reporter, ok := pn.(model.PrivateNoteSaveErrors); ok {
+		reporter.EditPersonNoteWithError(id, edit, func(failure model.PersonNoteSaveFailure) {
+			if a.detached {
+				return
+			}
+			if failure == model.PersonNoteNotSaved {
+				a.toast = "Couldn't save the nickname or note."
+			} else {
+				a.toast = "Couldn't confirm whether the nickname or note was saved."
+			}
+		})
+	} else {
+		pn.EditPersonNote(id, edit)
+	}
 }
 
 func (a *App) noteEditorView(c *ui.Context) {
@@ -52,14 +70,22 @@ func (a *App) noteEditorView(c *ui.Context) {
 			ui.Row(c).Gap(kit.S2).Justify(ui.End).Children(func() {
 				n := a.noteOf(d.ID)
 				if (n.Nick != "" || n.Note != "") && kit.Button(c, kit.Ghost, "Remove", nil).Clicked() {
-					pn.SetPersonNote(d.ID, model.PersonNote{})
+					a.savePersonNote(pn, d.ID, model.PersonNoteEdit{SetNick: true, SetNote: true})
 					d.Sheet.Open = false
 				}
 				if kit.Button(c, kit.Secondary, "Cancel", nil).Clicked() {
 					d.Sheet.Open = false
 				}
 				if kit.Button(c, kit.Primary, "Save", nil).Clicked() {
-					pn.SetPersonNote(d.ID, model.PersonNote{Nick: strings.TrimSpace(d.Nick), Note: strings.TrimSpace(d.Note)})
+					nick, note := strings.TrimSpace(d.Nick), strings.TrimSpace(d.Note)
+					edit := model.PersonNoteEdit{
+						Nick: nick, Note: note,
+						SetNick: nick != strings.TrimSpace(d.Original.Nick),
+						SetNote: note != strings.TrimSpace(d.Original.Note),
+					}
+					if edit.SetNick || edit.SetNote {
+						a.savePersonNote(pn, d.ID, edit)
+					}
 					d.Sheet.Open = false
 				}
 			})

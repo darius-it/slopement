@@ -13,7 +13,8 @@ import (
 // the order of the rail, mutes, who is ignored, their status — would never
 // arrive, and a restart would show none of it. So at the start each is asked
 // for, and normally goes through the handler a synced one takes. Status
-// needs to distinguish this fallback from a newer synced copy.
+// needs to distinguish this fallback from a newer synced copy. Notes use
+// their own reconciler (startPersonNotes).
 func (s *Source) fetchAccountData(ctx context.Context) {
 	for _, d := range []struct {
 		typ event.Type
@@ -23,7 +24,6 @@ func (s *Source) fetchAccountData(ctx context.Context) {
 		{railOrderType, s.onRailOrder},
 		{mutesType, s.onMutes},
 		{statusType, s.onStartupStatusData},
-		{personNotesType, s.onPersonNotes},
 		{roomNamesType, s.onRoomNames},
 		{event.AccountDataIgnoredUserList, s.onIgnored},
 	} {
