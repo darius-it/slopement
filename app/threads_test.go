@@ -60,12 +60,16 @@ func TestThreadsShowInTheirPanel(t *testing.T) {
 	}
 	snap(t, "thread-panel", tt)
 
-	a.thread.Draft = "a reply from here"
-	if err := tt.Click("Send reply"); err != nil {
+	if err := tt.Click("Reply in thread"); err != nil {
 		t.Fatal(err)
 	}
+	// The separate thread text input has no suggestion popup; Enter sends
+	// its reply without handing the key to the room composer.
+	const reply = "a reply from here :grinning_face:"
+	tt.Type(reply)
+	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	if len(ts.sent) != 1 || ts.sent[0] != [3]string{room.ID, a.thread.Root, "a reply from here"} {
+	if len(ts.sent) != 1 || ts.sent[0] != [3]string{room.ID, a.thread.Root, reply} {
 		t.Fatalf("sent: %v", ts.sent)
 	}
 	if a.thread.Draft != "" {

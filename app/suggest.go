@@ -1,10 +1,15 @@
 package app
 
 import (
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
+
+	"slopement/format"
 	"slopement/kit"
 	"slopement/model"
 )
@@ -19,13 +24,22 @@ func wordAtEnd(text string) (word string, start int) {
 	return text[start:], start
 }
 
-// suggestions are what the word being typed could become: after an @, the
-// people of the room (who have written in it, and the other person of a DM);
-// after a : and two letters, emoji by name. Nothing for any other word, nor
-// while the user has put them away.
+// suggestions offers room mentions as before, or emoji by the shortcode at
+// the caret, unless the composer is editing or its suggestions are dismissed.
 func (a *App) suggestions(room string, st *kit.ComposerState) []kit.SuggestItem {
 	if st.SuggestionsOff() || st.Editing != "" {
 		return nil
+	}
+	name, _, _, closed := emojiWord(st)
+	if closed {
+		// The exact shortcode under the caret wins over a mention query
+		// elsewhere in the draft. A closing colon never takes a fuzzy match.
+		if packs := a.packSuggestions(room, strings.ToLower(name), true); len(packs) != 0 {
+			return packs
+		}
+		if emoji := emojiSuggestions(name, true); len(emoji) != 0 {
+			return emoji
+		}
 	}
 	word, _ := wordAtEnd(st.Text)
 	switch {
@@ -33,17 +47,51 @@ func (a *App) suggestions(room string, st *kit.ComposerState) []kit.SuggestItem 
 		return a.mentionSuggestions(room, strings.ToLower(word[1:]))
 	case strings.HasPrefix(word, "#"):
 		return a.roomSuggestions(room, strings.ToLower(word[1:]))
-	case strings.HasPrefix(word, ":") && len(word) >= 3 && !strings.Contains(word[1:], ":"):
-		out := append(a.packSuggestions(room, strings.ToLower(word[1:])), emojiSuggestions(word[1:])...)
+	}
+	if !closed && len(name) >= 2 {
+		out := append(a.packSuggestions(room, strings.ToLower(name), false), emojiSuggestions(name, false)...)
 		return out[:min(len(out), suggestMax)] // custom emoji lead
 	}
 	return nil
 }
 
+// emojiWord finds a shortcode ending at the caret and identifies its byte
+// range. Only closed codes may follow other text or have text after the caret.
+func emojiWord(st *kit.ComposerState) (name string, start, end int, closed bool) {
+	before, ok := st.TextBeforeCaret()
+	if !ok {
+		return "", 0, 0, false
+	}
+	word, start := wordAtEnd(before)
+	code, closed := strings.CutSuffix(word, ":")
+	colon := strings.LastIndexByte(code, ':')
+	if colon < 0 || colon == len(code)-1 || (!closed && (colon != 0 || before != st.Text)) {
+		return "", 0, 0, false
+	}
+	name = code[colon+1:]
+	// Avoid links and Matrix identifiers, not ordinary punctuation in text.
+	// Also leave numeric clock fields alone even if a pack has that code.
+	lead := code[:colon]
+	if strings.HasPrefix(word, "#") || strings.ContainsRune(lead, '@') || emojiLinkPrefix(lead) ||
+		(lead != "" && lead[len(lead)-1] >= '0' && lead[len(lead)-1] <= '9' && strings.Trim(name, "0123456789") == "") {
+		return "", 0, 0, false
+	}
+	return name, start + colon, len(before), closed
+}
+
+// Match a bare domain before a path, query, or fragment without treating a
+// slash in ordinary text or the ellipsis in "Wait...really" as a link.
+var emojiBareDomain = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}[:/?#]`)
+
+func emojiLinkPrefix(lead string) bool {
+	lead = strings.ToLower(strings.TrimLeft(lead, "(\"'[\u003c"))
+	return strings.Contains(lead, "://") || format.SafeURL(lead) || strings.HasPrefix(lead, "www.") || emojiBareDomain.MatchString(lead)
+}
+
 // packSuggestions are custom emoji (of the packs on offer in the room) whose
-// shortcode contains the word after the colon, those it starts with first.
+// shortcode matches the query: exact if closed, otherwise prefix then substring.
 // Picking one writes ":shortcode:", which the source sends as the picture.
-func (a *App) packSuggestions(room, query string) []kit.SuggestItem {
+func (a *App) packSuggestions(room, query string, exact bool) []kit.SuggestItem {
 	ps, ok := a.src.(model.Packs)
 	if !ok {
 		return nil
@@ -52,10 +100,13 @@ func (a *App) packSuggestions(room, query string) []kit.SuggestItem {
 	for _, p := range ps.EmojiPacks(room) {
 		for _, e := range p.Emoji {
 			code := strings.ToLower(e.Shortcode)
-			if !e.Emoticon || !strings.Contains(code, query) {
+			if !e.Emoticon || (exact && code != query) || (!exact && !strings.Contains(code, query)) {
 				continue
 			}
 			it := kit.SuggestItem{Label: e.Shortcode, Sub: p.Name, Insert: ":" + e.Shortcode + ":", Image: a.packImage(e)}
+			if exact {
+				return []kit.SuggestItem{it}
+			}
 			if strings.HasPrefix(code, query) {
 				starts = append(starts, it)
 			} else {
@@ -159,14 +210,43 @@ func (a *App) mentionSuggestions(room, query string) []kit.SuggestItem {
 	return out
 }
 
+// These common shortcodes differ from the Unicode names. Keep them explicit
+// so an exact, closed shortcode never picks a fuzzy search hit.
+var emojiAliases = map[string]string{
+	"smile": "😄", "smiley": "😃", "grin": "😁", "joy": "😂", "rofl": "🤣",
+	"blush": "😊", "wave": "👋", "heart": "❤️", "tada": "🎉", "thinking": "🤔",
+	"+1": "👍", "-1": "👎",
+}
+
 // emojiSuggestions are emoji whose name matches the word after the colon
 // (":smi", ":thumbs_up").
-func emojiSuggestions(query string) []kit.SuggestItem {
+func emojiSuggestions(query string, exact bool) []kit.SuggestItem {
 	q := strings.ToLower(strings.ReplaceAll(query, "_", " "))
+	item := func(e kit.Emoji) kit.SuggestItem {
+		return kit.SuggestItem{Label: e.Name, Sub: ":" + strings.ReplaceAll(e.Name, " ", "_") + ":",
+			Emoji: e.Char, Insert: e.Char}
+	}
+	var out []kit.SuggestItem
+	alias := emojiAliases[q]
+	if alias != "" {
+		out = append(out, kit.SuggestItem{Label: kit.EmojiName(alias), Sub: ":" + q + ":", Emoji: alias, Insert: alias})
+		if exact {
+			return out
+		}
+	}
 	// Of the many that contain the word, the names that start with it come
 	// first, then names with a word starting with it, then the rest.
 	var starts, wordStarts, rest []kit.Emoji
 	for _, e := range kit.SearchEmoji(q) {
+		if e.Char == alias {
+			continue
+		}
+		if exact {
+			if e.Name == q {
+				return []kit.SuggestItem{item(e)}
+			}
+			continue
+		}
 		switch {
 		case strings.HasPrefix(e.Name, q):
 			starts = append(starts, e)
@@ -176,14 +256,12 @@ func emojiSuggestions(query string) []kit.SuggestItem {
 			rest = append(rest, e)
 		}
 	}
-	var out []kit.SuggestItem
 	for _, list := range [][]kit.Emoji{starts, wordStarts, rest} {
 		for _, e := range list {
 			if len(out) == suggestMax {
 				return out
 			}
-			out = append(out, kit.SuggestItem{Label: e.Name, Sub: ":" + strings.ReplaceAll(e.Name, " ", "_") + ":",
-				Emoji: e.Char, Insert: e.Char})
+			out = append(out, item(e))
 		}
 	}
 	return out
@@ -193,7 +271,16 @@ func emojiSuggestions(query string) []kit.SuggestItem {
 // the caret after it, the user going on typing. A mention is marked with the
 // person it is of — the field draws it in a frame, and the draft sends it as
 // a link to them (kit.ComposerState.Draft).
-func (a *App) applySuggestion(room string, st *kit.ComposerState, it kit.SuggestItem) {
-	_, start := wordAtEnd(st.Text)
-	st.Complete(utf8.RuneCountInString(st.Text[:start]), it)
+func (a *App) applySuggestion(st *kit.ComposerState, it kit.SuggestItem, key ui.Key) {
+	if it.ID != "" {
+		_, start := wordAtEnd(st.Text)
+		st.Complete(utf8.RuneCountInString(st.Text[:start]), it)
+		return
+	}
+	if name, start, end, _ := emojiWord(st); name != "" {
+		if next, _ := utf8.DecodeRuneInString(st.Text[end:]); key == ui.KeyTab && !unicode.IsSpace(next) {
+			it.Insert += " "
+		}
+		st.CompleteRange(utf8.RuneCountInString(st.Text[:start]), utf8.RuneCountInString(st.Text[:end]), it)
+	}
 }

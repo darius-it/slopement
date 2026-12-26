@@ -67,7 +67,7 @@ func (a *App) meMenu(m *ui.Menu) {
 	m.Item(me.Name).Subtitle(me.ID).Disabled(true)
 	m.Separator()
 	if m.Item("Set status…").Chosen() {
-		a.statusDraft.Edit(status(me.Status))
+		a.editStatus(me.Status)
 	}
 	if m.Item("View profile").Chosen() {
 		a.profileOpen, a.profileSheet.Open = me.ID, true

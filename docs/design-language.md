@@ -4,6 +4,49 @@ Minimal, quiet, content first. Neutral grays carry the interface; one light
 purple accent marks what matters. The tokens live in `kit/tokens.go`. Every
 screen uses them, and `kit/contrast_test.go` keeps every text pair at WCAG AA.
 
+## Keyboard shortcuts
+
+Desktop **Help → Keyboard Shortcuts** uses a short, read-only list: labels on
+the left, keycaps on the right, like [Zendesk's shortcut modal](https://mobbin.com/explore/screens/cb691720-0b6c-4f3e-96f6-f5d57e87024a)
+and [Front's reference panel](https://mobbin.com/explore/screens/6b6a701f-8589-415c-9c52-c91d4feade1c).
+[Discord's hotkeys](https://support.discord.com/hc/en-us/articles/225977308--Windows-Discord-Hotkeys)
+give unread chats their own navigation and the reference its own key;
+[Element's Keyboard settings](https://docs.element.io/latest/element-support/element-webdesktop-client-settings/keyboard-settings/)
+organize the reference by app area. Slopement lists app shortcuts and separates
+fixed editing, window and navigation shortcuts.
+
+Hold **Ctrl+Cmd** on macOS, **Ctrl+Super+Shift** on Linux, or
+**Ctrl+Win+Shift** on Windows. With that modifier, **H/L** move back/forward
+through the visible chat panes without selecting a room, **J/K** visit the
+next/previous unread chat, and **G** opens the shortcut reference. Unmodified
+letters just type. Use Tab inside a pane and Page Up/Down to read the timeline.
+Unread navigation wraps through account-wide recent rooms, skipping muted live
+counts but still visiting saved unread markers, like the Inbox.
+
+**Settings → Keyboard shortcuts** uses the action/key layout of
+[Amie’s shortcut settings](https://mobbin.com/explore/screens/1d734bf0-df77-4e57-a6db-c2966cb8bda9).
+Change captures one simultaneous chord. Use default restores an individual
+action and Reset restores all. The five workflow commands and seven existing
+actions share the same registry: Quick Switcher, Unread Inbox, People, Search
+all chats, Find in this chat, Pinned messages and Settings. Existing primary
+bindings stay the defaults; the Inbox alternate (Cmd/Ctrl+Shift+O) and File →
+New Message (Cmd/Ctrl+N, opens People) remain available after rebinding.
+
+Custom bindings use the workflow modifier and a restricted set of letters to
+leave native and editor chords alone. They live in the account’s local UI
+settings, not on the homeserver. The app cannot inspect user-defined desktop
+or OS bindings. The native menu still runs its clicked actions, but displays
+app-managed shortcut hints without registering duplicate accelerators.
+
+The dedicated modifier avoids Ctrl+H and Ctrl+K (macOS text editing),
+Cmd or Option+Cmd+H (Hide/Hide Others), Cmd/Ctrl+Shift+J (Join Room), and
+Cmd/Ctrl+Shift+L (MyGo task-list formatting). Shift is required on Windows
+because Win+Ctrl+L is Live Captions. Plain Option combinations can type symbols
+on macOS; Ctrl+Alt can alias AltGr on Windows. See the
+[macOS](https://support.apple.com/en-us/102650#text) and
+[Windows](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)
+shortcut references.
+
 ## Color
 
 | Token | Light | Dark | Use |
@@ -198,8 +241,11 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   chip; blocks get a card with the language and a Copy button. Quotes have
   a 3 DIP bar. Inside an outgoing bubble, links, code and quotes are
   recoloured to read on purple.
-- Media keeps its aspect ratio from the first frame. Videos get a play disc
-  and a duration pill, GIFs a small "GIF" pill. Spoiler media is blurred
+- Single chat images keep their aspect ratio as the chat narrows. The photo
+  and the labeled **Open image** row beneath it are one viewer button.
+  Keep the action off the photo so it is readable even on a panorama.
+  Videos get a play disc and a duration pill; GIFs get a small "GIF" pill.
+  Spoiler media is blurred
   (sigma 12) until clicked. Uploads show a progress ring.
 - A message that is **only** a link to a GIF, image or video (KLIPY, Tenor,
   Giphy, Imgur, a direct file) shows as that media alone; the link text is
@@ -327,6 +373,8 @@ menus clashed with the look; `kit.NativeMenus` stays false):
 
 ## References (Mobbin)
 
+- Photos in chat: [GroupMe iOS sent photo](https://mobbin.com/explore/screens/2c54a684-321e-40a4-87d4-b49cc8981a20) for keeping text below the picture, and [Slack web attachments](https://mobbin.com/explore/screens/d2bc9282-7d92-4313-bd6a-a4861fce94d4) for keeping file controls with the attachment. Slopement shows an explicit viewer action without painting over the image.
+- Reply media: [Dot iOS](https://mobbin.com/explore/screens/9ccefc4e-6c21-4bdd-a175-860ee64e1ebc) for a small thumbnail alongside a draft, and [Discord web](https://mobbin.com/explore/screens/3a5090ee-7d97-4b34-98aa-f14ed533b35b) for media in the conversation. Keep replies compact: one still beside the quoted sender and caption, not a second player or a separate click target.
 - Issue reporting: [Notion web support](https://mobbin.com/explore/screens/f6acddfc-612a-4cb7-8f27-b06a170c45d3) keeps help separate from everyday actions; [Clubhouse iOS issue reporting](https://mobbin.com/explore/screens/69898deb-a370-427c-90f6-1d2be7ef7ab1) names the action directly. Slopement puts the action in About and leaves the reporting form to GitHub.
 - Calls on phones: [Messenger iOS return banner](https://mobbin.com/explore/screens/41a50ec8-18df-4415-b571-3402c5d138b9), [Discord iOS controls](https://mobbin.com/explore/screens/06e4243f-897d-4faf-b537-3a8db64a2821), and [Discord Web video call](https://mobbin.com/explore/screens/886cc986-2ba3-4b71-8ef6-f22fbfe51b69). Keep Return and Leave available while browsing, and let the call panel shrink when the phone has less vertical space.
 - Unread Inbox: [Slack iOS](https://mobbin.com/explore/screens/8e65f9c9-5b08-4303-8a56-ef403676143e) and [Workable web](https://mobbin.com/explore/screens/f0a8ba1b-62a5-4192-8c7f-c6eec66f9f07) for a dedicated unread list. On desktop, open it over the current chat like the Quick Switcher ([Devin web](https://mobbin.com/screens/e37a4e69-9a61-4f36-803d-edbd89c1229d)); compact windows keep the Inbox tab.

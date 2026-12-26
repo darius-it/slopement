@@ -138,7 +138,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 		body := func() {
 			rows := a.rows(r.ID)
 			draft := a.draft(r.ID)
-			escapeReserved := a.edit != nil || draft.Editing != "" || draft.Reply != nil || a.find.Open
+			escapeReserved := (a.edit != nil && a.edit.st.Focused(c)) || draft.Editing != "" || draft.Reply != nil || a.find.Open
 			a.rs = a.receiptStateOf(r.ID)
 			ls := a.listState(r.ID)
 			ls.Key = func(i int) any { return rows[i].key }
@@ -154,14 +154,16 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ui.Column(c.Key("tlarea:" + r.ID)).Grow(1).Children(func() {
 				// 24 under the last message before the composer, as Meetup's and
 				// Fresha's web chats leave (Mobbin); it scrolls with the messages.
-				ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
-					Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S6, 0).TrackScroll(a.scrollState(r.ID)).
+				padTop, padBottom := timelinePadding(c, kit.S6)
+				list := ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
+					Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0).TrackScroll(a.scrollState(r.ID)).
 					Selectable(). // one selection over the messages built: a drag crosses them
 					Children(func() {
 						if len(rows) == 0 {
 							emptyNote(c, "No messages yet. Say hi!")
 						}
 					})
+				focusPane(c, list, "Timeline")
 				if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) { // the seeking pill takes its place
 					ui.Row(c.Key("jump")).Attach(ui.AnchorBottom, ui.AnchorBottom).Top(-kit.S1).Children(func() {
 						if kit.Button(c, kit.Secondary, "Jump to latest", kit.IconArrowDown).Clicked() {
@@ -182,7 +184,9 @@ func (a *App) roomView(c *ui.Context, back bool) {
 				a.verifyBanner(c)
 			}
 			a.composer(c, r)
-			// Let the composer, inline editor and overlays handle Escape first.
+			// Escape belongs to the visible picker or suggestion list before
+			// it can jump the timeline, even if the field is not focused.
+			escapeReserved = escapeReserved || a.composerPickerOpen(r.ID) || (!r.ReadOnly && len(draft.Suggest) != 0)
 			if !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if !c.ShortcutRepeated() {
@@ -312,7 +316,8 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			a.joinCall(r)
 		}
 		if !back {
-			if kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+kit.CmdF()+")").KeyShortcuts(ui.Cmd, ui.KeyF).Clicked() {
+			findKeys := a.workflowKey(findShortcut)
+			if findKeys.access(kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+findKeys.label()+")")).Clicked() {
 				if a.find.Open {
 					a.closeFind()
 				} else {
@@ -324,12 +329,9 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			if n := len(a.pinnedEvents(r.ID)); n > 0 {
 				pinLabel += " (" + strconv.Itoa(n) + ")"
 			}
-			pinKeys := "Ctrl+P"
-			if ui.Cmd == ui.Super {
-				pinKeys = "⌘P"
-			}
-			if kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys).
-				Label(pinLabel).KeyShortcuts(ui.Cmd, ui.KeyP).AccessSelected(a.panel == panelPins).Clicked() {
+			pinKeys := a.workflowKey(pinsShortcut)
+			if pinKeys.access(kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys.label())).
+				Label(pinLabel).AccessSelected(a.panel == panelPins).Clicked() {
 				a.togglePanel(panelPins)
 			}
 			if !dm {
@@ -511,8 +513,12 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 		a.verify.Open, a.verifyStep = true, 0
 	case act.EditStatus:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
-		a.statusDraft.Edit(status(a.src.Me().Status))
+		a.editStatus(a.src.Me().Status)
 	}
+}
+
+func (a *App) composerPickerOpen(room string) bool {
+	return a.pick != nil && a.picker.Open && a.pickerRoom == room
 }
 
 // composer is the message field with its picker: Enter sends.
@@ -525,6 +531,15 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		return
 	}
 	st := a.draft(r.ID)
+	if st.Reply != nil && a.replyTo[r.ID] != "" {
+		// Look up the current event so an asynchronous thumbnail can arrive,
+		// and a redaction or changed preview preference can't leave it visible.
+		if q := a.quote(r.ID, a.replyTo[r.ID]); q != nil {
+			st.Reply = q
+		} else {
+			st.Reply.Thumbnail, st.Reply.MediaLabel = nil, ""
+		}
+	}
 	if a.focusRoom == r.ID {
 		a.focusRoom = ""
 		if !kit.Touch(c) { // a phone's keyboard would cover the chat
@@ -536,14 +551,18 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		place = "Message #" + r.Name
 	}
 	a.typingStep(r.ID, st.Text) // tell the room they are typing
+	st.PickerOpen = a.composerPickerOpen(r.ID)
 	st.Suggest = a.suggestions(r.ID, st)
-	st.OnPick = func(it kit.SuggestItem) { a.applySuggestion(r.ID, st, it) }
+	st.OnPick = func(it kit.SuggestItem, key ui.Key) { a.applySuggestion(st, it, key) }
 	a.voiceStep(r, st)
 	var res kit.ComposerResult
 	if kit.Compact(c) {
 		res = kit.PhoneComposer(c.Key("composer:"+r.ID), st, "Message", &a.colors)
 	} else {
 		res = kit.Composer(c.Key("composer:"+r.ID), st, place, &a.colors)
+	}
+	if st.Reply == nil && st.Editing == "" {
+		delete(a.replyTo, r.ID)
 	}
 	a.composerAct(c, r, st, res)
 }
@@ -568,7 +587,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		a.takePhoto(r.ID)
 	}
 	if res.Pick >= 0 && res.Pick < len(st.Suggest) {
-		a.applySuggestion(r.ID, st, st.Suggest[res.Pick])
+		a.applySuggestion(st, st.Suggest[res.Pick], res.PickKey)
 		c.Invalidate() // changed after the build: draw it now, not at the next event
 		return         // taking a suggestion is not sending
 	}
@@ -746,8 +765,9 @@ func (a *App) phoneRoom(c *ui.Context) {
 		// room (the list is held to its end, so the messages move up for it):
 		// floating over the timeline it covered the last message.
 		ui.Column(c.Key("ptlarea:" + r.ID)).Grow(1).MinHeight(0).Children(func() {
+			padTop, padBottom := timelinePadding(c, kit.S4)
 			ui.List(c.Key("ptl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.bubbleRow(c, r, rows, i) }) }).
-				Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S4, 0)
+				Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0)
 			if len(r.Typing) > 0 {
 				ui.Column(c.Key("ptyping")).Shrink(0).Padding(0, 0, kit.S2, 0).Children(func() {
 					if r.Kind == model.KindDM {
@@ -770,6 +790,15 @@ func (a *App) phoneRoom(c *ui.Context) {
 		})
 		a.composer(c, r)
 	})
+}
+
+// Give the last message the space normally set aside for the timeline gutter
+// when the safe viewport has to fit the composer and its accessories too.
+func timelinePadding(c *ui.Context, bottom float32) (float32, float32) {
+	if kit.ShortChat(c) {
+		return kit.S05, kit.S1
+	}
+	return kit.S2, bottom
 }
 
 // typingWho names who is typing, for the bubble's label: "Kai", "Kai and

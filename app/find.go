@@ -183,8 +183,9 @@ func (a *App) findBar(c *ui.Context) {
 		ui.Row(c).Gap(kit.S2).Padding(kit.S2, kit.S3).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				in := kit.SearchField(c.Key("find-q"), &f.Text, "Find in this chat", "")
+				a.shortcutTextField(in)
 				if !f.focused {
-					in.AutoFocus()
+					in.Focus()
 					f.focused = true
 				}
 				// Enter goes to the next match, older.

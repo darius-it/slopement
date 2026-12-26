@@ -37,15 +37,17 @@ type ComposerState struct {
 	Voice                                   VoiceState
 	wantMic, wantVoiceCancel, wantVoiceSend bool
 
+	// PickerOpen leaves Escape to the full picker above this composer.
+	PickerOpen bool
+
 	// Suggest are what the word being typed could become (a person to
 	// mention, an emoji): set by the app before each build, shown above the
 	// field. sel is the highlighted one; suggestOff is the text they were
-	// put away at with Escape (they come back when it changes); wantPick:
-	// Enter or Tab took the highlighted one.
+	// dismissed at (Escape or a pick); pickKey records a deferred keyboard pick.
 	Suggest    []SuggestItem
 	sel        int
 	suggestOff string
-	wantPick   bool
+	pickKey    ui.Key
 
 	// The field is an editor over doc (composerinput.go): synced is the text
 	// doc held when Text last matched it, to tell a change from outside;
@@ -55,12 +57,14 @@ type ComposerState struct {
 	wantFocus bool
 	field     ui.Handle
 	fieldH    float32 // the field's height last frame
+	composing bool    // the caret paragraph includes an IME preedit
+	keepCaret bool    // a resize should keep the previously visible caret in view
 
-	// OnPick, set by the app, takes a suggestion at once when Tab picks it,
+	// OnPick, set by the app, takes a suggestion at once when Tab or Enter picks it,
 	// in the key's own handling — so the frame that follows the key already
 	// shows it. (Taken after the build instead, it would wait for the next
 	// event to be drawn.)
-	OnPick func(SuggestItem)
+	OnPick func(SuggestItem, ui.Key)
 }
 
 // SuggestionsOff says the user put the suggestions away for this text.
@@ -165,11 +169,12 @@ func (st *ComposerState) takePlus(r *ComposerResult) {
 	if st.wantVoiceSend {
 		r.VoiceSend, st.wantVoiceSend = true, false
 	}
-	if st.wantPick {
-		st.wantPick = false
+	if st.pickKey != ui.KeyUnknown {
 		if len(st.Suggest) > 0 {
 			r.Pick = min(st.sel, len(st.Suggest)-1)
+			r.PickKey = st.pickKey
 		}
+		st.pickKey = ui.KeyUnknown
 	}
 }
 
@@ -188,11 +193,13 @@ type ComposerResult struct {
 	// Mic: the microphone button was pressed (start a voice message);
 	// VoiceCancel and VoiceSend: the recording bar's bin and send.
 	Mic, VoiceCancel, VoiceSend bool
-	// RemovedFile is the waiting file whose ✕ was pressed, -1 for none.
+	// RemovedFile is the ID of the waiting file whose ✕ was pressed, -1 for none.
 	RemovedFile int
 	// Pick is the suggestion taken (clicked, or Enter or Tab on the
 	// highlighted one), -1 for none.
-	Pick        int
+	Pick int
+	// PickKey distinguishes Tab, Enter and a pointer pick (KeyUnknown).
+	PickKey     ui.Key
 	Emoji       bool
 	GIF         bool
 	GIFButton   ui.Element
@@ -209,32 +216,44 @@ type ComposerResult struct {
 func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *UserColors) (r ComposerResult) {
 	p := Of(c)
 	touch := Touch(c)
+	short := ShortChat(c)
 	r.RemovedFile, r.Pick = -1, -1
-	ui.Column(c).Padding(0, S4, S4, S4).Children(func() {
+	bottom := float32(S4)
+	if short {
+		bottom = S1
+	}
+	ui.Column(c).Padding(0, S4, bottom, S4).Children(func() {
 		box := ui.Column(c)
 		box.Children(func() {
 			if q := st.Reply; q != nil {
-				ui.Row(c).Gap(S2).Padding(S2, S2, 0, S3).AlignItems(ui.Center).
-					Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).
-					Children(func() {
-						ui.Icon(c, IconReply).Size(14, 14).TextColor(p.TextMuted)
+				banner := ui.Row(c.Key("reply-banner")).Gap(S2).Padding(S2, S2, 0, S3).AlignItems(ui.Center)
+				if short {
+					banner.Padding(0, S2, 0, S3)
+				}
+				// No transition: a resize must not leave a second painted banner
+				// or squeeze away the cancel target as it enters.
+				banner.Children(func() {
+					ui.Icon(c, IconReply).Size(14, 14).TextColor(p.TextMuted)
+					quoteThumbnail(c, q)
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 						ui.RichText(c,
 							ui.Span{Text: "Replying to ", Color: p.TextMuted},
 							ui.Span{Text: q.Sender, Color: colors.Color(p, q.SenderID), Weight: WeightSemibold},
-						).FontSize(SizeSmall).SingleLine().Grow(1)
-						xs := float32(22)
-						if Touch(c) {
-							xs = 40
-						}
-						x := ui.ButtonBase(c).Size(xs, xs).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).Label("Cancel reply")
-						if x.Hovered() {
-							x.Background(p.Hover)
-						}
-						x.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
-						if x.Clicked() {
-							st.Reply = nil
+						).FontSize(SizeSmall).SingleLine()
+						if q.MediaLabel != "" {
+							ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(p.TextMuted).SingleLine()
 						}
 					})
+					xs := composerTarget(c, 22)
+					x := ui.ButtonBase(c).Size(xs, xs).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).Label("Cancel reply")
+					if x.Hovered() {
+						x.Background(p.Hover)
+					}
+					x.Children(func() { ui.Icon(c, IconX).Size(14, 14).TextColor(p.TextMuted) })
+					if x.Clicked() {
+						st.Reply = nil
+					}
+				})
 			}
 			editBanner(c, st)
 			r.RemovedFile = fileTray(c, st)
@@ -245,7 +264,11 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 			if st.Voice.Active {
 				voiceRow(c, st, false) // recording: the bar takes the field's place
 			} else {
-				ui.Row(c.Key("composer-row")).Gap(S1).Padding(S1+2, S1+2).AlignItems(ui.End).Children(func() {
+				rowPad := float32(S15)
+				if short {
+					rowPad = S05
+				}
+				ui.Row(c.Key("composer-row")).Gap(S1).Padding(rowPad, S15).AlignItems(ui.End).Children(func() {
 					plusMenu(c, IconButton(c, Ghost, IconPlus, "Attach or create"), st)
 					// The row is bottom-aligned (it grows upward with the text), so
 					// the margin that centers one line on the buttons is what is
@@ -253,7 +276,8 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 					// a little high in their line box (the ascenders' room), so the
 					// text goes down by optical nudge to read centered on the icons.
 					size := fieldSize(c)
-					gap := max((controlHeight(c)-size*1.45)/2, 0)
+					control := composerTarget(c, controlHeight(c))
+					gap := max((control-size*1.45)/2, 0)
 					const nudge = 1.5
 					composerField(c.Key("composer-input"), st, placeholder, size, roomComposerLines(c, size, 8), touch).Margin(gap+nudge, 0, max(gap-nudge, 0), 0)
 					r.EmojiButton = IconButton(c, Ghost, IconSmile, "Emoji")
@@ -261,9 +285,8 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 					r.GIFButton = IconButton(c, Ghost, IconGIF, "GIFs and stickers")
 					r.GIF = r.GIFButton.Clicked()
 					if st.canSend() {
-						s := controlHeight(c)
-						b := ui.ButtonBase(c).Size(s, s).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
-							Label("Send").Transition(ui.ElementTransition{Duration: DurFast, ExitDuration: DurExit, Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
+						b := ui.ButtonBase(c.Key("send")).Size(control, control).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).
+							Label("Send")
 						bg := p.Accent
 						if b.Pressed() {
 							bg = p.AccentPressed

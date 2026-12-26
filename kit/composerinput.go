@@ -37,6 +37,8 @@ func (st *ComposerState) ensureDoc() {
 		return
 	}
 	if st.Text != st.synced {
+		st.suggestOff = ""
+		st.composing = false
 		st.doc.SetText(rich.NewText(st.Text))
 		n := utf8.RuneCountInString(st.Text)
 		st.doc.SetSelection(n, n)
@@ -52,29 +54,64 @@ func (st *ComposerState) pullDoc() {
 	}
 	if s := st.doc.Text().String(); s != st.synced {
 		st.Text, st.synced = s, s
+		st.suggestOff = ""
 	}
 }
 
-// Complete replaces the text from startRune (a rune offset) to its end —
-// the word being typed — with a suggestion and a space after it, the caret
-// after them: the user goes on typing. A mention is marked with the person
-// it is of, which is what draws its frame and makes it a link when sent.
+// Complete replaces the trailing word with a suggestion.
 func (st *ComposerState) Complete(startRune int, it SuggestItem) {
+	st.CompleteRange(startRune, utf8.RuneCountInString(st.Text), it)
+}
+
+// CompleteRange replaces the text between startRune and endRune with a
+// suggestion and puts the caret after it. A mention is marked to draw its
+// frame and make it a link when sent; it gets a plain space after the frame.
+// For other suggestions, the caller supplies any separator in Insert.
+func (st *ComposerState) CompleteRange(startRune, endRune int, it SuggestItem) {
 	st.ensureDoc()
 	n := st.doc.Text().Len()
 	startRune = max(0, min(startRune, n))
+	endRune = max(startRune, min(endRune, n))
 	mark := rich.Attributes{}
 	if it.ID != "" {
 		mark.Tag = it.ID
 	}
 	end := startRune + utf8.RuneCountInString(it.Insert)
 	st.doc.Edit(func(e *rich.Edit) {
-		e.ReplaceString(startRune, n, it.Insert, mark)
-		e.ReplaceString(end, end, " ", rich.Attributes{}) // plain: typing continues after the frame
-		e.Select(end+1, end+1)
+		e.ReplaceString(startRune, endRune, it.Insert, mark)
+		if it.ID != "" {
+			e.ReplaceString(end, end, " ", rich.Attributes{}) // plain: typing continues after the frame
+			end++
+		}
+		e.Select(end, end)
 	})
 	st.pullDoc()
+	// A custom emoji is inserted as a shortcode, so it would otherwise
+	// immediately offer itself again and take the next Enter too.
+	st.suggestOff = st.Text
 	st.wantFocus = true
+}
+
+// TextBeforeCaret reports the draft up to an unselected caret. With a
+// selection, completion would replace something the user didn't ask to.
+func (st *ComposerState) TextBeforeCaret() (string, bool) {
+	if st.doc == nil || st.Text != st.synced {
+		return st.Text, true // a new or restored draft puts the caret at its end
+	}
+	a, b := st.doc.Selection()
+	if a != b {
+		return "", false
+	}
+	if b == st.doc.Text().Len() {
+		return st.Text, true
+	}
+	for i := range st.Text {
+		if b == 0 {
+			return st.Text[:i], true
+		}
+		b--
+	}
+	return st.Text, true
 }
 
 // Focus gives the field the keyboard focus on the next frame: after Reply
@@ -83,6 +120,13 @@ func (st *ComposerState) Focus() { st.wantFocus = true }
 
 // Focused reports whether the composer's editor has the keyboard.
 func (st *ComposerState) Focused(c *ui.Context) bool { return st.field.Focused(c) }
+
+// EditorMounted reports whether the editor was built in this pass. Call
+// after building the view: state can outlive a closed panel or hidden row.
+func (st *ComposerState) EditorMounted(c *ui.Context) bool { return c.Resolve(st.field).Valid() }
+
+// Composing reports whether the rich editor is showing uncommitted IME text.
+func (st *ComposerState) Composing() bool { return st.composing }
 
 // insertPlain puts plain text at the caret (over the selection).
 func (st *ComposerState) insertPlain(s string) {
@@ -132,7 +176,13 @@ func (st *ComposerState) Draft() string {
 func roomComposerLines(c *ui.Context, size float32, limit int) int {
 	_, height := c.Size()
 	top, _, bottom, _ := c.SafeArea()
-	return max(1, min(limit, int((height-top-bottom)/(4*size*1.45))))
+	available := height - top - bottom
+	if ShortChat(c) {
+		// The editor still scrolls, but can't crowd out a reply banner,
+		// the attachment row and the Send button while typing.
+		return 1
+	}
+	return max(1, min(limit, int(available/(4*size*1.45))))
 }
 
 // composerField is the text field of both composers. size is its font size;
@@ -154,6 +204,22 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 			s.Background, s.Color = frame, p.AccentStrong
 			s.Weight = WeightMedium
 			s.Radius, s.PaddingX, s.PaddingY = RadiusSm, 4, 1
+		},
+		// The pinned rich editor does not expose Element.Composing(). It
+		// includes marked text in the spans for the caret's paragraph only.
+		// Compare lengths without changing what gets drawn or committed.
+		Spans: func(paragraph int, _ rich.ParagraphStyle, spans []ui.Span) []ui.Span {
+			text := st.doc.Text()
+			_, caret := st.doc.Selection()
+			start, end := text.ParagraphRange(caret)
+			if paragraph == text.Slice(0, start).ParagraphCount()-1 {
+				n := 0
+				for _, span := range spans {
+					n += utf8.RuneCountInString(span.Text)
+				}
+				st.composing = n > end-start
+			}
+			return spans
 		},
 		OnKey: func(k ui.Key, mods ui.Modifiers) bool {
 			taken := fieldKey(st, k, mods, touch)
@@ -177,6 +243,25 @@ func composerField(c *ui.Context, st *ComposerState, placeholder string, size fl
 	h := line
 	if ch, ok := st.doc.ContentHeight(); ok {
 		h = min(max(ch, line), line*float32(maxLines))
+	}
+	// MyGo anchors the scroll offset on resize, not the caret line. If the
+	// shrink would hide a visible selection end, bring it back into view.
+	// ScrollBy clamps to the last painted height, so finish on the next
+	// build if the old height prevented scrolling all the way. Do not set
+	// the selection again: that would cancel an active IME composition.
+	if focused := st.Focused(c); focused && (st.keepCaret || h < st.fieldH) {
+		caret, visible := st.doc.CaretRect()
+		keep := st.keepCaret || visible
+		st.keepCaret = keep && h != st.fieldH
+		if keep && caret.H > 0 && caret.H <= h {
+			if caret.Y < 0 {
+				st.doc.ScrollBy(caret.Y)
+			} else if end := caret.Y + caret.H; end > h {
+				st.doc.ScrollBy(end - h)
+			}
+		}
+	} else {
+		st.keepCaret = false
 	}
 	if h != st.fieldH {
 		st.fieldH = h
@@ -213,6 +298,9 @@ func (st *ComposerState) paste() bool {
 // fieldKey is a key pressed in the field. It reports whether the key was
 // taken (the editor then does nothing with it).
 func fieldKey(st *ComposerState, k ui.Key, mods ui.Modifiers, touch bool) bool {
+	if k == ui.KeyEscape && mods == 0 && st.PickerOpen {
+		return false // the picker takes Escape before the layers below it
+	}
 	tk := ui.TextKey{Key: k, Mods: mods}
 	if suggestKey(st, tk) {
 		return true // the suggestions took it

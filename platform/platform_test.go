@@ -33,9 +33,11 @@ func TestMenuBar(t *testing.T) {
 	ran := 0
 	var muted kit.MuteFor = -1
 	m := MenuBar(Actions{
-		QuickSwitcher: func() { ran++ },
-		Mute:          func(d kit.MuteFor) { muted = d },
-		Leave:         func() {},
+		QuickSwitcher:    func() { ran++ },
+		KeyboardHelp:     func() { ran++ },
+		KeyboardHelpKeys: "example chord",
+		Mute:             func(d kit.MuteFor) { muted = d },
+		Leave:            func() {},
 	}, func(fn func()) { fn() })
 	items := m.Items()
 	var labels []string
@@ -46,9 +48,10 @@ func TestMenuBar(t *testing.T) {
 		}
 		labels = append(labels, l)
 	}
-	want := []string{"File", "editMenu", "View", "Room", "windowMenu"}
+	want := []string{"File", "editMenu", "View", "Room", "windowMenu", "Help"}
 	if Current() == MacOS {
-		want = append([]string{"appMenu"}, append(want, "help")...)
+		want[len(want)-1] = "help"
+		want = append([]string{"appMenu"}, want...)
 	}
 	if len(labels) != len(want) {
 		t.Fatalf("menus = %v, want %v", labels, want)
@@ -76,6 +79,14 @@ func TestMenuBar(t *testing.T) {
 	if ran != 1 {
 		t.Error("Quick Switcher did not run")
 	}
+	help := items[len(items)-1].Submenu
+	if len(help) != 1 || help[0].Label != "Keyboard Shortcuts… (example chord)" || help[0].Accelerator != "" {
+		t.Fatalf("Help items = %+v", help)
+	}
+	help[0].Click(help[0], nil)
+	if ran != 2 {
+		t.Error("Keyboard Shortcuts did not run")
+	}
 	// Room → Mute → 2 Hours mutes for two hours.
 	for _, it := range room.Submenu {
 		if it.Label == "Mute" {
@@ -88,6 +99,43 @@ func TestMenuBar(t *testing.T) {
 	}
 	if muted != kit.MuteChoices[1].For {
 		t.Errorf("muted = %v", muted)
+	}
+}
+
+func TestAppManagedMenuHintsDoNotRegisterAccelerators(t *testing.T) {
+	var ran []string
+	action := func(label string) func() { return func() { ran = append(ran, label) } }
+	m := MenuBar(Actions{
+		QuickSwitcher: action("Switcher"), QuickSwitcherKeys: "Custom K",
+		Settings: action("Settings"), SettingsKeys: "Custom ,",
+		NewMessage: action("People"), NewMessageKeys: "Cmd/Ctrl+N",
+	}, func(fn func()) { fn() })
+	for _, tc := range []struct{ name, title string }{
+		{"Switcher", "Quick Switcher (Custom K)"},
+		{"Settings", "Settings (Custom ,)"},
+		{"People", "New Message (Cmd/Ctrl+N)"},
+	} {
+		if tc.name == "Settings" && Current() == MacOS {
+			tc.title = "Settings… (Custom ,)"
+		}
+		var found *mygo.MenuItem
+		for _, top := range m.Items() {
+			for _, it := range top.Submenu {
+				if it.Label == tc.title {
+					found = it
+				}
+			}
+		}
+		if found == nil || found.Accelerator != "" {
+			t.Fatalf("app-managed item %q missing or still claims a native accelerator: %+v", tc.title, found)
+		}
+		found.Click(found, nil)
+		if got := ran[len(ran)-1]; got != tc.name {
+			t.Fatalf("menu click invoked %q, want %q", got, tc.name)
+		}
+	}
+	if len(ran) != 3 {
+		t.Fatalf("want one invocation per click, got %v", ran)
 	}
 }
 

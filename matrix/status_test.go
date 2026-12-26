@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -22,7 +24,7 @@ func TestParseStatus(t *testing.T) {
 		"   ":                   {},
 		"🎧 Focusing on the kit": {Emoji: "🎧", Text: "Focusing on the kit"},
 		"🎧":                     {Emoji: "🎧"},
-		"👩🏽‍💻 coding":             {Emoji: "👩🏽‍💻", Text: "coding"},
+		"👩🏽‍💻 coding":           {Emoji: "👩🏽‍💻", Text: "coding"},
 		"🇩🇪 unterwegs":          {Emoji: "🇩🇪", Text: "unterwegs"},
 		"Out for lunch":         {Text: "Out for lunch"},
 		"5 min away":            {Text: "5 min away"},
@@ -157,22 +159,42 @@ func TestForbiddenContactDoesNotStopReadingPresence(t *testing.T) {
 }
 
 // The user's own status shows at once and goes out as the presence's status
-// message; one with an end time clears itself.
+// message. An end time hides it locally without a destructive server clear.
 func TestSetStatus(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []string
+	var current string
+	var saved storedStatus
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/presence/") {
+			_ = json.NewEncoder(w).Encode(mautrix.RespPresence{Presence: event.PresenceOnline, StatusMsg: current})
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/account_data/"+statusData) {
+			_ = json.NewEncoder(w).Encode(saved)
+			return
+		}
 		b := make([]byte, 512)
 		n, _ := r.Body.Read(b)
-		mu.Lock()
+		if strings.Contains(r.URL.Path, "/presence/") {
+			var req mautrix.ReqPresence
+			_ = json.Unmarshal(b[:n], &req)
+			current = req.StatusMsg
+		} else if strings.HasSuffix(r.URL.Path, "/account_data/"+statusData) {
+			saved = storedStatus{}
+			_ = json.Unmarshal(b[:n], &saved)
+		}
 		bodies = append(bodies, r.Method+" "+r.URL.Path+" "+string(b[:n]))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
 	s, _ := testSynced()
 	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.statusContext = t.Context()
+	next := statusUpdates(t, s)
 
 	s.SetStatus(model.Status{Emoji: "🎧", Text: "Focusing"})
 	if me := s.Me(); me.Status.Emoji != "🎧" {
@@ -204,13 +226,18 @@ func TestSetStatus(t *testing.T) {
 		}
 		return false
 	})
+	next()() // successful save
 
 	s.SetStatus(model.Status{Emoji: "☕", Text: "break", Until: time.Now().Add(150 * time.Millisecond)})
-	waitFor(t, "the status to end", func() bool { return !s.Me().Status.Set(time.Now()) })
-	waitFor(t, "the clearing to go out", func() bool {
-		p := presence()
-		return len(p) >= 3 && !strings.Contains(p[len(p)-1], "break")
-	})
+	for range 3 {
+		next()() // save, expiry timer, and readback
+	}
+	if got := s.Me().Status; got.Text != "break" || got.Set(time.Now()) {
+		t.Fatalf("expired status did not hide locally: %+v", got)
+	}
+	if p := presence(); len(p) != 2 || !strings.Contains(p[1], "☕ break") {
+		t.Fatalf("expiry changed the public status: %v", p)
+	}
 }
 
 func TestStatusWithoutEmojiPublishesPresence(t *testing.T) {
@@ -229,6 +256,8 @@ func TestStatusWithoutEmojiPublishesPresence(t *testing.T) {
 	defer srv.Close()
 	s, _ := testSynced()
 	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.statusContext = t.Context()
+	next := statusUpdates(t, s)
 	s.SetStatus(model.Status{Text: "Heads down"})
 	select {
 	case msg := <-got:
@@ -238,6 +267,7 @@ func TestStatusWithoutEmojiPublishesPresence(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("no presence update")
 	}
+	next()()
 }
 
 func TestClearStatusWinsOverEarlierSave(t *testing.T) {
@@ -276,6 +306,8 @@ func TestClearStatusWinsOverEarlierSave(t *testing.T) {
 	defer release()
 	s, _ := testSynced()
 	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.statusContext = t.Context()
+	next := statusUpdates(t, s)
 	s.SetStatus(model.Status{Text: "Old status"})
 	for range 2 {
 		select {
@@ -310,45 +342,37 @@ waitBeforeRelease:
 	if len(latest) != 2 || latest["presence"] || latest["account data"] {
 		t.Fatalf("an older save restored a cleared status: %v", latest)
 	}
+	next()()
+	next()()
 }
 
 func TestDelayedEmptyPresenceKeepsNewStatusAndExpiry(t *testing.T) {
-	started := make(chan struct{})
-	releasePut := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/presence/") {
-			close(started)
-			<-releasePut
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		old := model.Status{Text: "Old"}
+		server := statusServer{t: t, text: old.Text, data: storedStatusOf(old), writes: make(chan string, 2)}
+		server.hold = func(*http.Request) error { <-release; return nil }
+		s, updates := queuedStatusSource(t, server.do)
+		s.savedStatus = old
+		s.setPresence(s.me.ID, "Me", model.Online, old.Text, 0)
+		want := model.Status{Text: "New", Until: time.Now().Add(time.Hour)}
+		s.SetStatus(want)
+		synctest.Wait()
+		syncedStatusText(s, updates, "")
+		syncedStatusData(t, s, updates, old)
+		whilePending := s.Me().Status
+		close(release)
+		drainStatusUpdates(updates)
+		if got := s.Me().Status; whilePending != want || got != want {
+			t.Fatalf("older blank sync lost new status or expiry: pending=%+v confirmed=%+v", whilePending, got)
 		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	defer close(releasePut)
-	s, _ := testSynced()
-	s.savedStatus = model.Status{Text: "Old"}
-	s.setPresence(s.me.ID, "Me", model.Online, "Old", 0)
-	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
-	want := model.Status{Text: "New", Until: time.Now().Add(time.Hour)}
-	s.SetStatus(want)
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("new status did not reach the server")
-	}
-	s.setPresence(s.me.ID, "Me", model.Online, "", 0)
-	s.onStatusData(t.Context(), &event.Event{Content: event.Content{VeryRaw: json.RawMessage(`{"text":"Old"}`)}})
-	if got := s.Me().Status; got != want {
-		t.Errorf("an older presence update replaced the new status: %+v", got)
-	}
-	s.setPresence(s.me.ID, "Me", model.Online, "New", 0)
-	if got := s.Me().Status; got != want {
-		t.Fatalf("the new status echo lost the selected expiry: %+v", got)
-	}
-	s.setPresence(s.me.ID, "Me", model.Online, "", 0)
-	if s.Me().Status.Set(time.Now()) {
-		t.Fatal("a clear from another client was ignored after the new status was confirmed")
-	}
+		server.text = "" // another client cleared just the public text
+		syncedStatusText(s, updates, "")
+		drainStatusUpdates(updates)
+		if s.Me().Status.Set(time.Now()) || s.savedStatus != want {
+			t.Fatalf("real clear was ignored or changed the private expiry: %+v, saved=%+v", s.Me().Status, s.savedStatus)
+		}
+	})
 }
 
 func TestStartupStatusDoesNotPublishBeforeOwnPresence(t *testing.T) {
@@ -386,9 +410,188 @@ func TestStartupStatusDoesNotPublishBeforeOwnPresence(t *testing.T) {
 	}
 }
 
-// A restart: the server's copy of the user's status has no end time, and may
-// be gone. The saved one brings it back, with its end, and an ended one stays
-// ended.
+func TestEmptyOwnPresenceSyncDoesNotEraseVerifiedStatus(t *testing.T) {
+	const text = "Working across devices"
+	const me = "@me:example.org"
+	reads := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/presence/"+me+"/status"):
+			reads <- struct{}{}
+			_, _ = w.Write([]byte(`{"presence":"online","status_msg":"Working across devices"}`))
+		default:
+			t.Errorf("blank sync caused an unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, me, "token")
+	updates := make(chan func(), 4)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	apply := func() {
+		t.Helper()
+		select {
+		case fn := <-updates:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("status update not published")
+		}
+	}
+	s.onStatusData(t.Context(), &event.Event{Content: event.Content{VeryRaw: json.RawMessage(`{"text":"Working across devices"}`)}})
+	apply()
+	s.onPresence(t.Context(), presenceEvent(me, event.PresenceOnline, text))
+	apply()
+	// A limited room timeline can omit global presence and account data. It
+	// is a gap in that room, not an empty snapshot of the account's status.
+	var limited mautrix.RespSync
+	if err := json.Unmarshal([]byte(`{"next_batch":"later","rooms":{"join":{"!room:example.org":{"timeline":{"limited":true,"prev_batch":"older","events":[]}}}}}`), &limited); err != nil {
+		t.Fatal(err)
+	}
+	syncer := &batchSyncer{DefaultSyncer: mautrix.NewDefaultSyncer(), src: s}
+	syncer.OnEventType(event.EphemeralEventPresence, s.onPresence)
+	syncer.OnEventType(statusType, s.onStatusData)
+	if err := syncer.ProcessResponse(t.Context(), &limited, "earlier"); err != nil {
+		t.Fatal(err)
+	}
+	apply() // connectivity update
+	apply() // the response's model batch
+	if got := s.Me().Status.Text; got != text {
+		t.Fatalf("limited room timeline erased status: %q", got)
+	}
+	s.onPresence(t.Context(), presenceEvent(me, event.PresenceUnavailable, ""))
+	apply()
+	if got := s.Me(); got.Status.Text != text || got.Presence != model.Away {
+		t.Fatalf("delayed sync displayed %q with presence %v; want %q and Away", got.Status.Text, got.Presence, text)
+	}
+	apply() // the authoritative read returns the still-current status
+	select {
+	case <-reads:
+	default:
+		t.Fatal("no authoritative status read")
+	}
+	if got := s.Me().Status.Text; got != text {
+		t.Fatalf("verified status changed to %q", got)
+	}
+}
+
+func TestDelayedStatusCheckCannotOverrideNewerPresence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/presence/@me:example.org/status") {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"presence":"offline"}`))
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	updates := make(chan func(), 4)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	next := func() func() {
+		t.Helper()
+		select {
+		case fn := <-updates:
+			return fn
+		case <-time.After(3 * time.Second):
+			t.Fatal("status update not published")
+			return nil
+		}
+	}
+	s.setPresence(s.me.ID, "Me", model.Online, "Before", 0)
+	s.onPresence(t.Context(), presenceEvent(s.me.ID, event.PresenceOffline, ""))
+	next()()
+	delayed := next()
+	s.onPresence(t.Context(), presenceEvent(s.me.ID, event.PresenceOnline, "After"))
+	next()()
+	delayed()
+	if got := s.Me(); got.Status.Text != "After" || got.Presence != model.Online {
+		t.Fatalf("outdated GET overrode newer sync: %+v", got)
+	}
+}
+
+func TestStartupStatusDataCannotOverrideSyncedExpiry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/account_data/"+statusData) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"text":"Working"}`))
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	s.setPresence(s.me.ID, "Me", model.Online, "Working", 0)
+	updates := make(chan func(), 2)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	s.fetchAccountData(t.Context())
+	if len(updates) != 1 {
+		t.Fatal("expected one queued startup read")
+	}
+	delayed := <-updates
+	until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	raw, err := json.Marshal(storedStatus{Text: "Working", Until: until.UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.onStatusData(t.Context(), &event.Event{Content: event.Content{VeryRaw: raw}})
+	(<-updates)()
+	delayed()
+	if got := s.Me().Status; got.Text != "Working" || !got.Until.Equal(until) {
+		t.Fatalf("outdated account-data GET overrode synced expiry: %+v", got)
+	}
+}
+
+func TestDelayedTextDoesNotRestoreConfirmedClear(t *testing.T) {
+	var response atomic.Value
+	response.Store(`{"presence":"online"}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/presence/@me:example.org/status") {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(response.Load().(string)))
+	}))
+	defer srv.Close()
+	s, _ := testSynced()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:example.org", "token")
+	updates := make(chan func(), 4)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	apply := func() {
+		t.Helper()
+		select {
+		case fn := <-updates:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("status update not published")
+		}
+	}
+	s.setPresence(s.me.ID, "Me", model.Online, "", 0) // authoritative startup read
+	for _, tc := range []struct{ sync, response, want string }{
+		{"Previously cleared", `{"presence":"online"}`, ""},
+		{"Fresh status", `{"presence":"online","status_msg":"Fresh status"}`, "Fresh status"},
+	} {
+		response.Store(tc.response)
+		s.onPresence(t.Context(), presenceEvent(s.me.ID, event.PresenceOnline, tc.sync))
+		apply()
+		if got := s.Me().Status.Text; got != "" {
+			t.Fatalf("unverified text %q appeared after a clear", got)
+		}
+		apply()
+		if got := s.Me().Status.Text; got != tc.want {
+			t.Fatalf("verified text %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// Account data supplies the end time only. It cannot restore a presence
+// status that another Matrix client cleared.
 func TestStatusSurvivesARestart(t *testing.T) {
 	s, _ := testSynced()
 	me := s.me.ID
@@ -404,31 +607,26 @@ func TestStatusSurvivesARestart(t *testing.T) {
 
 	// Cleared from another client while the app runs: the user's choice, kept.
 	s.setPresence(me, "Me", model.Online, "", 0)
-	if s.Me().Status.Set(time.Now()) || s.savedStatus.Text != "" {
+	if s.Me().Status.Set(time.Now()) {
 		t.Fatalf("a status cleared elsewhere came back: %+v", s.Me().Status)
 	}
 
-	// A new run: the server forgot the status (it went offline with the app
-	// closed), so it is put back.
+	// A fresh device cannot distinguish a forgotten status from one cleared
+	// with the app closed. Do not republish either from expiry metadata.
 	s2, _ := testSynced()
 	s2.savedStatus = saved
 	s2.setPresence(me, "Me", model.Online, "", 0)
-	if got := s2.Me().Status; got.Text != "Focusing" || !got.Set(time.Now()) || !got.Until.Equal(tomorrow) {
-		t.Fatalf("a forgotten status was not restored: %+v", got)
+	if got := s2.Me().Status; got.Set(time.Now()) {
+		t.Fatalf("stale account data restored a blank status: %+v", got)
 	}
 
-	// One that ended while the app was closed is not brought back, and the
-	// server's copy of it (no end) is cleared.
-	s.savedStatus = model.Status{Emoji: "☕", Text: "break", Until: time.Now().Add(-time.Minute)}
-	s.me.Status = model.Status{}
-	s.setPresence(me, "Me", model.Online, "", 0)
-	if s.Me().Status.Set(time.Now()) {
-		t.Fatalf("an ended status came back: %+v", s.Me().Status)
-	}
-	s.savedStatus = model.Status{Emoji: "☕", Text: "break", Until: time.Now().Add(-time.Minute)}
-	s.setPresence(me, "Me", model.Online, "☕ break", 0)
-	if s.Me().Status.Set(time.Now()) {
-		t.Fatalf("an ended status stayed: %+v", s.Me().Status)
+	// One that expired while the app was closed is hidden on a fresh
+	// source that observes the matching text without an intervening clear.
+	s3, _ := testSynced()
+	s3.setStatusMetadata(model.Status{Emoji: "☕", Text: "break", Until: time.Now().Add(-time.Minute)})
+	s3.setPresence(me, "Me", model.Online, "☕ break", 0)
+	if got := s3.Me().Status; got.Text != "break" || got.Until.IsZero() || got.Set(time.Now()) {
+		t.Fatalf("an ended status stayed or lost its deadline: %+v", got)
 	}
 
 	// Another status set from another client is the user's choice: left alone.

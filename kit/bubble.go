@@ -161,6 +161,9 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 		}
 	}
 	row.Children(func() {
+		// In a short chat, an incoming message's readers can share the
+		// timestamp column instead of pushing its body above the viewport.
+		readBeside := !b.Out && ShortChat(c)
 		if !b.Out && !b.Direct {
 			// The avatar column: the avatar on the run's first message,
 			// room on the others so the bubbles line up.
@@ -177,7 +180,7 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 				}
 			})
 		}
-		if b.Out && bubbleMeta(c, b) {
+		if b.Out && bubbleMeta(c, b, false) {
 			a.Retry = true
 		}
 		col := ui.Column(c.Key("body:" + b.ID)).Gap(S1).MinWidth(0).Shrink(1).AlignItems(alignFor(b.Out))
@@ -221,12 +224,14 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 			// Under the bubble, at its end: the circles of who has read up to
 			// it, or the hollow circle of a message that is sent (a clock
 			// while it is still going), as in Element X.
-			if b.Out && !b.Failed {
+			if !readBeside {
 				ReadStackOn(c, b.ReadBy, Of(c).Wallpaper)
+			}
+			if b.Out && !b.Failed {
 				statusMark(c, b)
 			}
 		})
-		if !b.Out && bubbleMeta(c, b) {
+		if !b.Out && bubbleMeta(c, b, readBeside) {
 			a.Retry = true
 		}
 	})
@@ -295,7 +300,8 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 						Justify(ui.Start).Label("Go to the message " + q.Sender + " wrote")
 					qb.Children(func() {
 						ui.Box(c).Width(2).Radius(1).Background(colors.Color(p, q.SenderID)).AlignSelf(ui.Stretch)
-						ui.Column(c).Gap(1).MinWidth(0).Children(func() {
+						quoteThumbnail(c, q)
+						ui.Column(c).Gap(1).MinWidth(0).Shrink(1).Children(func() {
 							ui.Row(c).Gap(S1).AlignItems(ui.Center).Children(func() {
 								quoteAvatar(c, q, 14, colors)
 								ui.Text(c, q.Sender).FontSize(SizeSmall).FontWeight(WeightSemibold).TextColor(colors.Color(p, q.SenderID)).SingleLine()
@@ -321,9 +327,9 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 	})
 }
 
-// bubbleMeta is the time beside a bubble, with "Read" over it on the
-// user's own messages, at the bubble's foot.
-func bubbleMeta(c *ui.Context, b BubbleData) (retry bool) {
+// bubbleMeta puts the time, compact incoming readers, or a send failure
+// beside the bubble at its foot.
+func bubbleMeta(c *ui.Context, b BubbleData, readBeside bool) (retry bool) {
 	p := Of(c)
 	ui.Column(c).Gap(0).AlignItems(alignFor(!b.Out)).Shrink(0).Padding(0, 0, 2, 0).Children(func() {
 		switch {
@@ -341,12 +347,23 @@ func bubbleMeta(c *ui.Context, b BubbleData) (retry bool) {
 			}
 			return
 		}
-		if b.Last || len(b.Media) > 0 {
+		stamp := func() {
+			if !b.Last && len(b.Media) == 0 {
+				return
+			}
 			t := b.Time
 			if b.Edited {
 				t = "edited · " + t
 			}
 			ui.Text(c, t).FontSize(SizeCaption - 1).FontFeatures("tnum").TextColor(p.TextMuted).SingleLine()
+		}
+		if readBeside && len(b.ReadBy) != 0 {
+			ui.Row(c.Key("time-and-readers")).Gap(S1).AlignItems(ui.Center).Children(func() {
+				ReadStackOn(c, b.ReadBy, p.Wallpaper)
+				stamp()
+			})
+		} else {
+			stamp()
 		}
 	})
 	return retry
@@ -522,53 +539,60 @@ func PhoneChatHeader(c *ui.Context, h ChatHeader) (a ChatHeaderAction) {
 // text.
 func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors *UserColors) (r ComposerResult) {
 	p := Of(c)
+	short := ShortChat(c)
 	r.RemovedFile, r.Pick = -1, -1
 	ui.Column(c).Shrink(0).Background(p.Wallpaper).Children(func() {
 		editBanner(c, st)
 		r.RemovedFile = fileTray(c, st)
 		r.Pick = suggestPopup(c, st)
 		if q := st.Reply; q != nil {
-			ui.Row(c).Gap(S2).Padding(S2, S3, 0, S4).AlignItems(ui.Center).
-				Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).
-				Children(func() {
-					ui.Box(c).Width(2).Height(28).Radius(1).Background(colors.Color(p, q.SenderID))
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, "Reply to "+q.Sender).FontSize(SizeSmall).FontWeight(WeightSemibold).TextColor(colors.Color(p, q.SenderID)).SingleLine()
-						ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(p.TextMuted).SingleLine()
-					})
-					if IconButton(c, Ghost, IconX, "Cancel reply").Clicked() {
-						st.Reply = nil
-					}
+			banner := ui.Row(c.Key("reply-banner")).Gap(S2).Padding(S2, S3, 0, S4).AlignItems(ui.Center)
+			if short {
+				banner.Padding(0, S3, 0, S4)
+			}
+			banner.Children(func() {
+				ui.Box(c).Width(2).Height(28).Radius(1).Background(colors.Color(p, q.SenderID))
+				quoteThumbnail(c, q)
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, "Reply to "+q.Sender).FontSize(SizeSmall).FontWeight(WeightSemibold).TextColor(colors.Color(p, q.SenderID)).SingleLine()
+					ui.Text(c, q.Body).FontSize(SizeSmall).TextColor(p.TextMuted).SingleLine()
 				})
+				xs := composerTarget(c, controlHeight(c))
+				if IconButton(c, Ghost, IconX, "Cancel reply").Size(xs, xs).Clicked() {
+					st.Reply = nil
+				}
+			})
 		}
 		if st.Voice.Active {
 			voiceRow(c, st, true) // recording: the bar takes the pill's place
 		} else {
-			ui.Row(c.Key("composer-row")).Padding(S2, S2, S2, S2).Gap(S2).AlignItems(ui.End).Children(func() {
+			rowPad, pillHeight, fieldPad := float32(S2), float32(40), float32(10)
+			if short {
+				rowPad, pillHeight = S05, composerTarget(c, 40)
+				fieldPad = max(0, (pillHeight-SizeBodyTouch*1.45-S05)/2)
+			}
+			ui.Row(c.Key("composer-row")).Padding(rowPad, S2).Gap(S2).AlignItems(ui.End).Children(func() {
 				plusMenu(c, roundIcon(c, IconPlus, "Attach or create", ui.Transparent, p.Text), st)
-				pill := ui.Row(c).Grow(1).MinWidth(0).MinHeight(40).PaddingStart(S4).PaddingEnd(S1).Gap(S1).
+				pill := ui.Row(c).Grow(1).MinWidth(0).MinHeight(pillHeight).PaddingStart(S4).PaddingEnd(S1).Gap(S1).
 					Radius(20).Background(p.Raised).AlignItems(ui.End)
 				if !p.Dark {
 					pill.Border(1, p.Border)
 				}
 				pill.Children(func() {
-					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, roomComposerLines(c, SizeBodyTouch, 6), Touch(c)).MarginY(10)
+					composerField(c.Key("composer-input"), st, placeholder, SizeBodyTouch, roomComposerLines(c, SizeBodyTouch, 6), Touch(c)).MarginY(fieldPad)
 					r.EmojiButton = roundIcon(c, IconSmile, "Emoji, GIFs and stickers", ui.Transparent, p.TextMuted)
 					r.GIFButton = r.EmojiButton
 					r.Emoji, r.Unified = r.EmojiButton.Clicked(), true
 				})
-				// Mic, or send once there is text: they swap with a quick
-				// scale, as one button changing its mind.
+				// Swap in one frame so Send never paints at an old (covered) position.
 				if st.canSend() {
 					s := roundIcon(c.Key("send"), IconSend, "Send", p.Accent, p.OnAccent)
-					s.Transition(ui.ElementTransition{Duration: DurFast, ExitDuration: DurExit, Enter: &ui.Motion{Scale: 0.6, Rotate: -30}, Exit: &ui.Motion{Scale: 0.6}})
 					s.KeepFocus() // the keyboard stays up for the next message
 					if s.Clicked() {
 						st.send = true
 					}
 				} else if st.CanRecord {
 					m := roundIcon(c.Key("mic"), IconMic, "Record a voice message", ui.Transparent, p.Text)
-					m.Transition(ui.ElementTransition{Duration: DurFast, ExitDuration: DurExit, Enter: &ui.Motion{Scale: 0.6}, Exit: &ui.Motion{Scale: 0.6}})
 					if m.Clicked() {
 						st.wantMic = true
 					}
@@ -588,7 +612,8 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 
 func roundIcon(c *ui.Context, icon *ui.SVG, label string, bg, fg ui.Color) ui.Element {
 	p := Of(c)
-	b := ui.ButtonBase(c.Key(label)).Size(40, 40).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Label(label).Shrink(0)
+	s := composerTarget(c, 40)
+	b := ui.ButtonBase(c.Key(label)).Size(s, s).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Label(label).Shrink(0)
 	switch {
 	case bg.A > 0 && b.Pressed():
 		bg = p.AccentPressed

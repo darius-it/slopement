@@ -72,6 +72,10 @@ func SheetTitle(c *ui.Context, title string, open *bool) {
 // caught and turned around at any moment. The scrim fades with it. A tap
 // on the scrim or Escape closes it too.
 func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
+	sheet(c, st, title, false, fn)
+}
+
+func sheet(c *ui.Context, st *SheetState, title string, keepAboveInset bool, fn func()) {
 	if st.Open && !st.alive {
 		st.alive, st.fresh = true, true
 	}
@@ -90,7 +94,13 @@ func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
 		// indicator) covers the window's bottom edge: the sheet is an
 		// overlay, so it keeps clear of it itself.
 		top, _, bottom, _ := c.SafeArea()
-		backdrop.Justify(ui.End).AlignItems(ui.Stretch).Padding(top, 0, 0, 0)
+		var belowPanel float32
+		if keepAboveInset {
+			// Large keyboard insets belong outside this sheet's height cap.
+			// Padding the panel itself leaves too little room for its footer.
+			belowPanel, bottom = bottom, 0
+		}
+		backdrop.Justify(ui.End).AlignItems(ui.Stretch).Padding(top, 0, belowPanel, 0)
 		panel.Radius(RadiusLg+4, RadiusLg+4, 0, 0).Background(p.Raised).Padding(0, S4, S6+bottom, S4).Gap(S3).
 			MaxHeightPercent(88).AlignSelf(ui.Stretch).Shadow(0, -8, 32, -12, p.Shadow)
 		grab := ui.Box(c).Height(24).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center).
@@ -182,7 +192,8 @@ func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
 // width; the close button hugs the corner, 12 DIPs in, out of the content's padding
 // (Relume, Grok on Mobbin), so it neither pushes the title nor floats
 // inside the panel.
-func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
+// An optional dismiss predicate can recognize a dialog-specific shortcut.
+func Dialog(c *ui.Context, open *bool, title string, width float32, fn func(), dismiss ...func(ui.Element) bool) {
 	p := Of(c)
 	if width == 0 {
 		width = 400
@@ -195,10 +206,10 @@ func Dialog(c *ui.Context, open *bool, title string, width float32, fn func()) {
 		}
 		fn()
 		closeCorner(c, open)
-	})
+	}, dismiss...)
 }
 
-func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, bottom, left float32, fn func()) {
+func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, bottom, left float32, fn func(), dismiss ...func(ui.Element) bool) {
 	if !*open {
 		return
 	}
@@ -221,6 +232,11 @@ func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, b
 			Left((left - right) / 2).Top((top - bottom) / 2).Modal().Role(role)
 		if backdrop.Clicked() || panel.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
+		}
+		for _, closeWith := range dismiss {
+			if closeWith(panel) {
+				*open = false
+			}
 		}
 		// Consume clicks on empty panel space, as DialogBase does.
 		panel.Clicked()

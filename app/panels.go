@@ -52,6 +52,8 @@ func (a *App) roomPanelDialog(c *ui.Context, r model.Room) {
 	_, h := c.Size()
 	kit.Dialog(c, &a.roomPanelOpen, sidePanelTitle(a.panel), sidePanelWidth(a.panel)+2*kit.S5, func() {
 		ui.Column(c).Height(max(60, min(460, h-120))).Children(func() { a.sidePanelBody(c, r) })
+	}, func(panel ui.Element) bool {
+		return a.panel == panelPins && a.workflowKey(pinsShortcut).closes(c, panel)
 	})
 	if a.panel == panelMembers && a.railProfileRequest != "" {
 		// A modal blocks the anchored editor underneath it. Docked members

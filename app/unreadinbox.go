@@ -11,8 +11,6 @@ import (
 
 const phoneInboxTab = 4
 
-const unreadInboxKey = ui.KeyI
-
 // Desktop state stays separate from the compact tab's selection and scroll.
 type unreadInboxPopupState struct {
 	open     bool
@@ -21,14 +19,9 @@ type unreadInboxPopupState struct {
 	composer string // restore focus to this room on dismissal, if unchanged
 }
 
-func unreadInboxKeys() string {
-	if ui.Cmd == ui.Super {
-		return "⌘I"
-	}
-	return "Ctrl+I"
+func (a *App) unreadInboxHint() string {
+	return "Open unread inbox (" + a.workflowKey(inboxShortcut).label() + ")"
 }
-
-func unreadInboxHint() string { return "Open unread inbox (" + unreadInboxKeys() + ")" }
 
 func (a *App) openUnreadInbox(c *ui.Context) {
 	if a.narrow {
@@ -60,12 +53,13 @@ func (a *App) inboxButton(c *ui.Context) {
 	count := a.inboxCount()
 	label := "Open unread inbox"
 	if !a.narrow {
-		label = unreadInboxHint()
+		label = a.unreadInboxHint()
 	}
 	b := kit.IconButton(c.Key("unread-inbox"), kit.Ghost, kit.IconInbox, label).
 		Label("Open unread inbox").Description(count.markerDescription())
 	if !a.narrow {
-		b.KeyShortcuts(ui.Cmd, unreadInboxKey)
+		a.workflowKey(inboxShortcut).access(b)
+		inboxAlias.access(b)
 	}
 	if count.unread > 0 || count.mentions > 0 || count.marked {
 		b.Children(func() {
@@ -141,7 +135,7 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 	p := kit.Of(c)
 	_, h := c.Size()
 	ui.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
-		if !st.open || panel.OverlayShortcut(ui.Cmd, unreadInboxKey) || panel.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyO) {
+		if !st.open || a.workflowKey(inboxShortcut).closes(c, panel) || inboxAlias.closes(c, panel) {
 			st.open = false
 			return
 		}
@@ -153,7 +147,7 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 		ui.Row(c).Height(header).Shrink(0).PaddingX(kit.S4).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, kit.IconInbox).Size(18, 18).TextColor(p.TextMuted)
 			ui.Text(c, "Unread chats and rooms").Grow(1).FontSize(kit.SizeLabel).FontWeight(kit.WeightSemibold).TextColor(p.Text)
-			kit.Kbd(c, unreadInboxKeys())
+			kit.Kbd(c, a.workflowKey(inboxShortcut).label())
 			if kit.IconButton(c, kit.Ghost, kit.IconX, "Close unread inbox").Clicked() {
 				st.open = false
 			}

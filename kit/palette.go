@@ -108,7 +108,7 @@ func (st *SwitcherState) rank(items []SwitcherItem) {
 // open or close animation: it is used too often for one to be anything
 // but a delay. It reports the item chosen, or that messages should be
 // searched for the query.
-func Switcher(c *ui.Context, st *SwitcherState, items []SwitcherItem, colors *UserColors) (chosen *SwitcherItem, searchMessages bool) {
+func Switcher(c *ui.Context, st *SwitcherState, items []SwitcherItem, colors *UserColors, dismiss ...func(ui.Element) bool) (chosen *SwitcherItem, searchMessages bool) {
 	if !st.Open {
 		return nil, false
 	}
@@ -122,7 +122,8 @@ func Switcher(c *ui.Context, st *SwitcherState, items []SwitcherItem, colors *Us
 		st.sel = max(0, n-1)
 	}
 	compact := Compact(c)
-	ui.DialogBase(c, &st.Open, func(backdrop, panel ui.Element) {
+	// Keep the dialog's identity independent of tooltips under the pointer.
+	ui.DialogBase(c.Key("quick-switcher"), &st.Open, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.Scrim.Alpha(0.18)).Justify(ui.Start).PaddingX(S3)
 		if compact {
 			backdrop.Padding(S3)
@@ -137,6 +138,11 @@ func Switcher(c *ui.Context, st *SwitcherState, items []SwitcherItem, colors *Us
 			ui.Icon(c, IconSearch).Size(18, 18).TextColor(p.TextMuted)
 			in := ui.TextInputBase(c, &st.Query).Grow(1).Placeholder("Jump to a room or person…").
 				PlaceholderColor(p.TextMuted).FontSize(SizeLabel + 1).Label("Jump to").AutoFocus()
+			for _, closeWith := range dismiss {
+				if closeWith(panel) && !in.Composing() {
+					st.Open = false
+				}
+			}
 			if in.Changed() {
 				st.sel = 0
 			}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,16 +132,23 @@ func (a *App) addPaths(room string, paths []string) {
 	}()
 }
 
+// waitingFile binds upload bytes to a chip even while the original draft's
+// chips are hidden during a message edit.
+type waitingFile struct {
+	id int
+	model.File
+}
+
 // addFile puts a file in the room's composer, to go with the next message.
 func (a *App) addFile(room string, f model.File) {
 	if why := a.tooLarge(f.Name, int64(len(f.Data))); why != "" {
 		a.toast = why // pasted or dropped: turned away here, not after an upload
 		return
 	}
-	a.files[room] = append(a.files[room], f)
 	st := a.draft(room)
 	a.fileSeq++
 	cf := kit.ComposerFile{Name: f.Name, Size: sizeLabel(len(f.Data)), ID: a.fileSeq, Image: isPicture(f)}
+	a.files[room] = append(a.files[room], waitingFile{id: cf.ID, File: f})
 	st.Files = append(st.Files, cf)
 	if cf.Image {
 		a.thumbnail(room, cf.ID, f.Data)
@@ -181,25 +189,19 @@ func (a *App) thumbnail(room string, id int, data []byte) {
 		if err != nil || bmp == nil {
 			return
 		}
-		runUI(func() {
-			st := a.draft(room)
-			for i := range st.Files {
-				if st.Files[i].ID == id {
-					st.Files[i].Thumb = bmp
-				}
-			}
-		})
+		runUI(func() { a.draft(room).SetFileThumbnail(id, bmp) })
 	}()
 }
 
-// removeFile takes the i-th waiting file out.
-func (a *App) removeFile(room string, i int) {
-	fs, st := a.files[room], a.draft(room)
-	if i < 0 || i >= len(fs) || i >= len(st.Files) {
+// removeFile takes out a visible chip and its own upload payload.
+func (a *App) removeFile(room string, id int) {
+	st := a.draft(room)
+	i := slices.IndexFunc(st.Files, func(f kit.ComposerFile) bool { return f.ID == id })
+	if i == -1 {
 		return
 	}
-	a.files[room] = append(fs[:i:i], fs[i+1:]...)
-	st.Files = append(st.Files[:i:i], st.Files[i+1:]...)
+	st.Files = slices.Delete(st.Files, i, i+1)
+	a.files[room] = slices.DeleteFunc(a.files[room], func(f waitingFile) bool { return f.id == id })
 }
 
 // pasteStep is the paste shortcut pressed in the composer: a picture or
@@ -238,7 +240,7 @@ func (a *App) sendFiles(room string, reply string) bool {
 			if i == 0 {
 				r = reply
 			}
-			up.SendFile(room, f, r)
+			up.SendFile(room, f.File, r)
 		}
 	}
 	delete(a.files, room)

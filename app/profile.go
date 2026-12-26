@@ -28,21 +28,27 @@ func (a *App) profileDone(ok string) func(err string) {
 }
 
 // pickPicture opens the file dialog for a picture, off the view, and calls
-// then (on the UI thread) with the file chosen.
-func (a *App) pickPicture(title string, then func(model.File)) {
-	if a.pickFileFn != nil {
-		a.pickFileFn(title, "", func(path string) { a.readPicture(path, func(f func()) { f() }, then) })
+// then (on the UI thread) with the file chosen. finished, if supplied, runs
+// as soon as the dialog returns, even when it is canceled or cannot open.
+func (a *App) pickPicture(title string, then func(model.File), finished func()) {
+	win, runUI, open := a.win, a.runUI, a.openPictureFn
+	if runUI == nil || win == nil && open == nil {
+		if finished != nil {
+			finished()
+		}
 		return
 	}
-	if a.win == nil || a.runUI == nil {
-		return
+	if open == nil {
+		open = mygo.Dialog.Open
 	}
-	win, runUI := a.win, a.runUI
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		paths, err := open(mygo.OpenDialogOptions{
 			Parent: win, Title: title, ButtonLabel: "Use picture",
 			Filters: []mygo.FileFilter{{Name: "Pictures", Extensions: []string{"png", "jpg", "jpeg", "gif", "webp"}}},
 		})
+		if finished != nil {
+			runUI(finished)
+		}
 		if err != nil || len(paths) == 0 {
 			return
 		}
@@ -66,16 +72,19 @@ func (a *App) readPicture(path string, runUI func(func()), then func(model.File)
 }
 
 // pickAvatar chooses a new profile picture and sets it.
-func (a *App) pickAvatar() {
+func (a *App) pickAvatar(finished func()) {
 	prof, ok := a.src.(model.Profile)
 	if !ok {
+		if finished != nil {
+			finished()
+		}
 		a.toast = "This account can't change its picture here"
 		return
 	}
 	a.pickPicture("Choose a profile picture", func(f model.File) {
 		a.toast = "Setting your picture…"
 		prof.SetAvatar(f, a.profileDone("Profile picture changed"))
-	})
+	}, finished)
 }
 
 // removeAvatar takes the profile picture away.

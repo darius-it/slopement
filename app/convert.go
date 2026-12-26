@@ -509,7 +509,10 @@ func (a *App) quote(room, id string) *kit.Quote {
 	for _, ev := range a.src.Timeline(room) {
 		if ev.ID == id {
 			p, _ := a.person(ev.Sender)
-			return &kit.Quote{Sender: p.Name, SenderID: p.ID, Body: format.Plain(a.doc(ev)), ID: id, Avatar: a.avatar(p, 16)}
+			doc := a.doc(ev)
+			q := &kit.Quote{Sender: p.Name, SenderID: p.ID, Body: format.Plain(doc), ID: id, Avatar: a.avatar(p, 16)}
+			a.quotePicture(q, ev, doc)
+			return q
 		}
 	}
 	return nil

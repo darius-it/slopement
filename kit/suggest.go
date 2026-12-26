@@ -30,10 +30,17 @@ func suggestPopup(c *ui.Context, st *ComposerState) (pick int) {
 	if st.sel >= len(st.Suggest) {
 		st.sel = len(st.Suggest) - 1
 	}
-	ui.Column(c.Key("suggest")).Role(ui.RoleListBox).Label("Suggestions").
+	list := ui.Column(c.Key("suggest")).Role(ui.RoleListBox).Label("Suggestions").
 		Attach(ui.AnchorTopLeft, ui.AnchorBottomLeft).Top(-S1).MinWidth(260).MaxWidth(420).
-		Padding(S1).Gap(1).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).
-		Shadow(0, 4, 12, -4, p.Shadow).Children(func() {
+		Padding(S1).Gap(1).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).Shadow(0, 4, 12, -4, p.Shadow)
+	// The list can stay visible after the full picker restores focus to its
+	// trigger, not the editor. Give it Escape without moving that focus.
+	if !st.PickerOpen && !st.Focused(c) && list.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
+		st.suggestOff, st.Suggest = st.Text, nil
+		c.Invalidate()
+		return
+	}
+	list.Children(func() {
 		for i, it := range st.Suggest {
 			// Options, not buttons: they are not focusable, so pressing one
 			// never takes the keyboard focus off the field being typed in.
@@ -98,10 +105,10 @@ func suggestKey(st *ComposerState, k ui.TextKey) bool {
 		return true
 	case ui.KeyTab, ui.KeyEnter:
 		if st.OnPick != nil && st.sel < len(st.Suggest) {
-			st.OnPick(st.Suggest[st.sel])
+			st.OnPick(st.Suggest[st.sel], k.Key)
 			st.Suggest, st.sel = nil, 0
 		} else {
-			st.wantPick = true
+			st.pickKey = k.Key
 		}
 		return true
 	case ui.KeyEscape:

@@ -20,53 +20,116 @@ type ComposerFile struct {
 	ID int
 }
 
+// SetFileThumbnail updates the chip wherever it is, including in the draft
+// set aside by an edit while the thumbnail was decoding.
+func (st *ComposerState) SetFileThumbnail(id int, thumb ui.ImageSource) {
+	update := func(files []ComposerFile) {
+		for i := range files {
+			if files[i].ID == id {
+				files[i].Thumb = thumb
+				return
+			}
+		}
+	}
+	update(st.Files)
+	if st.stash != nil {
+		update(st.stash.files)
+	}
+}
+
 // thumbSide is the side of a waiting picture's thumbnail.
 const thumbSide = 72
 
+// ShortChat reports when the room needs to give its composer priority over
+// extra space and accessories. Size includes the keyboard and system bars.
+func ShortChat(c *ui.Context) bool {
+	_, height := c.Size()
+	top, _, bottom, _ := c.SafeArea()
+	if bar := c.TitleBar(); bar.Height > 0 || bar.Bottom > 0 {
+		height -= max(S8, bar.Height)
+	}
+	return height-top-bottom <= 8*TouchTarget
+}
+
+// composerTarget keeps the actual hit area at least TouchTarget window DIPs
+// even when the user has zoomed the interface out.
+func composerTarget(c *ui.Context, normal float32) float32 {
+	if Touch(c) {
+		minimum := TouchTarget / c.Zoom()
+		if ShortChat(c) {
+			return minimum
+		}
+		return max(normal, minimum)
+	}
+	return normal
+}
+
 // fileTray shows the files waiting to be sent, above the text field, and
-// returns the one whose ✕ was pressed (-1: none). Nothing without files.
+// returns the ID of the one whose ✕ was pressed (-1: none).
 func fileTray(c *ui.Context, st *ComposerState) (removed int) {
 	removed = -1
 	if len(st.Files) == 0 {
 		return
 	}
 	p := Of(c)
-	ui.Row(c.Key("files")).Wrap().Gap(S1).Padding(S2, S2, 0, S2).Children(func() {
-		for i, f := range st.Files {
+	short := ShortChat(c)
+	padTop, chipPad := float32(S2), float32(S1)
+	if short {
+		padTop, chipPad = S05, 0
+	}
+	// A row can receive any number of files in the same frame as a resize.
+	// Scroll instead of wrapping, so its height never depends on their count
+	// or on a width measured in a previous frame.
+	ui.ScrollHorizontal(c.Key("files")).MinWidth(0).
+		Gap(S1).Padding(padTop, S2, 0, S2).Shrink(0).Children(func() {
+		for _, f := range st.Files {
 			if f.Image {
 				// A picture shows as itself, with the ✕ on its corner and its
 				// name for the pointer and the screen reader.
-				tile := ui.Box(c.Key("file:"+strconv.Itoa(f.ID))).Size(thumbSide, thumbSide).Radius(RadiusSm + 2).Clip().
-					Background(p.BgInset).Border(1, p.Border).Tooltip(f.Name + " · " + f.Size).Label(f.Name)
-				tile.Children(func() {
-					if f.Thumb != nil {
-						ui.Image(c, f.Thumb).Fill().Fit(ui.Cover)
-					}
-					side := rowHeightFor(c, 22)
+				side := composerTarget(c, 22)
+				thumb, inset := max(thumbSide, side+S15), float32(3)
+				if short {
+					thumb, inset = composerTarget(c, TouchTarget), 0
+				}
+				ui.Box(c.Key("file:"+strconv.Itoa(f.ID))).Size(thumb, thumb).Shrink(0).
+					Tooltip(f.Name + " · " + f.Size).Label(f.Name).Children(func() {
+					// Round the picture, not the hit area: a clipped border insets
+					// its children and would trim the full-size Remove target.
+					ui.Box(c).Fill().Radius(RadiusSm+2).Background(p.BgInset).Border(1, p.Border).Clip().Children(func() {
+						if f.Thumb != nil {
+							ui.Image(c, f.Thumb).Fill().Fit(ui.Cover)
+						}
+					})
 					x := ui.ButtonBase(c).Size(side, side).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).
-						Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(3).Left(-3).Background(ui.RGBA(10, 8, 20, 0.6)).
-						Label("Remove " + f.Name)
+						Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(inset).Left(-inset).Label("Remove " + f.Name)
 					Pressable(x)
-					x.Children(func() { ui.Icon(c, IconX).Size(12, 12).TextColor(ui.Hex("#FFFFFF")) })
+					x.Children(func() {
+						mark := ui.Box(c).Size(S6, S6).Radius(RadiusFull).Background(ui.RGBA(10, 8, 20, 0.6)).
+							AlignItems(ui.Center).Justify(ui.Center)
+						if short {
+							mark.Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(S05).Left(-S05)
+						}
+						mark.Children(func() { ui.Icon(c, IconX).Size(12, 12).TextColor(ui.Hex("#FFFFFF")) })
+					})
 					if x.Clicked() {
-						removed = i
+						removed = f.ID
 					}
 				})
 				continue
 			}
-			ui.Row(c.Key("file:"+f.Name)).Gap(S1).Padding(S1, S1, S1, S2).Radius(RadiusSm+2).Background(p.Raised).
+			ui.Row(c.Key("file:"+strconv.Itoa(f.ID))).Gap(S1).Padding(chipPad, S1, chipPad, S2).Radius(RadiusSm+2).Background(p.Raised).Shrink(0).
 				Border(1, p.Border).AlignItems(ui.Center).MaxWidth(280).Children(func() {
 				ui.Icon(c, IconPaperclip).Size(14, 14).TextColor(p.TextMuted)
 				ui.Text(c, f.Name).FontSize(SizeSmall).SingleLine().Shrink(1).MinWidth(0)
 				ui.Text(c, f.Size).FontSize(SizeCaption).TextColor(p.TextFaint).SingleLine().Shrink(0)
-				side := rowHeightFor(c, 20) // a finger's target on a touch screen
+				side := composerTarget(c, 20)
 				x := ui.ButtonBase(c).Size(side, side).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).Label("Remove " + f.Name)
 				if x.Hovered() {
 					x.Background(p.Hover)
 				}
 				x.Children(func() { ui.Icon(c, IconX).Size(12, 12).TextColor(p.TextMuted) })
 				if x.Clicked() {
-					removed = i
+					removed = f.ID
 				}
 			})
 		}
@@ -81,12 +144,16 @@ func editBanner(c *ui.Context, st *ComposerState) {
 		return
 	}
 	p := Of(c)
-	ui.Row(c.Key("editing")).Gap(S2).Padding(S2, S2, 0, S3).AlignItems(ui.Center).
-		Transition(ui.ElementTransition{Duration: DurFast, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}).
+	padTop := float32(S2)
+	if ShortChat(c) {
+		padTop = 0
+	}
+	ui.Row(c.Key("editing")).Gap(S2).Padding(padTop, S2, 0, S3).AlignItems(ui.Center).
 		Children(func() {
 			ui.Icon(c, IconPencil).Size(14, 14).TextColor(p.AccentStrong)
 			ui.Text(c, "Editing message").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted).Grow(1).SingleLine()
-			x := ui.ButtonBase(c).Size(22, 22).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).Label("Cancel editing")
+			side := composerTarget(c, 22)
+			x := ui.ButtonBase(c).Size(side, side).Radius(RadiusSm).AlignItems(ui.Center).Justify(ui.Center).Label("Cancel editing")
 			if x.Hovered() {
 				x.Background(p.Hover)
 			}

@@ -115,8 +115,8 @@ func (a *App) searchDeeper(c *ui.Context, q model.SearchQuery) {
 			if st.crawled {
 				label = "Search even further back"
 			}
-			ui.Text(c, "Encrypted chats are searched in the messages loaded here.").FontSize(kit.SizeSmall).TextColor(p.TextFaint).Grow(1)
-			if kit.Button(c, kit.Secondary, label, nil).Height(28).Clicked() {
+			ui.Text(c, "Encrypted chats are searched in the messages loaded here.").FontSize(kit.SizeSmall).TextColor(p.TextMuted).Grow(1)
+			if kit.Button(c, kit.Secondary, label, nil).Clicked() {
 				a.searchFurther(q)
 			}
 		}
@@ -180,14 +180,15 @@ func (a *App) searchView(c *ui.Context, back bool) {
 				a.view = viewRoom
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus()
+				a.shortcutTextField(kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus())
 			})
 			if !back && kit.IconButton(c, kit.Ghost, kit.IconX, "Close search").Clicked() {
 				a.view = viewRoom
 			}
 		})
-		// The filters that are easier to press than to type.
-		ui.ScrollHorizontal(c.Key("filters")).Scrollbars(false).Gap(kit.S1).Padding(kit.S2, kit.S3, kit.S1, kit.S3).Shrink(0).Children(func() {
+		// Wrap on narrow screens so every filter is visible without relying
+		// on discovering an unlabelled horizontal swipe.
+		ui.Row(c.Key("filters")).Wrap().Gap(kit.S1).Padding(kit.S2, kit.S3, kit.S1, kit.S3).Shrink(0).Children(func() {
 			for _, kind := range []string{"image", "gif", "video", "file", "link"} {
 				if kit.Chip(c.Key("has:"+kind), strings.ToUpper(kind[:1])+kind[1:], q.HasKind(kind)).Clicked() {
 					st.Text = q.Toggle(kind).Text()
@@ -228,8 +229,8 @@ func (a *App) searchHelp(c *ui.Context) {
 				ui.Text(c, row[1]).FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 			})
 		}
-		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. ⌘F finds within the open chat.").
-			FontSize(kit.SizeSmall).TextColor(p.TextFaint)
+		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. "+a.workflowKey(findShortcut).label()+" finds within the open chat.").
+			FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 	})
 }
 
@@ -272,7 +273,7 @@ func (a *App) searchResults(c *ui.Context, q model.SearchQuery) {
 	}
 	switch {
 	case !st.Final:
-		ui.Text(c, "Asking your homeserver too…").FontSize(kit.SizeSmall).TextColor(p.TextFaint).Padding(kit.S2)
+		ui.Text(c, "Asking your homeserver too…").FontSize(kit.SizeSmall).TextColor(p.TextMuted).Padding(kit.S2)
 	case st.Err != "":
 		ui.Text(c, st.Err).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Padding(kit.S2)
 	}
@@ -293,7 +294,7 @@ func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, sender.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightSemibold).TextColor(a.colors.Color(p, h.Sender)).SingleLine()
-				ui.Text(c, timeLabel(h.Time, a.now)).FontSize(kit.SizeCaption).TextColor(p.TextFaint).SingleLine().
+				ui.Text(c, timeLabel(h.Time, a.now)).FontSize(kit.SizeCaption).TextColor(p.TextMuted).SingleLine().
 					Tooltip(fullTime(h.Time, a.now))
 			})
 			spans := []ui.Span{}

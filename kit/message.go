@@ -23,6 +23,9 @@ type Quote struct {
 	Sender, SenderID, Body string
 	// Avatar is the sender's picture, shown small beside their name.
 	Avatar AvatarSpec
+	// Thumbnail is a still, never an independently playable or clickable tile.
+	Thumbnail  ui.ImageSource
+	MediaLabel string
 	// ID is the event replied to: pressing the quote asks to go there
 	// (MessageAction.JumpTo).
 	ID string
@@ -583,6 +586,7 @@ func ReplyQuote(c *ui.Context, q *Quote, colors *UserColors) ui.Element {
 	}
 	b.Children(func() {
 		ui.Box(c).Width(3).Radius(1.5).Background(sender).Shrink(0)
+		quoteThumbnail(c, q)
 		ui.Column(c).Gap(S05).MinWidth(0).Shrink(1).Children(func() {
 			ui.Row(c).Gap(S15).AlignItems(ui.Center).Children(func() {
 				quoteAvatar(c, q, 16, colors)
@@ -592,6 +596,23 @@ func ReplyQuote(c *ui.Context, q *Quote, colors *UserColors) ui.Element {
 		})
 	})
 	return b
+}
+
+func quoteThumbnail(c *ui.Context, q *Quote) {
+	if q.MediaLabel == "" {
+		return
+	}
+	const side = S4 * 2
+	if q.Thumbnail != nil {
+		ui.Image(c, q.Thumbnail).Size(side, side).Fit(ui.Cover).Radius(RadiusSm).
+			AlignSelf(ui.Center).Shrink(0).Label("Quoted " + q.MediaLabel)
+		return
+	}
+	p := Of(c)
+	ui.Box(c).Size(side, side).Radius(RadiusSm).Background(p.BgInset).
+		AlignSelf(ui.Center).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Icon(c, IconImage).Size(S4, S4).TextColor(p.TextMuted)
+	})
 }
 
 // quoteAvatar is the small picture of who a reply quotes, by their name:

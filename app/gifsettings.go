@@ -118,7 +118,7 @@ func (a *App) klipyGroup(c *ui.Context) {
 			if a.pick.KlipyKey() != "" {
 				hint = "A key is saved. Paste a new one to replace it"
 			}
-			kit.PasswordField(c.Key("klipy-key"), &a.klipyDraft, "Your KLIPY key", hint)
+			a.shortcutTextField(kit.PasswordField(c.Key("klipy-key"), &a.klipyDraft, "Your KLIPY key", hint))
 			ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
 				changed := strings.TrimSpace(a.klipyDraft) != ""
 				if kit.Button(c, kit.Primary, "Save", nil).Disabled(!changed).Clicked() {

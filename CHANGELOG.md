@@ -8,6 +8,27 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Added
+- On desktop, use Vim-style shortcuts to move between the chat list, timeline and message field, or visit unread chats. See Help → Keyboard Shortcuts for the active bindings, and Settings → Keyboard shortcuts to change or reset them.
+- Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
+
+### Changed
+- Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
+
+### Fixed
+- Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
+- Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
+- Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.
+- Wide pictures show in full in the chat, with an Open image action to view them larger.
+- The Rail profile popup closes when you move keyboard focus elsewhere, but stays open while you use its controls, submenus or picture chooser.
+- Send, cancel, and attachment removal stay reachable in short chats when the keyboard opens. Attachments scroll in one row, and removing a file while editing no longer removes a different file from your draft.
+- Quick Switcher closes on the first Escape, shortcut, or click outside it, even when a tooltip is under the pointer.
+- Delayed updates no longer replace a custom status you just saved or text confirmed after a clear. Signing in on another device no longer republishes a status you already cleared. If a save loses its reply, the app checks what the server kept.
+- If a later status edit and the server check both fail, the app keeps the last confirmed status. After this session confirms a clear, it shows new status text without assuming a deadline set on another device.
+- Expired custom statuses are hidden on your device. Use Clear to remove the public status: automatic clearing could overwrite another device's newer status.
+- A new custom status no longer disappears because it inherited the previous status's expired timer.
+- Editing only a private nickname or note keeps the other field already saved on another device. Temporary connection or sign-in hiccups before sending no longer discard the edit, and an invalid server reply cannot replace your saved notes.
+
 ## v0.4.1-alpha.1
 
 ### Changed

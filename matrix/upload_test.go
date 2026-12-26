@@ -68,11 +68,13 @@ func TestSendFileToPlainRoom(t *testing.T) {
 	cli, _ := mautrix.NewClient(srv.URL, "@me:example.org", "token")
 	s.cli = cli
 	r := s.roomOf("!a")
-	data := pngBytes(4, 3)
+	// A pasted panorama must keep its dimensions in both the local echo
+	// and the Matrix message, rather than taking the composer's tile size.
+	data := pngBytes(2048, 128)
 
 	s.SendFile("!a", model.File{Name: "pic.png", Data: data}, "")
 	if len(r.events) != 1 || !r.events[0].Pending || r.events[0].Kind != model.EventMedia ||
-		r.events[0].Media[0].W != 4 || r.events[0].Media[0].H != 3 || len(r.events[0].Media[0].Local) == 0 {
+		r.events[0].Media[0].W != 2048 || r.events[0].Media[0].H != 128 || len(r.events[0].Media[0].Local) == 0 {
 		t.Fatalf("not shown at once as a pending picture: %+v", r.events)
 	}
 	waitFor(t, "the message to settle", func() bool { return len(r.events) == 1 && r.events[0].ID == "$sent" })
@@ -86,7 +88,7 @@ func TestSendFileToPlainRoom(t *testing.T) {
 	msg := fake.message()
 	info, _ := msg["info"].(map[string]any)
 	if msg["msgtype"] != "m.image" || msg["url"] != "mxc://example.org/uploaded" || msg["body"] != "pic.png" ||
-		info["w"] != float64(4) || info["h"] != float64(3) || msg["file"] != nil {
+		info["w"] != float64(2048) || info["h"] != float64(128) || msg["file"] != nil {
 		t.Fatalf("message = %v", msg)
 	}
 }

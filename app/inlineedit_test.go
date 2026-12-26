@@ -26,11 +26,11 @@ func TestEditInPlaceKeepsTheDraft(t *testing.T) {
 		t.Fatal("no edit box in the timeline")
 	}
 	snap(t, "inline-edit", tt)
-	tt.Type("!")
+	tt.Type(" :grinning_face:")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, "$mine", "tyop!"} {
+	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, "$mine", "tyop :grinning_face:"} {
 		t.Fatalf("edits = %v", src.edits)
 	}
 	if got := a.draft(room.ID).Text; got != "half a new message" || a.edit != nil {

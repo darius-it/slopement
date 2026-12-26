@@ -91,6 +91,7 @@ func (a *App) threadPanel(c *ui.Context, r model.Room) {
 			box.Children(func() {
 				in = ui.TextInputBase(c.Key("thread-in"), &th.Draft).Grow(1).Placeholder("Reply in thread").
 					PlaceholderColor(p.TextMuted).Label("Reply in thread").FontSize(kit.SizeBody)
+				a.shortcutTextField(in)
 			})
 			send := kit.IconButton(c, kit.Primary, kit.IconSend, "Send reply").Clicked()
 			if (send || in.Submitted()) && strings.TrimSpace(th.Draft) != "" {

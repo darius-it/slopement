@@ -34,6 +34,7 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 
 	s := NewSource(&Session{UserID: cli.UserID, DeviceID: cli.DeviceID})
 	s.cli, s.acc, s.cache = cli, acc, acc.Cache
+	s.noteSync.ctx = ctx
 
 	// The stores: the room state the crypto machine trusts, and the sync
 	// token — which the room cache owns: it resumes from it with the rooms
@@ -228,6 +229,8 @@ func (s *Source) Start(ctx context.Context) {
 		return
 	}
 	s.started = true
+	s.statusContext = ctx
+	s.startPersonNotes(ctx)
 	go s.fetchMe(ctx)
 	go s.watchConnection(ctx)
 	go s.fetchUploadLimit(ctx)
@@ -812,7 +815,13 @@ func (s *Source) onPresence(ctx context.Context, evt *event.Event) {
 	}
 	who := evt.Sender.String()
 	presence, msg, name, ago := presenceOf(c.Presence), c.StatusMessage, nameFor(c.Displayname, who), c.LastActiveAgo
-	s.post(func() { s.setPresence(who, name, presence, msg, ago) })
+	s.post(func() {
+		if who == s.me.ID {
+			s.observeOwnPresence(ctx, presence, msg)
+			return
+		}
+		s.setPresence(who, name, presence, msg, ago)
+	})
 }
 
 // onDirect is the m.direct map: which rooms are DMs, with whom.

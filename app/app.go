@@ -65,7 +65,12 @@ type App struct {
 	settings  string
 	lastRooms []string // most recent first, for the switcher
 
-	roomPanelOpen bool // stable identity for the desktop overlay, derived from panel
+	roomPanelOpen         bool // stable identity for the desktop overlay, derived from panel
+	chatPane              ui.Handle
+	keyboardHelp          bool
+	workflowKeys          map[string]string // local overrides for configurable app shortcuts
+	workflowCapture       ui.Handle
+	shortcutTextComposing bool // focused non-modal built-in text field has preedit this pass
 
 	// Per-room.
 	drafts   map[string]*kit.ComposerState
@@ -92,6 +97,7 @@ type App struct {
 	stateWritten chan struct{}
 	// Tests' file dialogs (dialogs.go), and the key storage dialog (keys.go).
 	pickFileFn       func(title, ext string, done func(path string))
+	openPictureFn    func(mygo.OpenDialogOptions) ([]string, error)
 	saveFileFn       func(title, name string, done func(path string))
 	saveCopyFn       func(path, name string) (string, error) // a phone's picker (download.go)
 	keys             keysDialog
@@ -142,7 +148,7 @@ type App struct {
 	focusRoom        string                   // a room just opened: its composer takes the focus (room.go)
 	klipyDraft       string                   // the KLIPY key being typed (gifsettings.go)
 	gifFolders       []string                 // folders of pictures the GIF picker also offers (gifsettings.go)
-	files            map[string][]model.File  // per room, waiting in the composer (files.go)
+	files            map[string][]waitingFile // per room, waiting in the composer (files.go)
 	previews         map[string]*previewState // link previews by URL (previews.go)
 	noPreview        map[string]bool          // messages whose preview the user dismissed
 	msgPop           msgPopState              // phones: a message's menu, over the blurred chat (msgmenu.go)
@@ -170,6 +176,7 @@ type App struct {
 	stillOrder   []string
 	stillBusy    map[string]bool
 	tenorPosters map[string]*ui.Bitmap // first frames for cached Tenor players; evicted with them
+	quoteThumbs  quoteThumbCache       // small, non-animated reply thumbnails
 	// Maps of shared places, by place and size (maps.go): drawn from OpenStreetMap's
 	// tiles when the user allowed it, bounded, oldest out.
 	maps      map[string]*ui.Bitmap
@@ -210,6 +217,7 @@ type App struct {
 
 	railProfileMounted bool   // the unified anchor was built in the current pass
 	railProfileRequest string // self ID for the anchor to consume on its next build
+	railPicture        *railPictureChooser
 
 	// The accounts of this device (nil on the mock) and the removal being
 	// confirmed.
@@ -318,7 +326,7 @@ func New(src model.Source, pick *picker.Controller) *App {
 		fulls:      map[string]*ui.Bitmap{},
 		fullBusy:   map[string]bool{},
 		readMarked: map[string]string{},
-		files:      map[string][]model.File{},
+		files:      map[string][]waitingFile{},
 		previews:   map[string]*previewState{},
 		noPreview:  map[string]bool{},
 		gifs:       map[string]*ui.VideoPlayer{},
@@ -361,15 +369,8 @@ func (a *App) Attach(w *mygo.Window) {
 	a.focused = true // opened in front
 	// Coming back also gives the open room's composer the keyboard, so a paste
 	// or typing lands in it without a click (room.go ignores this on phones).
-	w.OnFocus(func() {
-		w.Update(func() {
-			a.focused = true
-			if a.room != "" && a.view == viewRoom {
-				a.focusRoom = a.room
-			}
-		})
-	})
-	w.OnBlur(func() { w.Update(func() { a.focused = false }) })
+	w.OnFocus(func() { w.Update(func() { a.windowFocusChanged(true) }) })
+	w.OnBlur(func() { w.Update(func() { a.windowFocusChanged(false) }) })
 	w.OnMinimize(func() { w.Update(a.minimizedToTray) }) // "Minimize to tray", when it is on
 	w.OnClose(a.windowClosing)                           // "When the window is closed" (tray.go)
 	watchQuit(a)
@@ -385,6 +386,29 @@ func (a *App) Attach(w *mygo.Window) {
 			}
 		})
 	})
+}
+
+func (a *App) windowFocusChanged(focused bool) {
+	a.focused = focused
+	if chooser := a.railPicture; chooser != nil {
+		if !focused {
+			if chooser.open {
+				chooser.lostFocus = true
+			}
+		} else {
+			returning := chooser.protectsFocus()
+			chooser.lostFocus = false
+			if !chooser.open {
+				a.railPicture = nil
+			}
+			if returning {
+				return // the profile, not the composer, keeps the keyboard on return
+			}
+		}
+	}
+	if focused && a.room != "" && a.view == viewRoom {
+		a.focusRoom = a.room
+	}
 }
 
 // Detach ends the app's hold on the window: its handlers do nothing from
@@ -492,24 +516,11 @@ func (a *App) View(c *ui.Context) {
 		// status bar and the home indicator must be that, not the page color.
 		kit.Backdrop(c, kit.Of(c).Wallpaper)
 	}
-	kit.SwitcherShortcut(c, &a.switcher)
-	if !a.narrow && !a.unreadPopup.open && (c.Shortcut(ui.Cmd, unreadInboxKey) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO)) {
-		a.openUnreadInbox(c)
+	if !a.capturingWorkflowKey(c) {
+		a.navKeys(c)
 	}
-	a.navKeys(c)
 	a.scopeSync()
 	a.navTrack()
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) { // ⌘⇧F: search every chat
-		a.openSearch("")
-	} else if c.Shortcut(ui.Cmd, ui.KeyF) { // ⌘F: find in this chat
-		a.openFind()
-	}
-	if !a.narrow && a.view == viewRoom && a.room != "" && c.Shortcut(ui.Cmd, ui.KeyP) {
-		a.togglePanel(panelPins)
-	}
-	if !a.narrow {
-		c.OnWindowShortcut(peopleMods, peopleKey, a.openPeople)
-	}
 	a.checkUnreadVisit()
 	if a.glass(c) {
 		kit.WindowChrome(c) // the bar and sidebars show the window's material
@@ -518,7 +529,11 @@ func (a *App) View(c *ui.Context) {
 	// the room build may change fullscreen, but the next build moves the player.
 	videoInOverlay := a.playingVideo != nil && a.playingVideo.fullscreen
 	a.railProfileMounted = false
+	a.shortcutTextComposing = false
 	root := ui.Column(c).Fill()
+	if !a.capturingWorkflowKey(c) {
+		a.keyboardShortcuts(c, root)
+	}
 	root.Children(func() {
 		// The window's controls sit in one thin bar across the top.
 		if bar := c.TitleBar(); bar.Height > 0 || bar.Bottom > 0 {
@@ -538,11 +553,13 @@ func (a *App) View(c *ui.Context) {
 	})
 	if !a.railProfileMounted {
 		a.railProfileRequest = "" // never reopen after a sidebar or layout change
+		a.railPicture = nil
 	}
 	a.overlays(c)
 	if videoInOverlay {
 		a.videoFullscreenView(c)
 	}
+	a.keyboardHelpView(c)
 	a.badgeSync()
 	kit.Toasts(c)
 	if a.toast != "" {
@@ -557,24 +574,31 @@ func (a *App) View(c *ui.Context) {
 	a.stateChanged()
 }
 
+func (a *App) openSettings() {
+	a.unreadPopup.open = false
+	a.view, a.phoneTab = viewSettings, 3
+}
+
 // Actions are the menu bar's actions.
 func (a *App) Actions() platform.Actions {
 	open := func() (model.Room, bool) { return a.src.Room(a.room) }
 	return platform.Actions{
-		QuickSwitcher: func() { a.switcher.Toggle() },
-		NewMessage:    a.openPeople,
-		NewRoom:       func() { a.openRooms(1, 0) },
-		JoinRoom:      func() { a.openRooms(0, 0) },
-		Settings: func() {
-			a.unreadPopup.open = false
-			a.view, a.phoneTab = viewSettings, 3
-		},
-		ToggleSidebar: func() { a.sidebar = !a.sidebar },
-		Appearance:    func(mode int) { a.theme = mode },
-		AppearanceNow: a.theme,
-		Layout:        func(l kit.NavLayout) { a.nav = l },
-		LayoutNow:     a.nav,
-		MarkRead:      func() { a.src.MarkRead(a.room) },
+		QuickSwitcher:     func() { a.switcher.Toggle() },
+		QuickSwitcherKeys: a.workflowKey(switcherShortcut).label(),
+		NewMessage:        a.openPeople,
+		NewMessageKeys:    peopleAlias.label(),
+		NewRoom:           func() { a.openRooms(1, 0) },
+		JoinRoom:          func() { a.openRooms(0, 0) },
+		Settings:          a.openSettings,
+		SettingsKeys:      a.workflowKey(settingsShortcut).label(),
+		ToggleSidebar:     func() { a.sidebar = !a.sidebar },
+		KeyboardHelp:      func() { a.keyboardHelp = true },
+		KeyboardHelpKeys:  a.workflowKey(workflowHelpShortcut).label(),
+		Appearance:        func(mode int) { a.theme = mode },
+		AppearanceNow:     a.theme,
+		Layout:            func(l kit.NavLayout) { a.nav = l },
+		LayoutNow:         a.nav,
+		MarkRead:          func() { a.src.MarkRead(a.room) },
 		Favourite: func() {
 			if r, ok := open(); ok {
 				a.src.SetFavourite(r.ID, !r.Favourite)

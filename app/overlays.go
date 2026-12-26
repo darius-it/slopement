@@ -7,6 +7,15 @@ import (
 	"slopement/model"
 )
 
+// Start a fresh draft for a locally hidden status. The source retains the
+// public status until the user explicitly saves a replacement or clears it.
+func (a *App) editStatus(st model.Status) {
+	if !st.Set(a.now) {
+		st = model.Status{}
+	}
+	a.statusDraft.Edit(status(st))
+}
+
 // overlays are the dialogs, sheets and popovers any screen can open.
 func (a *App) overlays(c *ui.Context) {
 	a.switcherOverlay(c)
@@ -124,7 +133,9 @@ func (a *App) switcherOverlay(c *ui.Context) {
 		items = append(items, kit.SwitcherItem{ID: cm.ID, Name: cm.Name, Kind: kit.KindSpace, Recent: 200,
 			Avatar: kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Square: true}})
 	}
-	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors)
+	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors, func(panel ui.Element) bool {
+		return a.workflowKey(switcherShortcut).closes(c, panel)
+	})
 	switch {
 	case chosen != nil && chosen.Kind == kit.KindSpace:
 		a.community, a.tab, a.view, a.phoneTab = chosen.ID, 1, viewRoom, 1

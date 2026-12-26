@@ -20,6 +20,15 @@ type railNameEdit struct {
 	done bool
 }
 
+// The native chooser can take the keyboard away and return it before or
+// after Dialog.Open completes. Only a blur during this chooser can outlive
+// that completion, until the parent window regains focus.
+type railPictureChooser struct{ open, lostFocus bool }
+
+func (p *railPictureChooser) protectsFocus() bool {
+	return p != nil && (p.open || p.lostFocus)
+}
+
 // requestRailProfile routes an in-room click only when the unified footer
 // was actually built. Otherwise the caller keeps its original profile route.
 func (a *App) requestRailProfile(c *ui.Context, person string) bool {
@@ -61,6 +70,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	clicked := b.Clicked()
 	switch {
 	case !d.Open && (requested || clicked):
+		a.railPicture = nil
 		if requested {
 			// A timeline label may not take focus and an overlaid
 			// Members row disappears. Use the persistent footer as opener.
@@ -83,9 +93,11 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 	// Its mouse presses must not count as a click away from the status draft.
 	modal := a.viewer || a.nameColorEd.sheet.Open || a.verify.Open
 	popup := ui.PopoverBase(c, b, &d.Open, func(panel ui.Element) {
+		// Give presses on captions or padding a focus target without adding
+		// a Tab stop. The next focus departure still has an origin.
 		panel.Label("Your profile and accounts").Width(328).Margin(kit.S3, 0, 0, 0).
 			Radius(kit.RadiusMd).Background(p.Raised).Border(1, p.Border).
-			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin()
+			Shadow(0, 12, 32, -6, p.Shadow).Transition(kit.PopIn()).AttachedOrigin().TabStop(false)
 		// Let the whole card scroll in a short window, including its header.
 		ui.Scroll(c.Key("rail-profile-card")).MinHeight(0).Padding(kit.S2).Gap(kit.S2).Children(func() {
 			// As Discord's profile card: who you are, the status on its own,
@@ -169,17 +181,49 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 		}
 		// Build after the profile panel registers Escape, so the child gets
 		// the first Escape even when hover left focus in the status field.
+		var sideMenuOpen bool
 		if presenceTrigger.Valid() && !modal {
-			railSideMenu(c, presenceTrigger, popup, me.ID+":presence", "Presence from this session", "presence-rows", 248,
+			sideMenuOpen = railSideMenu(c, presenceTrigger, popup, me.ID+":presence", "Presence from this session", "presence-rows", 248,
 				func() ui.Element { return a.railPresenceRows(c) })
 		}
 		if colourTrigger.Valid() && !modal {
-			railSideMenu(c, colourTrigger, popup, me.ID+":colour", "Name colour", "colour-rows", 248,
-				func() ui.Element { return a.railColourRows(c, me) })
+			sideMenuOpen = railSideMenu(c, colourTrigger, popup, me.ID+":colour", "Name colour", "colour-rows", 248,
+				func() ui.Element { return a.railColourRows(c, me) }) || sideMenuOpen
 		}
 		if accountTrigger.Valid() && !modal {
-			a.railAccountsPopover(c, accountTrigger, popup, &d.Open, acc, entries, me)
+			sideMenuOpen = a.railAccountsPopover(c, accountTrigger, popup, &d.Open, acc, entries, me) || sideMenuOpen
 		}
+		// Only Find can take focus from the profile itself. Keep the other
+		// shell shortcuts out of detached overlays, and leave buttons and
+		// their menus alone (a Select can keep focus on its trigger).
+		if !modal && !sideMenuOpen && !a.railPicture.protectsFocus() && a.view == viewRoom && a.room != "" {
+			if _, ok := a.src.(model.Searcher); ok {
+				keys := a.workflowKey(findShortcut)
+				popup.OnShortcut(keys.mods, keys.key, func() {
+					if !d.Open || c.ShortcutRepeated() || !a.allowWorkflowShortcut(c) {
+						return
+					}
+					if popup.Focused() || (statusInput.Focused() && !statusInput.Composing()) || (nameInput.Focused() && !nameInput.Composing()) {
+						a.openFind() // the new field takes focus; FocusLeft then closes the profile
+					}
+				})
+			}
+		}
+		// FocusLeft includes attached popovers, unlike FocusWithin. Check
+		// after the editors and submenus have had a chance to take focus.
+		// A press on a non-focusable part (e.g. an expiry option) may clear
+		// keyboard focus without leaving the popup.
+		if !modal && popup.FocusLeft() && !popup.PressedInside() {
+			// A surface blur leaves MyGo's saved focus in the profile. A
+			// move to another control isn't part of the chooser handoff.
+			chooserBlur := a.railPicture.protectsFocus() && (popup.FocusWithin() || b.FocusWithin())
+			if !chooserBlur {
+				d.Open = false
+			}
+		}
+	}
+	if !d.Open {
+		a.railPicture = nil
 	}
 }
 
@@ -218,8 +262,13 @@ func (a *App) railProfileIdentity(c *ui.Context, me model.Person, draft *railPro
 		avatar := a.avatar(me, kit.TouchTarget)
 		avatar.Animate, avatar.Trust = true, trust(me.Trust)
 		if editable {
-			if kit.AvatarEditor(c.Key("picture"), avatar).Shrink(0).FocusRing(true).Clicked() {
-				a.pickAvatar()
+			// The chooser should return to the same field and caret (or to
+			// this button when invoked with the keyboard).
+			if kit.AvatarEditor(c.Key("picture"), avatar).Shrink(0).KeepFocus().FocusRing(true).Clicked() &&
+				(a.railPicture == nil || !a.railPicture.open) {
+				chooser := &railPictureChooser{open: true}
+				a.railPicture = chooser
+				a.pickAvatar(func() { chooser.open = false })
 			}
 		} else {
 			kit.Avatar(c, avatar).AccessHidden(true)
@@ -343,15 +392,15 @@ type railAccountsMenu struct {
 	leaveAt                       time.Time
 }
 
-func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) {
-	railSideMenu(c, trigger, profile, me.ID, "Saved accounts", "account-rows", 288, func() ui.Element {
+func (a *App) railAccountsPopover(c *ui.Context, trigger, profile ui.Element, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) bool {
+	return railSideMenu(c, trigger, profile, me.ID, "Saved accounts", "account-rows", 288, func() ui.Element {
 		return a.savedAccounts(c, open, acc, entries, me)
 	})
 }
 
 // railSideMenu opens a submenu beside the profile popup on hover, click or
 // Right/Down, as the saved accounts do; body returns the element to focus first.
-func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll string, width float32, body func() ui.Element) {
+func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll string, width float32, body func() ui.Element) bool {
 	state := ui.Local(trigger, id, func() railAccountsMenu { return railAccountsMenu{} })
 	// A trigger scrolled out of the profile must not leave a floating menu.
 	r, p := trigger.Bounds(), profile.Bounds()
@@ -398,7 +447,7 @@ func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll 
 		})
 	})
 	if !menu.Valid() {
-		return
+		return false
 	}
 	if menu.Shortcut(0, ui.KeyEscape) || menu.Shortcut(0, ui.KeyLeft) || menu.Dismissed() {
 		if menu.FocusWithin() && !menu.PressedOutside() {
@@ -406,7 +455,7 @@ func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll 
 		}
 		*state = railAccountsMenu{suppressHover: hover}
 		c.Invalidate()
-		return
+		return false
 	}
 	if activate && state.open && first.Valid() {
 		first.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest}).Focus()
@@ -427,6 +476,7 @@ func railSideMenu(c *ui.Context, trigger, profile ui.Element, id, label, scroll 
 			c.Invalidate()
 		}
 	}
+	return state.open
 }
 
 func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []AccountEntry, me model.Person) ui.Element {
