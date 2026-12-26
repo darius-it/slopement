@@ -53,8 +53,8 @@ func TestCustomNameColorFromProfilePersistsAcrossRoomsAndRestart(t *testing.T) {
 	a.SaveState()
 	b := testApp()
 	b.SetStatePath(path)
-	if got := b.colors.Custom[person]; got != "#FF8800" || b.room != "!crit" || b.colors.Custom[b.src.Me().ID] != "" {
-		t.Fatalf("reopened with colour %q in room %q", got, b.room)
+	if got := b.colors.Custom[person]; got != "#FF8800" || b.colors.Custom[b.src.Me().ID] != "" {
+		t.Fatalf("reopened with colour %q", got)
 	}
 	if got := b.colors.Color(&kit.DarkPalette, person); got != kit.NameColor(&kit.DarkPalette, "#FF8800") {
 		t.Fatal("dark theme did not resolve the restored colour")

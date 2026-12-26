@@ -7,15 +7,6 @@ import (
 	"slopement/model"
 )
 
-// Start a fresh draft for a locally hidden status. The source retains the
-// public status until the user explicitly saves a replacement or clears it.
-func (a *App) editStatus(st model.Status) {
-	if !st.Set(a.now) {
-		st = model.Status{}
-	}
-	a.statusDraft.Edit(status(st))
-}
-
 // overlays are the dialogs, sheets and popovers any screen can open.
 func (a *App) overlays(c *ui.Context) {
 	a.switcherOverlay(c)
@@ -88,6 +79,43 @@ func (a *App) overlays(c *ui.Context) {
 	a.phoneSheets(c)
 }
 
+func (a *App) confirmLeaveRoom(room string) {
+	a.leaving = room
+	a.openCover(&a.leave.Open)
+}
+
+func (a *App) openProfileSheet(person string) {
+	a.profileOpen = person
+	a.openCover(&a.profileSheet.Open)
+}
+
+func (a *App) openMediaViewer(items []kit.MediaSpec, index int) {
+	a.viewerItems, a.viewerAt = items, index
+	a.openCover(&a.viewer)
+}
+
+func (a *App) openStatusEditor(st model.Status) {
+	a.cancelPendingRoomVisits()
+	// Start a fresh draft for a locally hidden status. The source retains the
+	// public status until the user explicitly saves a replacement or clears it.
+	if !st.Set(a.now) {
+		st = model.Status{}
+	}
+	a.statusDraft.Edit(status(st))
+}
+
+func (a *App) openVerification(step int) {
+	a.verifyStep = step
+	a.openCover(&a.verify.Open)
+}
+
+func (a *App) toggleSwitcher() {
+	if !a.switcher.Open {
+		a.cancelPendingRoomVisits()
+	}
+	a.switcher.Toggle()
+}
+
 // leaveRoom leaves a room: it goes from the lists at once, and a community
 // that offers it under "More to join" offers it again.
 func (a *App) leaveRoom(r model.Room) {
@@ -138,16 +166,12 @@ func (a *App) switcherOverlay(c *ui.Context) {
 	})
 	switch {
 	case chosen != nil && chosen.Kind == kit.KindSpace:
-		a.community, a.tab, a.view, a.phoneTab = chosen.ID, 1, viewRoom, 1
+		a.chooseScope(chosen.ID)
+		a.tab, a.view, a.phoneTab = 1, viewRoom, 1
 	case chosen != nil:
-		a.open(chosen.ID)
 		if r, ok := a.src.Room(chosen.ID); ok {
-			a.community = r.Community
-			if r.Community != "" {
-				a.tab = 1
-			} else {
-				a.tab = 0
-			}
+			a.chooseRoomScope(r.Community)
+			a.open(chosen.ID)
 		}
 	case searchMsgs:
 		a.openSearch(a.switcher.Query) // what was typed is what is searched
@@ -169,10 +193,10 @@ func (a *App) verifyDialog(c *ui.Context) {
 	// entry), never nagging.
 	if st.Needed && !a.verifyAsked {
 		a.verifyAsked = true
-		a.verify.Open = true
+		a.openCover(&a.verify.Open)
 	}
 	if st.Phase == model.VerifyAsked && !a.verify.Open {
-		a.verify.Open = true
+		a.openCover(&a.verify.Open)
 	}
 	if !a.verify.Open {
 		return
@@ -275,7 +299,7 @@ func sasOf(emoji []model.SASEmoji) []kit.SASEmoji {
 // side panel has no room there. The panel that is set opens it (a thread chip,
 // the room sheet's Pinned messages); closing the sheet clears the panel.
 func (a *App) panelSheetView(c *ui.Context, r model.Room) {
-	want := a.panel == panelPins || a.panel == panelThread
+	want := compactPanelSheet(a.panel)
 	if want && a.panelShown != a.panel {
 		a.panelSheet.Open, a.panelShown = true, a.panel
 	}
@@ -315,6 +339,9 @@ func (a *App) phoneSheets(c *ui.Context) {
 					a.roomSheet.Open = false
 				}
 			}
+			if st.Unread {
+				row(kit.IconCheck, "Mark as read", kit.RoomAction{MarkRead: true})
+			}
 			fav := "Favourite"
 			if st.Favourite {
 				fav = "Remove from favourites"
@@ -328,7 +355,7 @@ func (a *App) phoneSheets(c *ui.Context) {
 					}
 				}
 				if kit.ChoiceRow(c, kit.IconPin, "Pinned messages", "").Clicked() {
-					a.panel = panelPins
+					a.setRoomPanel(panelPins)
 					a.roomSheet.Open = false
 				}
 			}

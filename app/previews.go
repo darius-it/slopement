@@ -55,6 +55,9 @@ func (a *App) previewLink(ev model.Event, doc *format.Node) string {
 		return ""
 	}
 	for _, l := range embeds.Links(doc, 3) {
+		if _, _, ok := messageLink(l); ok {
+			continue // a Matrix permalink is a navigation target, not a web preview
+		}
 		if e := embeds.Classify(l); e.Kind == embeds.Generic {
 			return l
 		}

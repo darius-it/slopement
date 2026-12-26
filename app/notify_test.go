@@ -353,8 +353,12 @@ func TestNotificationThumbnailBanners(t *testing.T) {
 				t.Fatalf("got %d thumbnail requests, want one", len(src.done))
 			}
 			src.done[0](tc.data)
-			if len(shown) != 1 || shown[0].ID != n.Room || shown[0].Group != n.Room || shown[0].Title != n.Title || shown[0].Body != n.Body || !shown[0].Silent {
+			if len(shown) != 1 || shown[0].Title != n.Title || shown[0].Body != n.Body || !shown[0].Silent {
 				t.Fatal("expected one banner with unchanged notification details")
+			}
+			to, ok := readNotificationTarget(shown[0].ID, a.src.Me().ID)
+			if !ok || to.room != n.Room || to.event != n.Event || shown[0].Group == "" {
+				t.Fatal("thumbnail changed the notification target")
 			}
 			data := shown[0].Image
 			if tc.want == (image.Point{}) {
@@ -449,7 +453,8 @@ func TestChimeIsAWAV(t *testing.T) {
 func TestNotificationClickOpensTheRoom(t *testing.T) {
 	a := testApp()
 	room, _ := longTimeline(a, 2)
-	a.OpenFromNotification(room.ID)
+	a.OpenFromNotification(issueNotification(a.src, model.Notice{Room: room.ID}))
+	settle(ui.NewTester(a.View, 1280, 800))
 	if a.room != room.ID || a.view != viewRoom {
 		t.Fatalf("open %q view %v", a.room, a.view)
 	}

@@ -26,7 +26,7 @@ func (a *App) openForward(room, id string) {
 		return
 	}
 	a.fwd = forwardDialog{Room: room, ID: id}
-	a.fwd.Sheet.Open = true
+	a.openCover(&a.fwd.Sheet.Open)
 }
 
 // forwardTargets are the chats a message can be sent to: the ones the user

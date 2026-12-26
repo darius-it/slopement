@@ -749,6 +749,12 @@ type ReceiptPrivacy interface {
 	SetPublicReceipts(public bool)
 }
 
+// LatestReader acknowledges an explicitly visited timeline tail only if it
+// still matches the source's last delivered event, including hidden rows.
+type LatestReader interface {
+	MarkReadIfLatest(room, event string)
+}
+
 // Media is an attachment.
 type Media struct {
 	ID      string

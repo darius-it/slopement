@@ -120,6 +120,7 @@ const callsNote = "Calls run in Element Call, whose page loads from call.element
 // askCallsConsent asks, once, before the page is loaded from Element's server;
 // a yes starts the call, and is kept (Settings → Calls takes it back).
 func (a *App) askCallsConsent(r model.Room) {
+	a.cancelPendingRoomVisits()
 	win := a.win
 	go func() {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Title: "Calls load a page from Element",
@@ -417,7 +418,7 @@ func (a *App) callReturnBar(c *ui.Context, shown model.Room) {
 		ui.Box(c).Size(8, 8).Radius(kit.RadiusFull).Background(p.Success)
 		ui.Text(c, "In a call · "+name).FontSize(kit.SizeSmall).FontWeight(kit.WeightMedium).Grow(1).SingleLine()
 		if kit.Button(c, kit.Secondary, "Return", kit.IconPhone).Clicked() {
-			a.open(a.inCall)
+			a.openRoom(a.inCall, openRoomPassively)
 		}
 		if kit.Button(c, kit.Ghost, "Leave", nil).Clicked() {
 			a.leaveCall(s)

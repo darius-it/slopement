@@ -50,6 +50,7 @@ func (a *App) ReceiveShare(s Share) {
 	if len(s.Paths) == 0 && strings.TrimSpace(s.Text) == "" {
 		return
 	}
+	a.cancelPendingRoomVisits()
 	a.shareIn.Paths = append(a.shareIn.Paths, s.Paths...)
 	a.shareIn.Temp = a.shareIn.Temp || s.Temp
 	if t := strings.TrimSpace(s.Text); t != "" {
@@ -79,7 +80,7 @@ func (a *App) openShare() {
 		return
 	}
 	a.shareDlg = shareDialog{Share: s}
-	a.shareDlg.Sheet.Open = true
+	a.openCover(&a.shareDlg.Sheet.Open)
 }
 
 // shareSummary says what is being sent, in a line.
@@ -127,8 +128,8 @@ func (a *App) sendShare(s Share, room, name string) {
 			a.src.Send(room, t, "")
 		}
 		d.Sheet.Open = false
-		a.community = ""
-		a.open(room)
+		a.chooseScope("")
+		a.openRoom(room, openRoomPassively)
 		a.toast = "Sent to " + name
 	}
 	check := a.sizeChecker() // the limit, read here on the UI thread

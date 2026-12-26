@@ -11,23 +11,16 @@ import (
 )
 
 // The app's own state across launches: the layout and theme, the
-// settings, where the user was, and the messages half-typed. It lives in
+// settings, recent rooms and the messages half-typed. It lives in
 // one small JSON file next to the account's other data; the Matrix data
 // is the Source's own cache.
 
 // uiState is what is written. Only what means something after a restart:
-// not the open dialogs, scroll offsets or the person's card that was open.
+// not the active navigation, open dialogs or scroll offsets. Legacy files'
+// navigation fields are ignored by the decoder.
 type uiState struct {
 	Theme        int
 	Nav          int
-	Sidebar      bool
-	Panel        int
-	Room         string
-	Community    string
-	Pushed       bool
-	Tab          int
-	Filter       int
-	PhoneTab     int
 	Settings     string
 	Expanded     map[string]bool
 	LastRooms    []string
@@ -111,11 +104,6 @@ func (a *App) applyState(st uiState) {
 		a.menuNav = a.nav
 	}
 	a.menuTheme = a.theme
-	a.sidebar = st.Sidebar
-	if p := panel(st.Panel); p >= panelNone && p <= panelPins {
-		a.panel = p
-	}
-	a.tab, a.filter, a.phoneTab = st.Tab, st.Filter, st.PhoneTab
 	if st.Settings != "" {
 		a.settings = st.Settings
 	}
@@ -134,49 +122,18 @@ func (a *App) applyState(st uiState) {
 	a.colors.Custom = st.NameColors
 	a.workflowKeys = restoreWorkflowKeys(st.WorkflowKeys)
 
-	a.receiptsSync() // before the last room is opened again and marked read
+	a.receiptsSync()
 	a.gifFolders = st.GifFolders
 	if a.pick != nil {
 		a.pick.SetFolders(a.gifFolders)
-	}
-	// Where the user was is applied when that room is there: from the
-	// cache it is at once, on a first sync it arrives with the rooms.
-	a.restoreRoom, a.restoreCommunity, a.restorePushed = st.Room, st.Community, st.Pushed
-	a.restoreStep()
-}
-
-// restoreStep puts the user back in the room and community they were in,
-// as soon as the Source has them; until then the app shows what New chose.
-func (a *App) restoreStep() {
-	if a.restoreCommunity != "" {
-		if _, ok := a.communityOf(a.restoreCommunity); ok {
-			a.community = a.restoreCommunity
-			a.restoreCommunity = ""
-		}
-	}
-	if a.restoreRoom != "" {
-		if _, ok := a.src.Room(a.restoreRoom); ok {
-			a.open(a.restoreRoom)
-			a.pushed = a.restorePushed
-			a.restoreRoom = ""
-		}
 	}
 }
 
 func (a *App) state() uiState {
 	st := uiState{
-		Theme: a.theme, Nav: int(a.nav), Sidebar: a.sidebar, Panel: int(a.panel),
-		Room: a.room, Community: a.community, Pushed: a.pushed,
-		Tab: a.tab, Filter: a.filter, PhoneTab: a.phoneTab, Settings: a.settings,
+		Theme: a.theme, Nav: int(a.nav), Settings: a.settings,
 		Expanded: map[string]bool{}, LastRooms: a.lastRooms, Drafts: map[string]string{},
 		Prefs: a.prefs.state(), GifFolders: a.gifFolders, NameColors: a.colors.Custom, WorkflowKeys: a.workflowKeys,
-	}
-	// A room or community not restored yet stays what it was.
-	if a.restoreRoom != "" {
-		st.Room, st.Pushed = a.restoreRoom, a.restorePushed
-	}
-	if a.restoreCommunity != "" {
-		st.Community = a.restoreCommunity
 	}
 	for k, v := range a.expanded {
 		if v {
@@ -233,13 +190,6 @@ func writeState(path string, b []byte) {
 func (a *App) stateChanged() {
 	if a.statePath == "" || a.win == nil || a.statePending {
 		return
-	}
-	if a.restoreRoom != "" || a.restoreCommunity != "" {
-		room, community := a.restoreRoom, a.restoreCommunity
-		a.restoreStep()
-		if room != a.restoreRoom || community != a.restoreCommunity {
-			a.win.Update(func() {}) // draw the place the user is back in
-		}
 	}
 	if b, err := json.Marshal(a.state()); err != nil || string(b) == a.stateLast {
 		return

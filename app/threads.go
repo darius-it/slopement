@@ -20,6 +20,7 @@ type threadState struct {
 	Room, Root string
 	Draft      string
 	list       ui.ListState
+	visit      string // an exact message target in this thread
 }
 
 // threadsOn says threads are shown as threads: the source has them and the
@@ -36,9 +37,12 @@ func (a *App) openThread(room string, ev model.Event) {
 	if root == "" {
 		root = ev.ID
 	}
+	a.setRoomPanel(panelThread)
+	if a.thread.Room == room && a.thread.Root == root {
+		return // revisiting a reply in this thread must not replace its draft
+	}
 	a.thread = threadState{Room: room, Root: root}
 	a.thread.list.FollowEnd = true
-	a.panel = panelThread
 }
 
 // threadEvents are the root and its replies, oldest first. The root may not
@@ -73,6 +77,16 @@ func (a *App) threadPanel(c *ui.Context, r model.Room) {
 	if th.Room != r.ID {
 		emptyNote(c, "Open a thread from a message in this room.")
 		return
+	}
+	if th.visit != "" {
+		for i := range evs {
+			if evs[i].ID == th.visit {
+				th.list.ScrollTo(i, ui.Center)
+				a.flashMessage(th.visit)
+				break
+			}
+		}
+		th.visit = ""
 	}
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		a.inThread = true

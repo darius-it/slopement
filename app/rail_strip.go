@@ -44,7 +44,7 @@ func (a *App) railSearchRow(c *ui.Context, width float32) {
 	ui.Row(c.Key("rail-tools")).Shrink(0).PaddingX(kit.S3).PaddingY(kit.S2).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
 		if keys.access(kit.SearchButton(c.Key("search"), "Search", hint)).Height(32).Grow(1).MinWidth(0).
 			Tooltip("Search (" + keys.label() + ")").Clicked() {
-			a.switcher.Toggle()
+			a.toggleSwitcher()
 		}
 		a.badgedInboxButton(c)
 		peopleKeys := a.workflowKey(peopleShortcut)

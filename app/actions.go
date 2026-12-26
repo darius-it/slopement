@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/format"
 	"slopement/kit"
@@ -51,8 +52,9 @@ func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 	case kit.MsgThread:
 		a.openThread(room, ev)
 	case kit.MsgOpenSheet:
-		a.msgPop = msgPopState{Open: true}
+		a.msgPop = msgPopState{}
 		a.msgRoom, a.msgID = room, ev.ID
+		a.openCover(&a.msgPop.Open)
 	case kit.MsgCopyText:
 		a.copyToClipboard(ev.Body, "Copied")
 	case kit.MsgCopyImage:
@@ -60,7 +62,7 @@ func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 	case kit.MsgCopyFile:
 		a.copyAttachment(ev, false)
 	case kit.MsgCopyLink:
-		a.copyToClipboard("https://matrix.to/#/"+room+"/"+ev.ID, "Link copied")
+		a.copyToClipboard(id.RoomID(room).EventURI(id.EventID(ev.ID)).MatrixToURL(), "Link copied")
 	case kit.MsgViewSource:
 		a.openSource(room, ev.ID)
 	case kit.MsgEditHistory:
@@ -108,6 +110,7 @@ func (a *App) confirmDelete(room, id string) {
 	if !ok || a.win == nil {
 		return
 	}
+	a.cancelPendingRoomVisits()
 	win := a.win
 	go func() {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Title: "Delete this message?",
@@ -370,7 +373,7 @@ func (a *App) pinCard(c *ui.Context, r model.Room, ev model.Event, acts model.Ac
 			}
 			if len(media) > 0 {
 				if i := kit.MediaGrid(c, media, 236, a.reveals); i >= 0 {
-					a.viewerItems, a.viewerAt, a.viewer = media, i, true
+					a.openMediaViewer(media, i)
 					opened = true
 				}
 			}

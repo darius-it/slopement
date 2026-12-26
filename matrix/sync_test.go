@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -293,6 +294,53 @@ func TestMarkReadPublishesClearedCountImmediately(t *testing.T) {
 	s.MarkRead("!dm")
 	if unread != 0 {
 		t.Fatalf("cached unread count still %d after opening the chat", unread)
+	}
+}
+
+func TestExplicitLatestReadDoesNotAdvanceToAnUnseenTail(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		t.Run(fmt.Sprintf("public=%t", public), func(t *testing.T) {
+			requests := make(chan map[string]string, 2)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/_matrix/client/v3/rooms/!dm/read_markers" {
+					http.NotFound(w, r)
+					return
+				}
+				var payload map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					http.Error(w, "bad JSON", http.StatusBadRequest)
+					return
+				}
+				requests <- payload
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{}`)
+			}))
+			defer srv.Close()
+			s, _ := testSynced()
+			s.cli, _ = mautrix.NewClient(srv.URL, id.UserID(s.me.ID), "token")
+			s.SetPublicReceipts(public)
+			r := s.roomOf("!dm")
+			r.appendEvent(model.Event{ID: "$visible", Kind: model.EventText}, "Ada", false)
+			r.appendEvent(model.Event{ID: "$newer-thread", Kind: model.EventText, ThreadRoot: "$visible"}, "Ada", false)
+			r.unread = 2
+			s.MarkReadIfLatest(r.id, "$visible")
+			if r.unread != 2 {
+				t.Fatalf("unseen tail was acknowledged: unread=%d", r.unread)
+			}
+			s.MarkReadIfLatest(r.id, "$newer-thread")
+			select {
+			case payload := <-requests:
+				kind := "m.read.private"
+				if public {
+					kind = "m.read"
+				}
+				if len(payload) != 2 || payload[kind] != "$newer-thread" || payload["m.fully_read"] != "$newer-thread" || r.unread != 0 {
+					t.Fatalf("latest read: %+v, unread=%d", payload, r.unread)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("no receipt for the chosen latest event")
+			}
+		})
 	}
 }
 

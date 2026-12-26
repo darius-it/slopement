@@ -129,7 +129,7 @@ func TestUnreadInboxPopupKeyboardOpensRoom(t *testing.T) {
 	}
 }
 
-func TestUnreadInboxPopupHoldsReadWhileCovered(t *testing.T) {
+func TestUnreadInboxPopupDoesNotReadOnDismissal(t *testing.T) {
 	src := &inboxReadSource{Source: mock.New(time.Now())}
 	a := New(src, nil)
 	a.open("!dm-alex")
@@ -148,8 +148,8 @@ func TestUnreadInboxPopupHoldsReadWhileCovered(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
-	if len(src.reads) != 1 || src.reads[0] != a.room {
-		t.Fatalf("read handling didn't resume when the chat became visible: %v", src.reads)
+	if r, _ := src.Room(a.room); len(src.reads) != 0 || r.Unread == 0 || !tt.HasText("Message Alex Rivera") {
+		t.Fatalf("dismissing Inbox did not keep the visible chat unread: unread %d, reads %v", r.Unread, src.reads)
 	}
 }
 

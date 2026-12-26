@@ -28,6 +28,8 @@ type BubbleData struct {
 	Doc       *format.Node
 	Reply     *Quote
 	Reactions []Reaction
+
+	LinkAction func(url string) (key string, action func())
 	// Media are attachments (shown at the bubble's top, or alone);
 	// Sticker is a sticker or GIF-sticker, shown without a bubble.
 	Media   []MediaSpec
@@ -317,7 +319,7 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 					if b.Notice {
 						fg = fg.Alpha(0.7)
 					}
-					MessageBody(c, b.ID, b.Doc, rv, BodyStyle{Size: SizeBodyTouch - 0.5, Color: fg, OnAccent: b.Out})
+					MessageBody(c, b.ID, b.Doc, rv, BodyStyle{Size: SizeBodyTouch - 0.5, Color: fg, OnAccent: b.Out, LinkAction: b.LinkAction})
 				}
 				if b.Embed != nil {
 					LinkPreview(c, *b.Embed, maxW-S6)

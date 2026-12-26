@@ -11,6 +11,7 @@ import (
 // pickFile asks for a file to read.
 func (a *App) pickFile(title, ext string, done func(path string)) {
 	if a.pickFileFn != nil {
+		a.cancelPendingRoomVisits()
 		a.pickFileFn(title, ext, done)
 		return
 	}
@@ -18,6 +19,7 @@ func (a *App) pickFile(title, ext string, done func(path string)) {
 		return
 	}
 	win, runUI := a.win, a.runUI
+	a.cancelPendingRoomVisits()
 	go func() {
 		opts := mygo.OpenDialogOptions{Parent: win, Title: title, ButtonLabel: "Choose"}
 		if ext != "" {
@@ -34,6 +36,7 @@ func (a *App) pickFile(title, ext string, done func(path string)) {
 // saveFile asks where to save a file named name.
 func (a *App) saveFile(title, name string, done func(path string)) {
 	if a.saveFileFn != nil {
+		a.cancelPendingRoomVisits()
 		a.saveFileFn(title, name, done)
 		return
 	}
@@ -41,6 +44,7 @@ func (a *App) saveFile(title, name string, done func(path string)) {
 		return
 	}
 	win, runUI := a.win, a.runUI
+	a.cancelPendingRoomVisits()
 	go func() {
 		to, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: title, DefaultPath: name})
 		if err != nil || to == "" {

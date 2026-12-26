@@ -80,6 +80,9 @@ func (a *App) setVideoFullscreen(v *playingVideo, open bool) {
 	if a.playingVideo != v || v.fullscreen == open {
 		return
 	}
+	if open {
+		a.cancelPendingRoomVisits()
+	}
 	v.fullscreen = open
 	if open {
 		if a.win != nil && !kit.PhoneOS() && !a.win.IsFullScreen() {

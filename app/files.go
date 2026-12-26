@@ -79,6 +79,7 @@ func (a *App) pickFiles(room string) {
 	if a.win == nil {
 		return // no window (tests)
 	}
+	a.cancelPendingRoomVisits()
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "Send files", ButtonLabel: "Add", Multiple: true})

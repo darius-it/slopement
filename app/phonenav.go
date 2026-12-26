@@ -45,6 +45,11 @@ const (
 	pathRoom  = "/room"
 )
 
+type phoneRoomStop struct {
+	room string
+	tab  int
+}
+
 // popLeft is how much of a swipe back's slide out is still to go, 1 as it
 // begins and 0 as it ends, along kit.PopCurve (the curve of every other pop),
 // by the frame's clock.
@@ -85,10 +90,12 @@ func (a *App) lostByRouter(width float32) float32 {
 
 // backToPhoneLists returns to the selected tab after closing a chat.
 func (a *App) backToPhoneLists() {
-	a.pushed = false
 	if a.view == viewRoom && a.phoneTab == phoneInboxTab {
 		a.openCompactInbox()
+		return
 	}
+	a.cancelPendingRoomVisits()
+	a.pushed = false
 }
 
 // phoneNavSync makes the router show what the app wants, and the app learn
@@ -99,9 +106,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 		a.navSeen = pathLists
 	}
 	r := a.phoneNav
-	// Back to the normal slide, after the first frame's push of a room the
-	// last run left open (which should not slide in as the app starts), or a
-	// swipe back the app slides out itself.
+	// Back to the normal slide after a swipe back the app slides out itself.
 	r.Transition = ui.TransitionAuto
 
 	// The system took the room back (the edge swipe, the back key): the app
@@ -122,7 +127,14 @@ func (a *App) phoneNavSync(c *ui.Context) {
 				a.navPop = true // the room slides out by PopCurve
 			}
 		case pathRoom:
-			a.pushed = true // forward in the history
+			// Forward only restores the detail that Back left on this tab.
+			// The Inbox list has its own view value; leave it for the room.
+			stop := a.phoneRoomStop
+			if stop.room != "" && stop.tab == a.phoneTab && stop.room == a.room &&
+				(a.view == viewRoom || a.view == viewUnreadInbox) {
+				a.cancelPendingRoomVisits()
+				a.view, a.pushed = viewRoom, true
+			}
 			a.swipeOut = false
 		}
 	}
@@ -133,6 +145,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 	want := pathLists
 	if a.pushed {
 		want = pathRoom
+		a.phoneRoomStop = phoneRoomStop{room: a.room, tab: a.phoneTab}
 	}
 	if r.Path() == want {
 		return
@@ -140,7 +153,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 	switch {
 	case want == pathRoom:
 		if !a.navStarted {
-			r.Transition = ui.TransitionNone // the room of the last run: there at once
+			r.Transition = ui.TransitionNone // a destination already requested before the first build
 		}
 		a.swipeOut = false // a room opened as another slid out: it takes the screen
 		r.Push(pathRoom)

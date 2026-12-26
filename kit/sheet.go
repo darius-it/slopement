@@ -84,7 +84,7 @@ func sheet(c *ui.Context, st *SheetState, title string, keepAboveInset bool, fn 
 	}
 	p := Of(c)
 	keep := true
-	ui.DialogBase(c, &keep, func(backdrop, panel ui.Element) {
+	DialogBase(c, &keep, func(backdrop, panel ui.Element) {
 		h := st.h
 		if h <= 0 {
 			_, h = c.Size() // before its first layout: below the window
@@ -230,6 +230,7 @@ func desktopDialog(c *ui.Context, open *bool, role ui.Role, width, top, right, b
 			Background(p.Scrim).AccessHidden(true)
 		panel = ui.Box(c.Key(dialogLayer{open, true})).Attach(ui.AnchorCenter, ui.AnchorCenter).
 			Left((left - right) / 2).Top((top - bottom) / 2).Modal().Role(role)
+		trackModal(c, panel)
 		if backdrop.Clicked() || panel.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
 		}

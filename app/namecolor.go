@@ -19,7 +19,8 @@ func (a *App) openNameColor(id string) {
 	if hex, ok := kit.ParseNameColor(a.colors.Custom[id]); ok {
 		color = ui.Hex(hex)
 	}
-	a.nameColorEd = nameColorEditor{sheet: kit.SheetState{Open: true}, id: id, color: color}
+	a.nameColorEd = nameColorEditor{id: id, color: color}
+	a.openCover(&a.nameColorEd.sheet.Open)
 }
 
 func (a *App) nameColorEditorView(c *ui.Context) {

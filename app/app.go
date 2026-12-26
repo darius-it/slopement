@@ -83,14 +83,12 @@ type App struct {
 	messageUnread           map[string]unreadBookmark // local to this account, independent of Matrix reads
 	unreadReviewRoom        string                    // marker-only visit; no automatic read to the room's end
 	unreadLatest            unreadLatestHandoff
-	markerPositioned        map[string]bool // retained list positions reached by marker jumps
 	unreadWrite             *unreadStoreWrite
 	unreadStoreBlocked      bool
 	writeUnreadStoreForTest func(string, map[string]unreadBookmark) error
 
-	// The state file (uistate.go): its path, what was last written, a
-	// write already scheduled, and the room and community of the last run
-	// that are not in the Source yet.
+	// The state file (uistate.go): its path, what was last written, and a
+	// write already scheduled.
 	statePath    string
 	stateLast    string
 	statePending bool
@@ -136,6 +134,7 @@ type App struct {
 	peopleOther      bool                     // include other homeservers in People
 	peopleBridged    bool                     // include recognized bridge accounts in People
 	phoneNav         *ui.Router               // a phone's pages: the lists, and the room over them (phonenav.go)
+	phoneRoomStop    phoneRoomStop            // room and originating tab of its router entry
 	navSeen          string                   // the router's page as the app last saw it
 	roomX, roomXPrev float32                  // where the room's page was in the last two frames (phonenav.go: a swipe back that is let go)
 	popFrom          float32                  // where the room was as a swipe back let go: the slide out starts there
@@ -153,22 +152,18 @@ type App struct {
 	noPreview        map[string]bool          // messages whose preview the user dismissed
 	msgPop           msgPopState              // phones: a message's menu, over the blurred chat (msgmenu.go)
 	msgRoom, msgID   string
-	failRoom         string            // the room whose failed messages are known (haptics.go)
-	failSeen         map[string]bool   // and which they are
-	readMarked       map[string]string // per room, the last event marked read while open (readmark.go)
-	jumpRoom, jumpID string            // a jump to a message asked for (jump.go)
-	jumpSince        time.Time         // when that jump was asked for (it pages history in until found)
-	jumpAt           time.Time         // the target's time when known (zero if not)
-	jumpLooking      bool              // the jump is paging history in, looking for it
-	jumpUnread       bool              // aim at the private marker rather than the message
-	flash            string            // the message just jumped to, in its blink's color
-	flashOut         string            // the one whose blink is fading out
-	rs               receiptState      // the open room's, taken once a frame
-	receiptsApplied  bool              // the source was told the setting (receipts.go)
+	failRoom         string          // the room whose failed messages are known (haptics.go)
+	failSeen         map[string]bool // and which they are
+	jumpRoom, jumpID string          // a jump to a message asked for (jump.go)
+	jumpSince        time.Time       // when that jump was asked for (it pages history in until found)
+	jumpAt           time.Time       // the target's time when known (zero if not)
+	jumpLooking      bool            // the jump is paging history in, looking for it
+	jumpUnread       bool            // aim at the private marker rather than the message
+	flash            string          // the message just jumped to, in its blink's color
+	flashOut         string          // the one whose blink is fading out
+	rs               receiptState    // the open room's, taken once a frame
+	receiptsApplied  bool            // the source was told the setting (receipts.go)
 	receiptsVal      bool
-	restoreRoom      string
-	restoreCommunity string
-	restorePushed    bool
 
 	// Attachments: decoded pictures by mxc URL (bounded, oldest out),
 	// and the ones being fetched.
@@ -188,9 +183,10 @@ type App struct {
 	fulls     map[string]*ui.Bitmap
 	fullOrder []string
 	fullBusy  map[string]bool
-	// runUI runs a function on the UI thread (the window's Update; a test
-	// runs it at once): where work done off-thread comes back.
-	runUI       func(func())
+
+	runUI      func(func()) // deliver background work on the UI thread; tests may run it inline
+	afterInput func(func()) // Window.Update, always queued outside the current input pass
+
 	gifs        map[string]*ui.VideoPlayer // GIF attachments' looping players (media.go)
 	gifOrder    []string
 	gifBusy     map[string]bool
@@ -204,6 +200,7 @@ type App struct {
 	avatarAnimOrder []string
 
 	// Overlays.
+	modals       kit.ModalPresence
 	switcher     kit.SwitcherState
 	statusDraft  kit.StatusDraft
 	pollSheet    kit.SheetState
@@ -235,10 +232,11 @@ type App struct {
 	typing     map[string]*typingRoom // typing notices told to rooms (typing.go)
 	// narrow: the window is phone-sized this frame (no side panels);
 	// thread is the open thread, inThread says one is being drawn.
-	narrow   bool
-	thread   threadState
-	inThread bool
-	clips    map[string]*clip // audio messages played or being loaded, by event (audio.go)
+	narrow    bool
+	viewWidth float32 // logical width after applying the window zoom
+	thread    threadState
+	inThread  bool
+	clips     map[string]*clip // audio messages played or being loaded, by event (audio.go)
 	// Join / create / explore, and inviting (rooms.go); a room to open as
 	// soon as the sync has it.
 	re              roomEdit              // editing a room or community (roomedit.go)
@@ -291,6 +289,7 @@ type App struct {
 
 	noticeImages  map[string]uint64 // pending notification thumbnails by room
 	noticeImageID uint64
+	noticeVisit   *notificationVisit
 
 	win *mygo.Window
 	// MenuChanged, set by main, rebuilds the menu bar when what it checks
@@ -325,7 +324,6 @@ func New(src model.Source, pick *picker.Controller) *App {
 		mapBusy:    map[string]bool{},
 		fulls:      map[string]*ui.Bitmap{},
 		fullBusy:   map[string]bool{},
-		readMarked: map[string]string{},
 		files:      map[string][]waitingFile{},
 		previews:   map[string]*previewState{},
 		noPreview:  map[string]bool{},
@@ -341,15 +339,16 @@ func New(src model.Source, pick *picker.Controller) *App {
 		prefs:          defaultPrefs(),
 	}
 	a.pollDraft = kit.NewPollDraft()
-	src.OnChange(func() { a.srcGen++ }) // the source's lists are kept until it changes (framecache.go)
-	a.menuNav = a.nav
-	// Open the most recent chat, as a messenger does.
-	for _, r := range src.Rooms() {
-		if r.Community == "" {
-			a.open(r.ID)
-			break
+	src.OnChange(func() {
+		a.srcGen++ // invalidate the room lists (framecache.go)
+		if room := a.unreadLatest.room; room != "" {
+			// Leave and rejoin may both arrive before the next frame.
+			if _, joined := a.src.Room(room); !joined {
+				a.unreadLatest = unreadLatestHandoff{}
+			}
 		}
-	}
+	})
+	a.menuNav = a.nav
 	return a
 }
 
@@ -359,13 +358,12 @@ func (a *App) Attach(w *mygo.Window) {
 	a.win = w
 	a.detached = false
 	a.runUI = w.Update
+	a.afterInput = w.Update
 	kit.ClipboardText = mygo.Clipboard.ReadText // the composer pastes plain text itself
 	a.src.SetUpdate(w.Update)
 	if a.pick != nil {
 		a.pick.SetUpdate(w.Update)
 	}
-	// Coming back to the window is a frame: the room open there is read
-	// (readStep), whatever arrived while the user was away.
 	a.focused = true // opened in front
 	// Coming back also gives the open room's composer the keyboard, so a paste
 	// or typing lands in it without a click (room.go ignores this on phones).
@@ -390,6 +388,10 @@ func (a *App) Attach(w *mygo.Window) {
 
 func (a *App) windowFocusChanged(focused bool) {
 	a.focused = focused
+	if !focused {
+		// Don't turn window reactivation into a read.
+		a.unreadLatest = unreadLatestHandoff{}
+	}
 	if chooser := a.railPicture; chooser != nil {
 		if !focused {
 			if chooser.open {
@@ -416,29 +418,37 @@ func (a *App) windowFocusChanged(focused bool) {
 // app.
 func (a *App) Detach() {
 	a.detached = true
+	a.cancelPendingRoomVisits()
 	a.closeInlineVideo()
 	a.sweepVideoPosters(true)
 	a.closeClips()
 }
 
-// open opens a room: it becomes the open room, is marked read, and leads
-// the switcher's recents.
+// open explicitly selects a chat at latest. It leads the switcher's recents;
+// receipt handling waits for the requested tail, not the room selection.
 func (a *App) open(id string) {
 	a.openRoom(id, openRoomNormally)
+}
+
+// showingRoom describes the active chat surface, not native presentation.
+// Compact Back can leave a selection on the hidden page.
+func (a *App) showingRoom(id string) bool {
+	return id != "" && a.view == viewRoom && a.room == id && (!a.narrow || a.pushed)
 }
 
 type roomOpenMode uint8
 
 const (
 	openRoomNormally roomOpenMode = iota
+	openRoomPassively
 	openRoomAtMarker
-	openRoomLatestAfterMarker
 )
 
 func (a *App) openRoom(id string, mode roomOpenMode) {
 	if _, ok := a.src.Room(id); !ok {
 		return
 	}
+	a.CancelNotificationVisit()
 	a.unreadPopup.open = false
 	a.endUnreadReview()
 	if a.room != id {
@@ -447,16 +457,13 @@ func (a *App) openRoom(id string, mode roomOpenMode) {
 		a.sweepVideoPosters(true)
 	}
 	a.room, a.view, a.pushed = id, viewRoom, true
-	a.focusRoom = id   // the composer takes the keyboard when the room is built (not on phones)
-	a.restoreRoom = "" // the user chose; the last run's room no longer applies
+	a.focusRoom = id // the composer takes the keyboard when the room is built (not on phones)
 	a.profileMsg = ""
 	switch mode {
 	case openRoomAtMarker:
 		a.unreadReviewRoom = id
-	case openRoomLatestAfterMarker:
-		a.unreadLatest = unreadLatestHandoff{room: id}
-	default:
-		a.src.MarkRead(id)
+	case openRoomNormally:
+		a.visitRoomLatest(id)
 	}
 	recent := []string{id}
 	for _, r := range a.lastRooms {
@@ -469,6 +476,8 @@ func (a *App) openRoom(id string, mode roomOpenMode) {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	defer a.modals.Track()()
+	a.unreadLatest.ready = false
 	a.finishUnreadWrite(c)
 	a.frameStart()
 	defer a.frameEnd()
@@ -494,6 +503,7 @@ func (a *App) View(c *ui.Context) {
 		c.SetZoom(uiSizes[i].Zoom)
 	}
 	a.narrow = kit.Compact(c)
+	a.viewWidth, _ = c.Size()
 	a.syncVideoFullscreen()
 	if a.narrow {
 		a.unreadPopup.open = false
@@ -560,6 +570,7 @@ func (a *App) View(c *ui.Context) {
 		a.videoFullscreenView(c)
 	}
 	a.keyboardHelpView(c)
+	a.finishLatestVisit(c)
 	a.badgeSync()
 	kit.Toasts(c)
 	if a.toast != "" {
@@ -572,9 +583,11 @@ func (a *App) View(c *ui.Context) {
 		a.MenuChanged()
 	}
 	a.stateChanged()
+	a.notificationStep(c)
 }
 
 func (a *App) openSettings() {
+	a.cancelPendingRoomVisits()
 	a.unreadPopup.open = false
 	a.view, a.phoneTab = viewSettings, 3
 }
@@ -583,7 +596,7 @@ func (a *App) openSettings() {
 func (a *App) Actions() platform.Actions {
 	open := func() (model.Room, bool) { return a.src.Room(a.room) }
 	return platform.Actions{
-		QuickSwitcher:     func() { a.switcher.Toggle() },
+		QuickSwitcher:     a.toggleSwitcher,
 		QuickSwitcherKeys: a.workflowKey(switcherShortcut).label(),
 		NewMessage:        a.openPeople,
 		NewMessageKeys:    peopleAlias.label(),
@@ -591,14 +604,18 @@ func (a *App) Actions() platform.Actions {
 		JoinRoom:          func() { a.openRooms(0, 0) },
 		Settings:          a.openSettings,
 		SettingsKeys:      a.workflowKey(settingsShortcut).label(),
-		ToggleSidebar:     func() { a.sidebar = !a.sidebar },
-		KeyboardHelp:      func() { a.keyboardHelp = true },
+		ToggleSidebar:     func() { a.showSidebar(!a.sidebar) },
+		KeyboardHelp:      a.openKeyboardHelp,
 		KeyboardHelpKeys:  a.workflowKey(workflowHelpShortcut).label(),
 		Appearance:        func(mode int) { a.theme = mode },
 		AppearanceNow:     a.theme,
-		Layout:            func(l kit.NavLayout) { a.nav = l },
+		Layout:            a.setNavLayout,
 		LayoutNow:         a.nav,
-		MarkRead:          func() { a.src.MarkRead(a.room) },
+		MarkRead: func() {
+			if a.view == viewRoom && a.room != "" && (!a.narrow || a.pushed) {
+				a.markRoomRead(a.room)
+			}
+		},
 		Favourite: func() {
 			if r, ok := open(); ok {
 				a.src.SetFavourite(r.ID, !r.Favourite)
@@ -606,11 +623,11 @@ func (a *App) Actions() platform.Actions {
 		},
 		Mute: func(d kit.MuteFor) { a.roomAction(a.room, kit.RoomAction{Mute: &d}) },
 		RoomSettings: func() {
-			a.panel = panelInfo
+			a.setRoomPanel(panelInfo)
 		},
 		Leave: func() {
 			if _, ok := open(); ok {
-				a.leaving, a.leave.Open = a.room, true
+				a.confirmLeaveRoom(a.room)
 			}
 		},
 		Gallery: a.OpenGallery,
@@ -645,8 +662,11 @@ func (a *App) roomAction(id string, act kit.RoomAction) {
 	case act.ToggleLow:
 		a.src.SetLowPriority(id, !r.LowPriority)
 	case act.MarkRead:
-		a.src.MarkRead(id)
+		a.markRoomRead(id)
 	case act.MarkUnread:
+		if a.unreadLatest.room == id {
+			a.unreadLatest = unreadLatestHandoff{}
+		}
 		a.src.MarkUnread(id)
 	case act.Rename:
 		a.openRoomNick(id)
@@ -657,9 +677,13 @@ func (a *App) roomAction(id string, act kit.RoomAction) {
 		}
 		a.copyToClipboard("https://matrix.to/#/"+target, "Link copied")
 	case act.Settings:
-		a.open(id)
-		a.panel = panelInfo
+		// Opening info beside the visible chat isn't a new visit.
+		// setRoomPanel still cancels if info covers the chat.
+		if a.narrow || !a.showingRoom(id) {
+			a.openRoom(id, openRoomPassively)
+		}
+		a.setRoomPanel(panelInfo)
 	case act.Leave:
-		a.leaving, a.leave.Open = id, true
+		a.confirmLeaveRoom(id)
 	}
 }

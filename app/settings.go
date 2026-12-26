@@ -196,7 +196,7 @@ func (a *App) accountSettings(c *ui.Context) {
 				}
 			})
 			if kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
-				a.editStatus(me.Status)
+				a.openStatusEditor(me.Status)
 			}
 		})
 		// The name, and the picture's removal: only where the account can change them.
@@ -227,10 +227,10 @@ func (a *App) accountSettings(c *ui.Context) {
 	if acc != nil && (addHere || acc.Remove != nil) {
 		group(c, "", "", func() {
 			if addHere && kit.ChoiceRow(c.Key("add-account"), kit.IconPlus, "Add account", "Sign in to another account").Clicked() {
-				acc.Add()
+				a.addAccount()
 			}
 			if acc.Remove != nil && kit.ChoiceRow(c.Key("logout"), kit.IconLogOut, "Log out", "Keeps your keys backed up if key storage is on").Clicked() {
-				a.removing, a.removeAccount.Open = me.ID, true
+				a.confirmRemoveAccount(me.ID)
 			}
 		})
 	}
@@ -361,7 +361,7 @@ func (a *App) settingsPage(c *ui.Context) {
 	case "Security":
 		group(c, "This session", "", func() {
 			if kit.ChoiceRow(c, kit.IconShield, "Verify this session", "With another device (emoji) or your Security Key").Clicked() {
-				a.verify.Open, a.verifyStep = true, 0
+				a.openVerification(0)
 			}
 			a.keyRows(c)
 		})

@@ -662,7 +662,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 	// before the viewer is gone.
 	keep := *open
 	closing := false
-	ui.DialogBase(c, &keep, func(backdrop, panel ui.Element) {
+	DialogBase(c, &keep, func(backdrop, panel ui.Element) {
 		w, h := c.Size()
 		panel.Size(w, h).Label("Media viewer")
 		m := items[*index]

@@ -4,6 +4,13 @@ Minimal, quiet, content first. Neutral grays carry the interface; one light
 purple accent marks what matters. The tokens live in `kit/tokens.go`. Every
 screen uses them, and `kit/contrast_test.go` keeps every text pair at WCAG AA.
 
+## Chats at launch
+
+Open the existing Chats list without selecting a conversation. Keep the unread
+badges and Inbox reachable, as in [Slack’s iOS home](https://mobbin.com/explore/screens/8e65f9c9-5b08-4303-8a56-ef403676143e).
+On phones, keep **Mark as read** in the existing More sheet, separate from
+opening a conversation, like [Remote’s explicit menu action](https://mobbin.com/explore/screens/a91d8a15-9cc0-426a-91f7-328c0bfac635).
+
 ## Keyboard shortcuts
 
 Desktop **Help → Keyboard Shortcuts** uses a short, read-only list: labels on

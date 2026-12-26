@@ -28,7 +28,7 @@ func (a *App) openNoteEditor(id string) {
 	p, _ := a.src.Person(id)
 	n := a.noteOf(id)
 	a.noteEd = noteEditor{ID: id, Nick: n.Nick, Note: n.Note, Name: p.Name, Original: n}
-	a.noteEd.Sheet.Open = true
+	a.openCover(&a.noteEd.Sheet.Open)
 }
 
 func (a *App) savePersonNote(pn model.PrivateNotes, id string, edit model.PersonNoteEdit) {

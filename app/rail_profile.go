@@ -158,7 +158,7 @@ func (a *App) railProfileButton(c *ui.Context, me model.Person) {
 						divide()
 						if profileDangerAction(c.Key("logout"), kit.IconLogOut, "Log out").HasPopup(ui.PopupDialog).Clicked() {
 							d.Open = false
-							a.removing, a.removeAccount.Open = me.ID, true
+							a.confirmRemoveAccount(me.ID)
 						}
 					}
 				})
@@ -523,7 +523,7 @@ func (a *App) savedAccounts(c *ui.Context, open *bool, acc *Accounts, entries []
 		add = profileAction(c.Key("add"), kit.IconPlus, "Add account", false)
 		if add.Clicked() {
 			*open = false
-			acc.Add()
+			a.addAccount()
 		}
 	}
 	if firstSwitch.Valid() {

@@ -1144,6 +1144,18 @@ func (s *Source) react(room, eventID, key, shortcode string) bool {
 // MarkRead reads a room to its end: the marker goes to the server, the
 // room clears at once.
 func (s *Source) MarkRead(room string) {
+	s.markRead(room, "")
+}
+
+func (s *Source) MarkReadIfLatest(room, event string) {
+	if event != "" {
+		s.markRead(room, event)
+	}
+}
+
+var _ model.LatestReader = (*Source)(nil)
+
+func (s *Source) markRead(room, expected string) {
 	if s.cli == nil {
 		return
 	}
@@ -1158,7 +1170,7 @@ func (s *Source) MarkRead(room string) {
 			break
 		}
 	}
-	if last == "" {
+	if last == "" || (expected != "" && last != expected) {
 		return
 	}
 	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread

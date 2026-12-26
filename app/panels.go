@@ -31,6 +31,41 @@ func sidePanelTitle(p panel) string {
 	}
 }
 
+func compactPanelSheet(p panel) bool { return p == panelPins || p == panelThread }
+
+func (a *App) roomPanelCovers() bool {
+	if a.panel == panelNone || a.view != viewRoom || a.room == "" {
+		return false
+	}
+	if a.narrow {
+		return compactPanelSheet(a.panel)
+	}
+	return !a.docksRoomPanel(a.panel)
+}
+
+func (a *App) setRoomPanel(p panel) {
+	a.panel = p
+	if a.roomPanelCovers() {
+		a.cancelPendingRoomVisits()
+	}
+}
+
+func (a *App) showSidebar(show bool) {
+	covered := a.roomPanelCovers()
+	a.sidebar = show
+	if !covered && a.roomPanelCovers() {
+		a.cancelPendingRoomVisits()
+	}
+}
+
+func (a *App) setNavLayout(layout kit.NavLayout) {
+	covered := a.roomPanelCovers()
+	a.nav = layout
+	if !covered && a.roomPanelCovers() {
+		a.cancelPendingRoomVisits()
+	}
+}
+
 // sidePanel stays open when switching rooms, showing the new room's details.
 func (a *App) sidePanel(c *ui.Context, r model.Room) {
 	p := kit.Of(c)
@@ -159,7 +194,7 @@ func (a *App) roomInfoBody(c *ui.Context, r model.Room) {
 		}
 	}
 	if kit.Button(c, kit.Danger, "Leave", kit.IconLogOut).Clicked() {
-		a.leaving, a.leave.Open = r.ID, true
+		a.confirmLeaveRoom(r.ID)
 	}
 }
 
@@ -314,7 +349,7 @@ func (a *App) memberRow(c *ui.Context, ps model.Person) {
 		})
 	})
 	if b.Clicked() && !a.requestRailProfile(c, ps.ID) {
-		a.profileOpen, a.profileSheet.Open = ps.ID, true
+		a.openProfileSheet(ps.ID)
 	}
 }
 
@@ -437,10 +472,10 @@ func (a *App) peopleView(c *ui.Context, back, narrowPane bool) {
 			}
 			switch {
 			case act.Open != "":
+				a.chooseScope("")
 				a.openDM(act.Open, a.open)
-				a.community = ""
 			case act.Profile != "":
-				a.profileOpen, a.profileSheet.Open = act.Profile, true
+				a.openProfileSheet(act.Profile)
 			}
 		})
 	})

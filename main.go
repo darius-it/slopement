@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -125,6 +126,40 @@ func main() {
 			}
 		})
 	}
+	// MyGo delivers native clicks on the main thread, possibly before
+	// WhenReady (e.g. a macOS banner that launches the app). Capture there,
+	// not in a queued Window.Update that may run after an account switch.
+	var noticeClicks notificationClicks
+	var noticeAccount string // active or currently opening account
+	var addingAccount bool
+	var noticeSessions []*matrix.Session
+	if lg != nil {
+		noticeSessions, _ = matrix.Sessions()
+	}
+	flushNotification := func() {
+		if a != nil && signed {
+			if id, deadline := noticeClicks.take(noticeAccount, time.Now()); id != "" {
+				a.OpenNotificationUntil(id, deadline)
+			}
+		}
+	}
+	mygo.App.OnNotificationClick(func(id string) {
+		if lg != nil && !addingAccount {
+			active := ""
+			if signed {
+				active = noticeAccount
+			}
+			if noticeClicks.capture(id, time.Now(), noticeSessions, active) {
+				flushNotification()
+			}
+		}
+		if shareWin != nil {
+			shareWin.Show() // out of the tray, if it hid the window
+			shareWin.Restore()
+			shareWin.Focus()
+			shareWin.Invalidate()
+		}
+	})
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(platform.Window(mygo.WindowOptions{
 			Title:     "slopement",
@@ -140,19 +175,6 @@ func main() {
 
 		shareWin = win
 		setMenu := func() { mygo.App.SetMenu(platform.MenuBar(a.Actions(), win.Update)) }
-
-		// A click on a desktop notification brings the window forward on the
-		// room it was about (its ID).
-		mygo.App.OnNotificationClick(func(id string) {
-			win.Update(func() {
-				if a != nil && (lg == nil || signed) {
-					a.OpenFromNotification(id)
-				}
-				win.Show() // out of the tray, if "Minimize to tray" hid it
-				win.Restore()
-				win.Focus()
-			})
-		})
 
 		// Debug → Component Gallery: the kit's gallery, in its own window
 		// (one at a time).
@@ -181,6 +203,7 @@ func main() {
 			refresh := func() {
 				entries = entries[:0]
 				sessions, _ := matrix.Sessions()
+				noticeSessions = sessions
 				for _, s := range sessions {
 					entries = append(entries, app.AccountEntry{
 						User: string(s.UserID), Server: s.ServerName,
@@ -198,6 +221,7 @@ func main() {
 				cur.cancel()
 				cur.src.Flush()
 				a.SaveState()
+				a.CancelNotificationVisit()
 				a.Detach()
 				cur.acc.Close()
 				cur = nil
@@ -216,12 +240,16 @@ func main() {
 				List: func() []app.AccountEntry { return entries },
 				Switch: func(user string) {
 					if s := find(user); s != nil {
+						noticeClicks.clear()
 						openAccount(s, nil)
 					}
 				},
 				Add: func() {
 					// The sign-in over the running app, with a way back.
-					lg.BeginAdd(func() { signed = cur != nil })
+					noticeClicks.clear()
+					a.CancelNotificationVisit()
+					addingAccount = true
+					lg.BeginAdd(func() { signed, addingAccount = cur != nil, false })
 					signed = false
 				},
 				Remove: func(user string) {
@@ -230,8 +258,12 @@ func main() {
 						return
 					}
 					wasCurrent := cur != nil && cur.user == user
+					if wasCurrent || noticeClicks.owner == user {
+						noticeClicks.selectAccount("")
+					}
 					if wasCurrent {
 						stop()
+						noticeAccount = ""
 					}
 					if err := s.Delete(); err != nil {
 						log.Printf("removing %s: %v", user, err)
@@ -242,7 +274,9 @@ func main() {
 						lg.EndAdd()
 						signed = false
 						lg.Reload()
-						lg.Resume()
+						if len(noticeSessions) != 0 {
+							openAccount(noticeSessions[0], nil)
+						}
 					}
 				},
 			}
@@ -251,11 +285,23 @@ func main() {
 			// sync loop are opened off the UI thread, then the window swaps
 			// to the app on the account, with the loop running.
 			openAccount = func(s *matrix.Session, client *mautrix.Client) {
+				noticeAccount = string(s.UserID)
+				noticeClicks.selectAccount(noticeAccount)
+				addingAccount = false
 				lg.BeginOpen()
 				stop()
 				signed = false
 				go func() {
 					ctx := context.Background()
+					cli := client
+					if cli == nil {
+						var err error
+						cli, err = matrix.Dial(ctx, s)
+						if err != nil {
+							lg.Fail(savedLoginFailure(err))
+							return
+						}
+					}
 					acc, err := matrix.Open(ctx, s.UserID, s.DeviceID)
 					if err != nil {
 						if errors.Is(err, matrix.ErrLocked) {
@@ -265,15 +311,6 @@ func main() {
 						lg.Fail("Opening the account failed: " + err.Error())
 						return
 					}
-					cli := client
-					if cli == nil {
-						cli, err = matrix.Dial(ctx, s)
-						if err != nil {
-							acc.Close()
-							lg.Fail("Opening the saved login failed: " + err.Error())
-							return
-						}
-					}
 					src, err := matrix.NewSynced(ctx, acc, cli)
 					if err != nil {
 						acc.Close()
@@ -282,8 +319,8 @@ func main() {
 					}
 					win.Update(func() {
 						a = app.New(src, pick)
-						// The app's own state (layout, settings, where the
-						// user was, drafts) comes back with the account.
+						// Preferences, recents and drafts come back with the
+						// account; opening a room is a separate action.
 						if dir, err := matrix.AccountDir(string(s.UserID)); err == nil {
 							a.SetStatePath(filepath.Join(dir, "ui.json"))
 						}
@@ -301,6 +338,7 @@ func main() {
 						signed = true
 						setMenu()
 						src.Start(syncCtx)
+						flushNotification()
 						flushShares() // a file the app was opened with
 					})
 				}()
@@ -330,7 +368,13 @@ func main() {
 			mygo.Power.OnResume(wake)
 			// The account used last opens on its own: the sign-in shows only
 			// when there is none, or it cannot be opened.
-			lg.Resume()
+			if s := noticeClicks.startup(time.Now(), noticeSessions); s != nil {
+				openAccount(s, nil)
+			} else if len(noticeSessions) != 0 {
+				// Name the account before authentication starts, so even a click
+				// during wallet unlock is bound to the account being opened.
+				openAccount(noticeSessions[0], nil)
+			}
 		} else {
 			a.OpenGallery = openGallery
 			a.Attach(win)
@@ -342,5 +386,16 @@ func main() {
 	app.BindCalls() // the call page's bridge (app/callsession.go)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func savedLoginFailure(err error) string {
+	switch {
+	case errors.Is(err, matrix.ErrNoToken):
+		return "Sign in again — this login has no token."
+	case errors.Is(err, matrix.ErrKeychain):
+		return "The system keychain would not give the saved login. " + matrix.KeychainHelp()
+	default:
+		return "The saved login could not be read — sign in again."
 	}
 }

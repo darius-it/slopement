@@ -37,6 +37,23 @@ unread count on the tray icon too, never tried on a real desktop. On Linux the
 tray needs `libayatana-appindicator3` (and a panel that shows tray icons: GNOME
 needs its AppIndicator extension); without it the settings turn themselves off.
 
+## Read receipts
+Passive navigation and message jumps don't acknowledge a room. Use an
+explicit chat selection, Jump to latest, or Mark as read. Slopement doesn't
+send receipts just because a room is focused or at the end: the toolkit's
+layout state can't confirm what was actually presented. Inside a chat, a
+Matrix link to an already joined room can open the exact message here. Links
+to other rooms and links opened outside the app still use the system handler.
+
+Desktop notification clicks can visit the exact message instead of a newer
+one. The visit waits up to 90 seconds for its saved account and room history.
+A banner for a different account does not switch away from an open account.
+Old room-only banners do not open a chat: they don't identify the account
+that received them. Ambiguous older event paths aren't interpreted as links.
+MyGo uses the click ID for replacement, so separate messages can leave
+separate banners rather than replacing the previous banner for that chat.
+On macOS, Notification Center can still group banners by chat and account.
+
 ## Phones
 The app has been tried lightly on an iPhone. An Android 15 emulator reached
 sign-in and ran through chats, navigation and mock call controls. Physical

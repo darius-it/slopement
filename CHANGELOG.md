@@ -16,6 +16,9 @@ would notice; when you tag a release, rename that heading to the tag
 - Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
 
 ### Fixed
+- Start on Chats without opening the last room. Drafts and unread badges are preserved. Selecting a chat or choosing Jump to latest acknowledges the latest messages only if the visit isn't interrupted. Switching communities cancels the pending receipt; opening Room info beside the same visible chat does not. Returning to the window, going Back or Forward, and visiting an older message don't mark the room read. On phones, More → Mark as read explicitly clears the room's unread badge.
+- Clicking a desktop message notification opens that message, including thread replies, without marking newer messages as read. If you open a dialog before the message is ready, the dialog takes priority. Older notifications that don't identify an account no longer open a chat.
+- Matrix message links clicked in a chat open the exact message in a room you've joined, without marking newer messages as read.
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
 - Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
 - Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.

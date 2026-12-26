@@ -25,17 +25,22 @@ func (a *App) unreadInboxHint() string {
 
 func (a *App) openUnreadInbox(c *ui.Context) {
 	if a.narrow {
+		if a.phoneTab != phoneInboxTab {
+			a.phoneRoomStop = phoneRoomStop{}
+		}
 		a.openCompactInbox()
 		return
 	}
 	a.switcher.Open = false
-	a.unreadPopup = unreadInboxPopupState{open: true, selected: -1}
+	a.unreadPopup = unreadInboxPopupState{selected: -1}
+	a.openCover(&a.unreadPopup.open)
 	if a.view == viewRoom && a.room != "" && a.draft(a.room).Focused(c) {
 		a.unreadPopup.composer = a.room
 	}
 }
 
 func (a *App) openCompactInbox() {
+	a.cancelPendingRoomVisits()
 	a.stopTyping(a.room)
 	a.view, a.pushed, a.phoneTab = viewUnreadInbox, false, phoneInboxTab
 }
@@ -134,7 +139,7 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 	}
 	p := kit.Of(c)
 	_, h := c.Size()
-	ui.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
+	kit.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
 		if !st.open || a.workflowKey(inboxShortcut).closes(c, panel) || inboxAlias.closes(c, panel) {
 			st.open = false
 			return
@@ -252,8 +257,8 @@ func (a *App) unreadInboxRow(c *ui.Context, entry unreadInboxLine, row ui.ListRo
 	roomMenu := func(m *ui.Menu) {
 		act := kit.RoomMenu(m, a.menuState(r), a.now)
 		if act.Settings && popup {
-			a.openInboxRoom(r.ID, openRoomNormally)
-			a.panel = panelInfo
+			a.openInboxRoom(r.ID, openRoomPassively)
+			a.setRoomPanel(panelInfo)
 		} else {
 			a.roomAction(r.ID, act)
 		}
@@ -294,8 +299,6 @@ func (a *App) activateInboxLine(entry unreadInboxLine) {
 	mode := openRoomNormally
 	if entry.marker {
 		mode = openRoomAtMarker
-	} else if a.unreadReviewRoom == id || a.markerPositioned[id] || a.unreadLatest.room == id {
-		mode = openRoomLatestAfterMarker
 	}
 	if a.openInboxRoom(id, mode) && entry.marker {
 		a.jumpToMessageUnread(id)
@@ -308,10 +311,7 @@ func (a *App) openInboxRoom(id string, mode roomOpenMode) bool {
 		return false
 	}
 	if !a.narrow {
-		a.community, a.tab = r.Community, 0
-		if r.Community != "" {
-			a.tab = 1
-		}
+		a.chooseRoomScope(r.Community)
 	}
 	a.openRoom(id, mode)
 	return true

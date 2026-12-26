@@ -319,7 +319,7 @@ func (a *App) communitiesTab(c *ui.Context) {
 			ui.Text(c, "All communities").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 		})
 		if back.Clicked() {
-			a.community = ""
+			a.chooseScope("")
 		}
 		a.communityHome(c, cm)
 		ui.Text(c, "Rooms").FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted).Padding(kit.S2, kit.S2, kit.S1, kit.S2)
@@ -375,7 +375,7 @@ func (a *App) communityCard(c *ui.Context, cm model.Community) {
 	kit.ContextMenu(c, b, func(m *ui.Menu) { a.communityMenu(cm, m) })
 	a.reorderable(c, b, cm) // drag a card to where it belongs
 	if b.Clicked() {
-		a.community = cm.ID
+		a.chooseScope(cm.ID)
 	}
 }
 

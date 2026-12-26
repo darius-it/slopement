@@ -41,6 +41,7 @@ func (a *App) pickPicture(title string, then func(model.File), finished func()) 
 	if open == nil {
 		open = mygo.Dialog.Open
 	}
+	a.cancelPendingRoomVisits()
 	go func() {
 		paths, err := open(mygo.OpenDialogOptions{
 			Parent: win, Title: title, ButtonLabel: "Use picture",

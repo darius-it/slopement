@@ -45,8 +45,8 @@ var workflowMods = func() ui.Modifiers {
 }()
 
 var (
-	workflowHelpShortcut = workflowShortcut{"help", "Keyboard shortcuts", shortcutChord{workflowMods, ui.KeyG}, func(a *App, _ *ui.Context) { a.keyboardHelp = true }, false}
-	switcherShortcut     = workflowShortcut{"switcher", "Quick switcher", shortcutChord{ui.Cmd, ui.KeyK}, func(a *App, _ *ui.Context) { a.switcher.Toggle() }, false}
+	workflowHelpShortcut = workflowShortcut{"help", "Keyboard shortcuts", shortcutChord{workflowMods, ui.KeyG}, func(a *App, _ *ui.Context) { a.openKeyboardHelp() }, false}
+	switcherShortcut     = workflowShortcut{"switcher", "Quick switcher", shortcutChord{ui.Cmd, ui.KeyK}, func(a *App, _ *ui.Context) { a.toggleSwitcher() }, false}
 	inboxShortcut        = workflowShortcut{"inbox", "Unread inbox", shortcutChord{ui.Cmd, ui.KeyI}, (*App).openUnreadInbox, true}
 	peopleShortcut       = workflowShortcut{"people", "People", shortcutChord{ui.Cmd | ui.Shift, ui.KeyP}, func(a *App, _ *ui.Context) { a.openPeople() }, true}
 	searchShortcut       = workflowShortcut{"search", "Search all chats", shortcutChord{ui.Cmd | ui.Shift, ui.KeyF}, func(a *App, _ *ui.Context) { a.openSearch("") }, false}
@@ -186,6 +186,8 @@ func (a *App) keyboardShortcuts(c *ui.Context, shell ui.Element) {
 		bind(peopleShortcut, peopleAlias)
 	}
 }
+
+func (a *App) openKeyboardHelp() { a.openCover(&a.keyboardHelp) }
 
 func (a *App) keyboardHelpView(c *ui.Context) {
 	kit.Dialog(c, &a.keyboardHelp, "Keyboard shortcuts", 460, func() {

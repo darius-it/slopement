@@ -125,6 +125,7 @@ func (a *App) searchDeeper(c *ui.Context, q model.SearchQuery) {
 
 // openSearch shows the search screen, with a query typed in already.
 func (a *App) openSearch(text string) {
+	a.cancelPendingRoomVisits()
 	a.srch = searchState{Text: text, Asked: noSearch, Final: true}
 	a.view = viewSearch
 }
@@ -200,6 +201,9 @@ func (a *App) searchView(c *ui.Context, back bool) {
 			}
 		})
 		ui.Scroll(c.Key("results")).Grow(1).Padding(kit.S2, kit.S4, kit.S6, kit.S4).Gap(kit.S1).Children(func() {
+			if v := a.noticeVisit; v != nil && v.fromSearch && v.origin.search == st.Text {
+				ui.Text(c, "Finding message…").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
+			}
 			switch {
 			case !ok:
 				emptyNote(c, "This account can't search messages here.")
@@ -285,7 +289,7 @@ func (a *App) searchResults(c *ui.Context, q model.SearchQuery) {
 func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 	p := kit.Of(c)
 	sender, _ := a.person(h.Sender)
-	b := ui.ButtonBase(c.Key("hit:" + h.Event)).Gap(kit.S3).Padding(kit.S2, kit.S3).Radius(kit.RadiusSm).
+	b := ui.ButtonBase(c.Key("hit:"+h.Event)).Gap(kit.S3).Padding(kit.S2, kit.S3).Radius(kit.RadiusSm).
 		AlignItems(ui.Start).Justify(ui.Start).Label("Go to the message from " + sender.Name)
 	kit.RowFill(c, b, false)
 	kit.Pressable(b)
@@ -309,9 +313,8 @@ func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 		})
 	})
 	if b.Clicked() {
-		a.open(h.Room)
-		a.jumpTo(h.Room, h.Event)
-		a.jumpAt = h.Time
+		a.queueMessageVisit(notificationTarget{room: h.Room, event: h.Event}, time.Now().Add(jumpSeek))
+		a.noticeVisit.fromSearch = true
 	}
 }
 

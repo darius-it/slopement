@@ -80,7 +80,8 @@ type MessageData struct {
 	ImageW, ImageH float32
 	// Doc is the formatted body (package format); when set it is shown
 	// in place of Body.
-	Doc *format.Node
+	Doc        *format.Node
+	LinkAction func(url string) (key string, action func())
 	// Media, File and Embed are attachments and a link's preview.
 	Media []MediaSpec
 	File  *FileSpec
@@ -387,7 +388,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 				body := func() {
 					if m.Doc != nil {
 						// Selected with the rest of the timeline (the list is Selectable).
-						MessageBody(c, m.ID, m.Doc, m.Reveals, BodyStyle{Color: fg, Shared: true, Menu: textMenu})
+						MessageBody(c, m.ID, m.Doc, m.Reveals, BodyStyle{Color: fg, Shared: true, Menu: textMenu, LinkAction: m.LinkAction})
 					} else if m.Body != "" {
 						ContextMenu(c, ui.RichText(c, ui.Span{Text: m.Body, Color: fg}).FontSize(SizeBody).LineHeight(1.45), textMenu)
 					}

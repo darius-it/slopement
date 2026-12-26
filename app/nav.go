@@ -4,6 +4,8 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo/ui"
+
+	"slopement/kit"
 )
 
 // Back and forward: where the user has been (a room, People, Settings, a
@@ -15,6 +17,7 @@ type place struct {
 	view      view
 	room      string // only in a room
 	community string
+	tab       int    // desktop Chats/Communities, even when neither has a room open
 	settings  string // only in Settings: the page
 }
 
@@ -29,7 +32,7 @@ const navMax = 60
 
 // here is where the user is now.
 func (a *App) here() place {
-	p := place{view: a.view, community: a.community}
+	p := place{view: a.view, community: a.community, tab: a.tab}
 	switch a.view {
 	case viewRoom:
 		p.room = a.room
@@ -84,23 +87,39 @@ func (a *App) navGo(by int) {
 			}
 		}
 		n.at = i
+		a.CancelNotificationVisit()
 		a.endUnreadReview()
-		a.view, a.community, a.settings = p.view, p.community, p.settings
-		if p.view == viewRoom && p.room != "" {
+		a.cancelMessageJump()
+		a.chooseScope(p.community)
+		a.view, a.settings, a.tab = p.view, p.settings, p.tab
+		// This exact history stop wins over Jump to last, including an
+		// unselected chat list in a different scope.
+		a.scope, a.scopeInit = p.community, true
+		if p.view == viewRoom {
 			a.stopTyping(a.room)
-			a.room, a.pushed = p.room, true
+			a.room, a.pushed = p.room, p.room != ""
 			a.profileMsg = ""
-			a.src.MarkRead(p.room)
 			a.focusRoom = p.room
 		}
 		return
 	}
 }
 
-func (a *App) openPeople() { a.view, a.phoneTab = viewPeople, 2 }
+func (a *App) openPeople() {
+	a.cancelPendingRoomVisits()
+	a.view, a.phoneTab = viewPeople, 2
+}
 
 // navKeys goes back and forward for the keys that do.
 func (a *App) navKeys(c *ui.Context) {
+	if a.narrow && kit.PhoneOS() {
+		// MyGo offers the native Back to the room router, not the
+		// desktop's history. At the list root it must leave the app.
+		if a.view == viewSearch && c.Shortcut(0, ui.KeyBack) {
+			a.view = viewRoom
+		}
+		return
+	}
 	backKey, fwdKey := ui.Alt, ui.Alt
 	left, right := ui.KeyLeft, ui.KeyRight
 	if runtime.GOOS == "darwin" {

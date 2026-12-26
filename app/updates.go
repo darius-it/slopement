@@ -161,7 +161,7 @@ func (a *App) checkUpdates(manual bool) {
 	gen := d.gen
 	if manual {
 		*d = updateDialog{Phase: updChecking, gen: gen}
-		d.Sheet.Open = true
+		a.openCover(&d.Sheet.Open)
 	}
 	runUI := a.runUI
 	if runUI == nil {
@@ -190,7 +190,9 @@ func (a *App) checkUpdates(manual bool) {
 				// Skipped by the user: not offered again at startup.
 			default:
 				d.Phase, d.Offer, d.Err = updAvailable, offer, ""
-				d.Sheet.Open = true
+				if !d.Sheet.Open {
+					a.openCover(&d.Sheet.Open)
+				}
 			}
 		})
 	}()

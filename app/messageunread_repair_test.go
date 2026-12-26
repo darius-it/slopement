@@ -67,7 +67,7 @@ func TestMessageUnreadMarkerAndLiveInboxRoutes(t *testing.T) {
 		}
 		settle(tt)
 		if len(src.reads) != 1 || src.reads[0] != room.ID || a.jumpID != "" || !a.hasMessageUnread(room.ID) {
-			t.Fatalf("ordinary route did not remain independent: %v, seek %q", src.reads, a.jumpID)
+			t.Fatalf("ordinary route did not remain independent (keyboard %t): reads %v, seek %q", keyboard, src.reads, a.jumpID)
 		}
 	}
 }

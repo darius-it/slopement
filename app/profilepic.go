@@ -24,5 +24,5 @@ func (a *App) openProfilePicture(person string) {
 	if img := a.avatar(p, 0).Image; img != nil { // not a nil bitmap as a non-nil source
 		spec.Still = img
 	}
-	a.viewerItems, a.viewerAt, a.viewer = []kit.MediaSpec{spec}, 0, true
+	a.openMediaViewer([]kit.MediaSpec{spec}, 0)
 }
