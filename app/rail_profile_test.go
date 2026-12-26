@@ -482,6 +482,10 @@ func TestRailPopupClearStatusKeepsEditorOpen(t *testing.T) {
 	fieldBefore, _ := tt.AccessByRole(ui.RoleTextField, "Status")
 	expiry, _ := tt.Find("Status expiry")
 	saveBefore, _ := tt.AccessByRole(ui.RoleButton, "Save")
+	if !tt.HasText("Hide after") || !tt.HasText("Use Clear status to remove it for others.") {
+		t.Fatal("status editor does not distinguish local expiry from public clearing")
+	}
+	snap(t, "rail-profile-hide-after", tt)
 	f, e, s := fieldBefore.Bounds, expiry, saveBefore.Bounds
 	if r.X < f.X+f.W || r.Y+r.H/2 < f.Y || r.Y+r.H/2 > f.Y+f.H {
 		t.Fatalf("Clear status must be at the right edge of the field: %v beside %v", r, f)
@@ -490,7 +494,7 @@ func TestRailPopupClearStatusKeepsEditorOpen(t *testing.T) {
 		t.Fatal("status field offers two conflicting clear actions")
 	}
 	if e.W == 0 || s.X < e.X+e.W || s.Y != e.Y {
-		t.Fatalf("Save should sit beside Clear after: %v beside %v", s, e)
+		t.Fatalf("Save should sit beside the expiry selector: %v beside %v", s, e)
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	settle(tt)

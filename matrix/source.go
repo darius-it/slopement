@@ -29,17 +29,26 @@ type Source struct {
 
 	personNotes map[string]model.PersonNote // private nicknames and notes (notes.go)
 
-	roomNicks        map[string]string // private room names (roomnames.go)
-	uploadLimit      int64             // the server's largest file, 0 unknown (uploadlimit.go)
-	savedStatus      model.Status      // status with its expiry, from account data (status.go)
-	statusSeen       bool              // compared the saved status with the server's this run
-	statusTimer      *time.Timer
-	ownPresenceKnown bool
-	statusEdit       pendingStatusEdit
-	statusSaves      saveQueue[storedStatus]
-	presenceSaves    saveQueue[string]
-	direct           map[string]bool // the DM rooms (m.direct)
-	people           map[string]*model.Person
+	roomNicks       map[string]string // private room names (roomnames.go)
+	uploadLimit     int64             // the server's largest file, 0 unknown (uploadlimit.go)
+	savedStatus     model.Status      // expiry metadata, not authoritative status text
+	statusTimer     *time.Timer
+	statusExpiry    model.Status // schedule at most once for a given matching expiry
+	statusRevision  uint64       // fences startup presence GETs (UI thread)
+	statusCheck     *ownStatusCheck
+	statusCleared   bool // the latest confirmed presence was blank
+	statusClearSeen bool // after a confirmed clear, remote deadlines are ambiguous
+	statusLocalEnd  bool // both parts of a local timed save were acknowledged after the clear
+	statusContext   context.Context
+	statusDataSeen  bool         // sync or a local edit takes precedence over startup GET
+	statusDataKnown bool         // metadata came from an accepted snapshot or a PUT acknowledgement
+	statusEdited    bool         // after a local save, changed echoes require readback
+	statusKnown     model.Status // last confirmed text, without its expiry
+	statusRecheck   statusFields // sync or expiry while a local write is pending
+	statusEdit      *model.Status
+	statusSaves     saveQueue[*model.Status]
+	direct          map[string]bool // the DM rooms (m.direct)
+	people          map[string]*model.Person
 	// encrypted counts the messages still waiting for keys: the verify
 	// prompt shows while any are there and the session is unverified.
 	encrypted int
@@ -60,6 +69,8 @@ type Source struct {
 	queue     []func()
 	pendToken string   // the sync token of a batch that ended inside another
 	pendLeft  []string // and the rooms it left
+	// Also guarded by mu: completed status PUTs awaiting model reconciliation.
+	statusResults []statusSaveResult
 
 	// callWatch are the call pages listening for a room's events (rtc.go).
 	callMu     sync.Mutex

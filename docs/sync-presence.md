@@ -23,12 +23,17 @@ control. Some servers disable or rate-limit presence. In particular, a
 successful sync response need not mean the presence request was applied.
 
 Changing the selection sends no `PUT /presence` and does not send or rewrite
-`status_msg`. Custom status saves, restores and clears still use the Matrix
+`status_msg`. Explicit custom status saves and clears use the Matrix
 presence endpoint because there is no separate interoperable status-write
 endpoint. These writes include the current session's desired presence value,
 not the aggregated account presence; the endpoint can apply that value as well
 as the message. An already-dispatched status write can complete after the
 local choice changes.
+
+Startup and expiry only read. Expiry hides the status locally; use Clear
+status to remove it for others. Once this session confirms a blank status,
+it won't infer a remote deadline by matching public text to private metadata:
+those two resources don't share a status revision.
 
 ## Loopback check
 

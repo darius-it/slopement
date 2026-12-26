@@ -72,6 +72,10 @@ func SheetTitle(c *ui.Context, title string, open *bool) {
 // caught and turned around at any moment. The scrim fades with it. A tap
 // on the scrim or Escape closes it too.
 func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
+	sheet(c, st, title, false, fn)
+}
+
+func sheet(c *ui.Context, st *SheetState, title string, keepAboveInset bool, fn func()) {
 	if st.Open && !st.alive {
 		st.alive, st.fresh = true, true
 	}
@@ -90,7 +94,13 @@ func Sheet(c *ui.Context, st *SheetState, title string, fn func()) {
 		// indicator) covers the window's bottom edge: the sheet is an
 		// overlay, so it keeps clear of it itself.
 		top, _, bottom, _ := c.SafeArea()
-		backdrop.Justify(ui.End).AlignItems(ui.Stretch).Padding(top, 0, 0, 0)
+		var belowPanel float32
+		if keepAboveInset {
+			// Large keyboard insets belong outside this sheet's height cap.
+			// Padding the panel itself leaves too little room for its footer.
+			belowPanel, bottom = bottom, 0
+		}
+		backdrop.Justify(ui.End).AlignItems(ui.Stretch).Padding(top, 0, belowPanel, 0)
 		panel.Radius(RadiusLg+4, RadiusLg+4, 0, 0).Background(p.Raised).Padding(0, S4, S6+bottom, S4).Gap(S3).
 			MaxHeightPercent(88).AlignSelf(ui.Stretch).Shadow(0, -8, 32, -12, p.Shadow)
 		grab := ui.Box(c).Height(24).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center).

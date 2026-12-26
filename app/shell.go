@@ -412,7 +412,7 @@ func (a *App) meNameAndStatus(c *ui.Context) {
 			}
 		})
 		if b.Clicked() {
-			a.statusDraft.Edit(status(me.Status))
+			a.editStatus(me.Status)
 		}
 	})
 }

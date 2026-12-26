@@ -23,6 +23,10 @@ would notice; when you tag a release, rename that heading to the tag
 - The Rail profile popup closes when you move keyboard focus elsewhere, but stays open while you use its controls, submenus or picture chooser.
 - Send, cancel, and attachment removal stay reachable in short chats when the keyboard opens. Attachments scroll in one row, and removing a file while editing no longer removes a different file from your draft.
 - Quick Switcher closes on the first Escape, shortcut, or click outside it, even when a tooltip is under the pointer.
+- Delayed updates no longer replace a custom status you just saved or text confirmed after a clear. Signing in on another device no longer republishes a status you already cleared. If a save loses its reply, the app checks what the server kept.
+- If a later status edit and the server check both fail, the app keeps the last confirmed status. After this session confirms a clear, it shows new status text without assuming a deadline set on another device.
+- Expired custom statuses are hidden on your device. Use Clear to remove the public status: automatic clearing could overwrite another device's newer status.
+- A new custom status no longer disappears because it inherited the previous status's expired timer.
 
 ## v0.4.1-alpha.1
 

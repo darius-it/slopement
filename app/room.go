@@ -513,7 +513,7 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 		a.verify.Open, a.verifyStep = true, 0
 	case act.EditStatus:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
-		a.statusDraft.Edit(status(a.src.Me().Status))
+		a.editStatus(a.src.Me().Status)
 	}
 }
 

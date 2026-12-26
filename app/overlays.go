@@ -7,6 +7,15 @@ import (
 	"slopement/model"
 )
 
+// Start a fresh draft for a locally hidden status. The source retains the
+// public status until the user explicitly saves a replacement or clears it.
+func (a *App) editStatus(st model.Status) {
+	if !st.Set(a.now) {
+		st = model.Status{}
+	}
+	a.statusDraft.Edit(status(st))
+}
+
 // overlays are the dialogs, sheets and popovers any screen can open.
 func (a *App) overlays(c *ui.Context) {
 	a.switcherOverlay(c)

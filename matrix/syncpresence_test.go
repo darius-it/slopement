@@ -157,6 +157,8 @@ func TestStatusWritesRespectSyncPresence(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.me.Presence = model.Online // another device may be online
+			s.statusContext = t.Context()
+			next := statusUpdates(t, s)
 			s.SetSyncPresence(tc.mode)
 			await := func(msg string) {
 				t.Helper()
@@ -171,8 +173,10 @@ func TestStatusWritesRespectSyncPresence(t *testing.T) {
 			}
 			s.SetStatus(model.Status{Text: "Having lunch"})
 			await("Having lunch")
+			next()() // finish the save on the model thread
 			s.SetStatus(model.Status{})
 			await("")
+			next()()
 		})
 	}
 }

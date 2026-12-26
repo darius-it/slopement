@@ -196,7 +196,7 @@ func (a *App) accountSettings(c *ui.Context) {
 				}
 			})
 			if kit.Button(c, kit.Secondary, "Set a status", nil).Clicked() {
-				a.statusDraft.Edit(status(me.Status))
+				a.editStatus(me.Status)
 			}
 		})
 		// The name, and the picture's removal: only where the account can change them.

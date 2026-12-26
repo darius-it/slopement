@@ -21,7 +21,7 @@ func TestRailProfileDismissesAfterNonFocusablePress(t *testing.T) {
 			settle(tt)
 			clickRail(t, tt, "Account menu")
 			tt.Type("Unsaved status")
-			clickRail(t, tt, "Clear after") // label, not the adjacent expiry button
+			clickRail(t, tt, "Hide after") // label, not the adjacent expiry button
 			field, ok := tt.AccessByRole(ui.RoleTextField, "Status")
 			if !ok || field.Focused || field.Value != "Unsaved status" {
 				t.Fatalf("pressing the label should leave the draft open without focusing the field: %+v", field)
@@ -54,7 +54,7 @@ func TestRailProfileFindUsesOnlyTheEffectiveChord(t *testing.T) {
 	settle(tt)
 	clickRail(t, tt, "Account menu")
 	tt.Type("Unsaved status")
-	clickRail(t, tt, "Clear after")
+	clickRail(t, tt, "Hide after")
 	tt.Key(ui.Cmd, ui.KeyF)           // superseded Find
 	tt.Key(ui.Cmd, ui.KeyK)           // Quick Switcher
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)  // Search all chats
@@ -94,7 +94,7 @@ func TestRailProfileFindYieldsToIMEAndExpiryMenu(t *testing.T) {
 	if a.find.Open || !tt.Focused("Status expiry") {
 		t.Fatal("Find interrupted the active expiry menu")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleOption, "Don't clear"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleOption, "Never"); !ok {
 		t.Fatal("expiry menu closed instead of retaining its options")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -102,7 +102,7 @@ func TestRailProfileFindYieldsToIMEAndExpiryMenu(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RolePopup, "Your profile and accounts"); !ok {
 		t.Fatal("one Escape should close only the expiry menu")
 	}
-	clickRail(t, tt, "Clear after")
+	clickRail(t, tt, "Hide after")
 	tt.Key(ui.Cmd, ui.KeyF)
 	settle(tt)
 	if find, _ := tt.AccessByRole(ui.RoleTextField, "Find in this chat"); !find.Focused || a.src.Me().Status.Text != "" {

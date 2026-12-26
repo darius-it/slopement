@@ -12,7 +12,8 @@ import (
 // changed since: what the user set long ago — the colors chosen for names,
 // the order of the rail, mutes, who is ignored, their status — would never
 // arrive, and a restart would show none of it. So at the start each is asked
-// for, and goes through the handler a synced one takes.
+// for, and normally goes through the handler a synced one takes. Status
+// needs to distinguish this fallback from a newer synced copy.
 func (s *Source) fetchAccountData(ctx context.Context) {
 	for _, d := range []struct {
 		typ event.Type
@@ -21,7 +22,7 @@ func (s *Source) fetchAccountData(ctx context.Context) {
 		{userColorsType, s.onUserColors},
 		{railOrderType, s.onRailOrder},
 		{mutesType, s.onMutes},
-		{statusType, s.onStatusData},
+		{statusType, s.onStartupStatusData},
 		{personNotesType, s.onPersonNotes},
 		{roomNamesType, s.onRoomNames},
 		{event.AccountDataIgnoredUserList, s.onIgnored},
