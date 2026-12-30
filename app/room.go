@@ -123,6 +123,7 @@ func (a *App) roomView(c *ui.Context, back bool) {
 	col := ui.Column(c.Key("room:" + r.ID)).Grow(1).MinWidth(0)
 	col.Children(func() {
 		a.roomHeader(c, r, back)
+		a.etherpadBar(c, r)
 		a.pinnedBanner(c, r, false)
 		a.findBar(c) // ⌘F, under the header
 		a.messageUnreadBar(c, r.ID)
@@ -748,6 +749,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 			a.roomSheetID = r.ID
 			a.openCover(&a.roomSheet.Open)
 		}
+		a.etherpadBar(c, r)
 		a.pinnedBanner(c, r, true)
 		if a.find.Open && a.find.Room == r.ID {
 			a.findBar(c) // the same bar as wide windows, under the header

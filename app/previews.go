@@ -51,7 +51,7 @@ func (a *App) previewAllowed(ev model.Event) bool {
 
 // previewLink chooses the card's URL without starting a request.
 func (a *App) previewLink(ev model.Event, doc *format.Node) string {
-	if doc == nil || !a.previewAllowed(ev) {
+	if doc == nil || !a.previewAllowed(ev) || potentialEtherpadLink(ev, doc) {
 		return ""
 	}
 	for _, l := range embeds.Links(doc, 3) {

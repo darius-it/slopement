@@ -280,6 +280,20 @@ menus clashed with the look; `kit.NativeMenus` stays false):
   title as a link and the description; the thumbnail sits at the side, or
   below the words when it's large.
 
+## Pinned Etherpad links
+
+- In a posting-restricted Matrix room, post and pin one ordinary message
+  such as `Etherpad: https://pads.example.org/p/notes`. The shortcut appears
+  only when the homeserver confirms both the message and that it is still
+  the room's only pin. Other clients can open the ordinary message link.
+  To replace the pad, unpin the old message and pin a new one; do not edit the
+  declaration. These declarations do not generate automatic previews.
+- Keep the notebook icon and destination host in a quiet band below the
+  header. Show the access and encryption warnings before the browser button,
+  with a finger-sized target on phones. Existing references:
+  [Fibery on web](https://mobbin.com/explore/screens/fc6ef7fe-9a8e-4e4b-9cbd-c078290dbddd)
+  and [Withings on iOS](https://mobbin.com/explore/screens/70792e08-1fae-45d4-986f-1ac9d544b89a).
+
 ## Navigation layouts
 
 - Words: **Chats**, **Communities**, **rooms**. People are never listed

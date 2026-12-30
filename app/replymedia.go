@@ -39,7 +39,7 @@ type quoteThumbCache struct {
 }
 
 func (a *App) quotePicture(q *kit.Quote, ev model.Event, doc *format.Node) {
-	if ev.Kind == model.EventUndecryptable || ev.Kind == model.EventSystem {
+	if ev.Kind == model.EventUndecryptable || ev.Kind == model.EventSystem || potentialEtherpadLink(ev, doc) {
 		return
 	}
 	for _, m := range ev.Media {

@@ -9,6 +9,7 @@ would notice; when you tag a release, rename that heading to the tag
 ## Unreleased
 
 ### Added
+- Posting-restricted rooms can show an Open Etherpad shortcut for a single pinned pad link. It opens in your browser; Matrix does not control pad access or encrypt its contents.
 - On desktop, use Vim-style shortcuts to move between the chat list, timeline and message field, or visit unread chats. See Help → Keyboard Shortcuts for the active bindings, and Settings → Keyboard shortcuts to change or reset them.
 - Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
 
