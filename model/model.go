@@ -607,6 +607,9 @@ type File struct {
 	Name string
 	Mime string
 	Data []byte
+	// Caption is what the user wrote with it (Markdown), sent in the same
+	// message; "" for none.
+	Caption string
 	// Voice marks the file as a recorded voice message (audio only): it is sent
 	// with the voice marker, its length and its waveform, which clients show as a
 	// voice message rather than a file.

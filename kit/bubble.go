@@ -244,7 +244,7 @@ func alignFor(out bool) ui.Align {
 	return ui.Start
 }
 
-// bubbleBox is the bubble itself: media at its top, a reply quote, the
+// bubbleBox is the bubble itself: media (below its caption), a reply quote, the
 // text, a link preview.
 func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv Reveals, a *MessageAction) {
 	p := Of(c)
@@ -262,8 +262,10 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 	if b.Failed {
 		box.Background(p.Danger) // the one state that is marked
 	}
+	// The words of a picture stand above it, as in the desktop's timeline.
+	captioned := hasText && len(b.Media) > 0
 	box.Children(func() {
-		if len(b.Media) > 0 {
+		media := func() {
 			pad := float32(3)
 			if !hasText && b.Reply == nil {
 				pad = 0
@@ -273,6 +275,9 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 					a.OpenMedia = i
 				}
 			})
+		}
+		if len(b.Media) > 0 && !captioned {
+			media()
 		}
 		if b.File != nil {
 			ui.Box(c).Padding(S1).Children(func() {
@@ -318,10 +323,16 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 					}
 					MessageBody(c, b.ID, b.Doc, rv, BodyStyle{Size: SizeBodyTouch - 0.5, Color: fg, OnAccent: b.Out, LinkAction: b.LinkAction})
 				}
-				if b.Embed != nil {
+				if b.Embed != nil && !captioned {
 					LinkPreview(c, *b.Embed, maxW-S6)
 				}
 			})
+		}
+		if captioned {
+			media()
+			if b.Embed != nil {
+				ui.Box(c).Padding(S2, S3, S2+1, S3).Children(func() { LinkPreview(c, *b.Embed, maxW-S6) })
+			}
 		}
 	})
 }

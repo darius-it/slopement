@@ -114,18 +114,9 @@ func (a *App) sendShare(s Share, room, name string) {
 			d.Err = err
 			return
 		}
-		if len(files) > 0 {
-			up, ok := a.src.(model.Uploader)
-			if !ok {
-				d.Err = "This account cannot send files"
-				return
-			}
-			for _, f := range files {
-				up.SendFile(room, f, "")
-			}
-		}
-		if t := strings.TrimSpace(s.Text); t != "" {
-			a.src.Send(room, t, "")
+		if !a.sendTogether(room, files, strings.TrimSpace(s.Text), "") {
+			d.Err = "This account cannot send files"
+			return
 		}
 		d.Sheet.Open = false
 		a.chooseScope("")

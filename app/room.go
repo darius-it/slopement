@@ -677,13 +677,11 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		return // the words replaced a message; nothing new was sent
 	}
 	if res.Send {
-		reply := a.replyTo[r.ID]
-		if a.sendFiles(r.ID, reply) {
-			reply = "" // the files took the reply; the words follow as their own message
-		}
+		words := ""
 		if hasWords(st.Text) {
-			a.src.Send(r.ID, st.Draft(), reply) // with the mentions chosen as links to their people
+			words = st.Draft() // with the mentions chosen as links to their people
 		}
+		a.sendDraft(r.ID, words, a.replyTo[r.ID])
 		st.Text, st.Reply = "", nil
 		delete(a.replyTo, r.ID)
 		a.visitRoomLatest(r.ID) // to the end, and on reading along from there

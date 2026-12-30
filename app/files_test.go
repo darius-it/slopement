@@ -17,16 +17,20 @@ type uploadSource struct {
 	files   []model.File
 	replies []string
 	texts   []string
+
+	textReplies []string
 }
 
 func (s *uploadSource) SendFile(room string, f model.File, replyTo string) {
 	s.files = append(s.files, f)
 	s.replies = append(s.replies, replyTo)
 }
-func (s *uploadSource) Send(room, text, replyTo string) { s.texts = append(s.texts, text) }
+func (s *uploadSource) Send(room, text, replyTo string) {
+	s.texts, s.textReplies = append(s.texts, text), append(s.textReplies, replyTo)
+}
 
 // Files chosen wait in the composer as chips (removable), and go with the
-// message: first the files, then the words.
+// message (caption_test.go says in which order).
 func TestComposerFiles(t *testing.T) {
 	a := testApp()
 	src := &uploadSource{Source: a.src}
@@ -69,9 +73,7 @@ func TestComposerFiles(t *testing.T) {
 	a.addFile(room.ID, model.File{Name: "one.png", Data: []byte("1")})
 	a.addFile(room.ID, model.File{Name: "two.txt", Data: []byte("22")})
 	a.replyTo[room.ID] = "$quoted"
-	if !a.sendFiles(room.ID, "$quoted") {
-		t.Fatal("nothing was sent")
-	}
+	a.sendDraft(room.ID, "", "$quoted")
 	if len(src.files) != 2 || src.files[0].Name != "one.png" || src.files[1].Name != "two.txt" {
 		t.Fatalf("sent files = %+v", src.files)
 	}

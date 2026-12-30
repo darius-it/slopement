@@ -78,6 +78,12 @@ func (s *Source) SendFile(room string, f model.File, replyTo string) {
 	limit := s.sendLimit() // the server's, when it has said it
 
 	content := &event.MessageEventContent{MsgType: msgType, Body: f.Name, FileName: f.Name, Info: info}
+	if strings.TrimSpace(f.Caption) != "" {
+		// A caption is the body, beside the file's own name (Matrix 1.10).
+		words := s.messageContent(room, f.Caption)
+		content.Body, content.FormattedBody, content.Format, content.Mentions = words.Body, words.FormattedBody, words.Format, words.Mentions
+		pending.Body, pending.Formatted, pending.Plain = words.Body, words.FormattedBody, words.FormattedBody == ""
+	}
 	voiceContent(content, f.Voice)
 	if replyTo != "" {
 		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))

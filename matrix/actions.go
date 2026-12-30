@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -33,6 +34,16 @@ func (s *Source) Edit(room, eventID, text string) {
 		return
 	}
 	body := s.messageContent(room, text)
+	if r, ok := s.rooms[room]; ok {
+		if i := r.indexOf(eventID); i >= 0 && len(r.events[i].Media) > 0 {
+			// The words of a picture: the edit carries the picture too, or it
+			// would turn into a message without one.
+			if !withPicture(body, r.events[i].Media[0]) {
+				s.notice(room, "Could not edit the message: the picture is still being sent. Try again in a moment.")
+				return
+			}
+		}
+	}
 	edit := *body
 	edit.Body = "* " + body.Body
 	if body.FormattedBody != "" {
@@ -49,6 +60,23 @@ func (s *Source) Edit(room, eventID, text string) {
 			s.notice(room, "Could not edit the message: "+plain(err))
 		}
 	}()
+}
+
+// withPicture makes a message's content the caption of a picture that is on the
+// server already. It reports whether it could: not before the server's own copy
+// of the message has come, which says where the picture is.
+func withPicture(c *event.MessageEventContent, m model.Media) bool {
+	if m.URL == "" {
+		return false
+	}
+	c.MsgType, c.FileName = event.MsgImage, m.Name
+	c.Info = &event.FileInfo{MimeType: m.Mime, Width: m.W, Height: m.H, Size: int(m.Size)}
+	if m.Secret == "" {
+		c.URL = id.ContentURIString(m.URL)
+		return true
+	}
+	c.File = &event.EncryptedFileInfo{} // with its key, as it came
+	return json.Unmarshal([]byte(m.Secret), c.File) == nil
 }
 
 // Redact deletes a message: it goes from the timeline at once. A reason goes

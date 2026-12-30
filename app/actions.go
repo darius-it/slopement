@@ -20,7 +20,8 @@ func (a *App) msgMenu(ev model.Event) kit.MessageMenuState {
 	st := kit.MessageMenuState{
 		Off: ev.Pending || ev.Failed || ev.Kind == model.EventUndecryptable || ev.Kind == model.EventSystem,
 	}
-	st.HasText = (ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote) && strings.TrimSpace(ev.Body) != ""
+	st.HasText = (ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote) && strings.TrimSpace(ev.Body) != "" ||
+		captionedPicture(ev)
 	if m, ok := a.copyableAttachment(ev); ok && !st.Off {
 		st.CopyImage = copyAsImage(m)
 		st.CopyFile = !st.CopyImage && !kit.PhoneOS()
@@ -101,6 +102,15 @@ func (a *App) copyToClipboard(text, said string) {
 	}
 	mygo.Clipboard.WriteText(text)
 	a.toast = said
+}
+
+// captionedPicture says a message is a picture with words of its sender's.
+func captionedPicture(ev model.Event) bool {
+	if ev.Kind != model.EventMedia || len(ev.Media) == 0 {
+		return false
+	}
+	m, words := ev.Media[0], strings.TrimSpace(ev.Body)
+	return strings.HasPrefix(m.Mime, "image/") && !m.Sticker && words != "" && words != m.Name
 }
 
 // editLast starts editing the user's last message in the room that can be

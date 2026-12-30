@@ -28,7 +28,7 @@ type Source struct {
 	spaceCache map[string]string
 	firstBatch bool // the sync being applied is a first one, not a continuation (unseen.go)
 
-	personNotes         map[string]model.PersonNote // private nicknames and notes (notes.go)
+	personNotes          map[string]model.PersonNote // private nicknames and notes (notes.go)
 	confirmedPersonNotes map[string]model.PersonNote
 	noteSync             personNoteSync
 
@@ -268,7 +268,7 @@ func (r *room) modelRoom() model.Room {
 		Unread:       r.unread,
 		Mentions:     r.mentions,
 		Unseen:       len(r.unseen) > 0,
-		Favourite:   r.favourite,
+		Favourite:    r.favourite,
 		LowPriority:  r.lowPriority,
 		Muted:        r.muted,
 		MutedUntil:   r.mutedUntil,

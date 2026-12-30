@@ -14,6 +14,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Copy a picture from the full-size viewer: the Copy image button, or a right-click on the picture. Right-clicking a picture in the chat already offered it.
 
 ### Changed
+- A picture sent with words is one message now, with the words above the picture on desktop and phone. You can edit the words afterwards. With several files, or one that is not a picture, the words go first and the files follow in the order you chose them.
 - Messages, files, stickers and polls you send go out one after another, in the order you sent them. Without a connection they wait, and go out by themselves when it is back, without being sent twice. Keep the app open until then: what is still waiting when you quit is not kept.
 - A message the server refused can be discarded as well as sent again, and does not hold up the ones after it.
 - Deleting a message can include a reason. Saving an edit with no text left asks whether to delete the message; Cancel takes you back to the edit.

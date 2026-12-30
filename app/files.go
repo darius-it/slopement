@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -240,28 +241,55 @@ var (
 	readClipboardImage = mygo.Clipboard.ReadImage
 )
 
-// sendFiles sends the files waiting in a room's composer, the first as the
-// reply if the message is one. It reports whether there were any.
-func (a *App) sendFiles(room string, reply string) bool {
-	fs := a.files[room]
-	if len(fs) == 0 {
-		return false
+// sendDraft sends what waits in a room's composer: its files and the words
+// (Markdown, "" for none).
+func (a *App) sendDraft(room, words, reply string) {
+	var files []model.File
+	for _, f := range a.files[room] {
+		files = append(files, f.File)
 	}
-	up, ok := a.src.(model.Uploader)
-	if !ok {
+	if !a.sendTogether(room, files, words, reply) {
 		a.toast = "This account cannot send files"
-	} else {
-		for i, f := range fs {
-			r := ""
-			if i == 0 {
-				r = reply
-			}
-			up.SendFile(room, f.File, r)
-		}
+		a.sendTogether(room, nil, words, reply)
 	}
 	delete(a.files, room)
 	a.draft(room).Files = nil
+}
+
+// sendTogether sends files and words. One picture and words are one message, a
+// picture with its caption; otherwise the words go first and the files after
+// them, in their order (the source keeps it). What goes first is the reply. It
+// reports false, and sends nothing, where there are files and the account cannot
+// send any.
+func (a *App) sendTogether(room string, files []model.File, words, reply string) bool {
+	up, ok := a.src.(model.Uploader)
+	if len(files) > 0 && !ok {
+		return false
+	}
+	if len(files) == 1 && hasWords(words) && goesAsPicture(files[0]) {
+		files[0].Caption, words = words, ""
+	}
+	if hasWords(words) {
+		a.src.Send(room, words, reply)
+		reply = ""
+	}
+	for _, f := range files {
+		up.SendFile(room, f, reply)
+		reply = ""
+	}
 	return true
+}
+
+// goesAsPicture says a file is sent as a picture (matrix.Source.SendFile).
+func goesAsPicture(f model.File) bool {
+	kind := f.Mime
+	if kind == "" {
+		kind = mime.TypeByExtension(strings.ToLower(filepath.Ext(f.Name)))
+	}
+	if kind == "" {
+		kind = http.DetectContentType(f.Data)
+	}
+	return strings.HasPrefix(kind, "image/")
 }
 
 // sendGIF sends a GIF or sticker from the picker: as its link, which costs

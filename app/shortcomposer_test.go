@@ -170,8 +170,8 @@ func TestShortComposerRestoresEmojiReplyAndFileAfterEdit(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	if len(src.uploads) != 1 || string(src.uploads[0].Data) != "reply file" || src.replies[0] != actions.tl[2].ID || len(src.texts) != 1 || src.texts[0] != "text😄" || st.Reply != nil || st.Text != "" {
-		t.Fatal("the next Enter did not send the restored file with the original reply and the completed text separately")
+	if len(src.uploads) != 1 || string(src.uploads[0].Data) != "reply file" || src.replies[0] != "" || len(src.texts) != 1 || src.texts[0] != "text😄" || src.textReplies[0] != actions.tl[2].ID || st.Reply != nil || st.Text != "" {
+		t.Fatal("the next Enter did not send the completed text with the original reply, and the restored file after it")
 	}
 }
 
@@ -180,6 +180,8 @@ type shortEditUpload struct {
 	uploads []model.File
 	replies []string
 	texts   []string
+
+	textReplies []string
 }
 
 func (s *shortEditUpload) SendFile(_ string, f model.File, reply string) {
@@ -187,7 +189,9 @@ func (s *shortEditUpload) SendFile(_ string, f model.File, reply string) {
 	s.replies = append(s.replies, reply)
 }
 
-func (s *shortEditUpload) Send(_, text, _ string) { s.texts = append(s.texts, text) }
+func (s *shortEditUpload) Send(_, text, reply string) {
+	s.texts, s.textReplies = append(s.texts, text), append(s.textReplies, reply)
+}
 
 func shortComposerImage(t *testing.T, a *App, room string) {
 	t.Helper()
@@ -587,7 +591,7 @@ func checkShortComposer(t *testing.T, width, height, keyboardTop int, name strin
 	if err := tt.Click("Send"); err != nil {
 		t.Fatal(err)
 	}
-	if len(src.texts) != 1 || len(src.files) != 2 || src.replies[0] != events[2].ID {
+	if len(src.texts) != 1 || len(src.files) != 2 || src.textReplies[0] != events[2].ID {
 		t.Fatal("Send did not preserve the draft, remaining files and reply relation")
 	}
 }
