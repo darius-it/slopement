@@ -56,9 +56,12 @@ func TestOfflineBar(t *testing.T) {
 // retrySource keeps what the app asked to retry.
 type retrySource struct {
 	model.Source
-	can   bool
-	tried []string
+	can       bool
+	tried     []string
+	discarded []string
 }
+
+func (r *retrySource) Discard(room, id string) { r.discarded = append(r.discarded, room+"/"+id) }
 
 func (r *retrySource) CanRetry(room, id string) bool { return r.can }
 func (r *retrySource) Retry(room, id string)         { r.tried = append(r.tried, room+"/"+id) }
@@ -97,6 +100,44 @@ func TestTryAgainOnAFailedMessage(t *testing.T) {
 		if len(rs.tried) != 1 || rs.tried[0] != "!crit/~local-f" {
 			t.Fatalf("retried: %v", rs.tried)
 		}
+		// On a phone, and Discard: the other way out.
+		phone := ui.NewTesterWith(a.View, 390, 844, ui.TesterOptions{Dark: true})
+		a.pushed = true
+		settle(phone)
+		snap(t, "app-try-again-phone", phone)
+		for i, tester := range []*ui.Tester{phone, tt} {
+			if err := tester.Click("Discard"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tester)
+			if len(rs.discarded) != i+1 || rs.discarded[i] != "!crit/~local-f" || len(rs.tried) != 1 {
+				t.Fatalf("discarded: %v, retried: %v", rs.discarded, rs.tried)
+			}
+		}
+	}
+}
+
+// A message that waits for the connection is on its way, not failed: it keeps
+// the clock, and offers nothing to press.
+func TestWaitingMessageIsNotAFailure(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := mock.New(time.Now())
+	m.Delay = 0
+	off := true
+	a := New(m, picker.New(nil))
+	waiting := model.Event{ID: "~local-w", Sender: a.src.Me().ID, Kind: model.EventText, Body: "on its way", Time: time.Now(), Pending: true}
+	a.src = offlineSource{timeline{a.src, []model.Event{waiting}}, &off}
+	a.open("!crit")
+	a.pushed = true
+	tt := ui.NewTesterWith(a.View, 390, 844, ui.TesterOptions{Dark: true})
+	settle(tt)
+	snap(t, "app-waiting-phone", tt)
+	if tt.HasText("Not sent") || tt.HasText("Try again") || tt.HasText("Discard") {
+		t.Fatal("a waiting message reads as failed")
+	}
+	if !tt.HasText("goes out when you are back online") {
+		t.Fatal("the bar does not say that messages wait")
 	}
 }
 

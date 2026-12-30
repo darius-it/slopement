@@ -102,8 +102,8 @@ type room struct {
 
 	// callMembers are the call memberships of the room (state key → who), kept
 	// from its call member events; callAsked says this run has read them (rtc.go).
-	// retries: how to send each failed message again, by its local ID (retry.go).
-	retries map[string]func()
+	// out: the messages on their way out, in order (sendqueue.go).
+	out outbox
 
 	callMembers map[string]string
 	callAsked   bool
@@ -272,6 +272,7 @@ func (r *room) failLocal(local, why string) {
 // waiting for keys, for text the user just typed).
 func (r *room) adoptEcho(txn, real string) bool {
 	local := localPrefix + txn
+	r.sendEcho(local)
 	li := r.indexOf(local)
 	if li < 0 {
 		return false
@@ -281,6 +282,7 @@ func (r *room) adoptEcho(txn, real string) bool {
 		return true
 	}
 	r.events[li].ID, r.events[li].Pending = real, false
+	r.events[li].Failed, r.events[li].Error = false, "" // it had arrived after all
 	return true
 }
 

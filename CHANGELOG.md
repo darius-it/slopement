@@ -14,6 +14,8 @@ would notice; when you tag a release, rename that heading to the tag
 - Copy a picture from the full-size viewer: the Copy image button, or a right-click on the picture. Right-clicking a picture in the chat already offered it.
 
 ### Changed
+- Messages, files, stickers and polls you send go out one after another, in the order you sent them. Without a connection they wait, and go out by themselves when it is back, without being sent twice. Keep the app open until then: what is still waiting when you quit is not kept.
+- A message the server refused can be discarded as well as sent again, and does not hold up the ones after it.
 - Deleting a message can include a reason. Saving an edit with no text left asks whether to delete the message; Cancel takes you back to the edit.
 - Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
 

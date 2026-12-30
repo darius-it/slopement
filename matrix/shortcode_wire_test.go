@@ -73,15 +73,21 @@ func TestSelectedCustomShortcodeOnWire(t *testing.T) {
 				}
 				tt.Key(0, ui.KeyEnter)
 
+				updates := 1 // the edit shown, or the send acknowledged
+				if !isEdit {
+					// A send goes out as it is shown (sendqueue.go).
+					select {
+					case f := <-posted:
+						f()
+					case <-time.After(3 * time.Second):
+						t.Fatal("the message was not shown")
+					}
+				}
 				var got event.MessageEventContent
 				select {
 				case got = <-requests:
 				case <-time.After(3 * time.Second):
 					t.Fatal("no Matrix loopback PUT")
-				}
-				updates := 2 // ordinary send queues a pending event and an acknowledgement
-				if isEdit {
-					updates = 1
 				}
 				for range updates {
 					select {

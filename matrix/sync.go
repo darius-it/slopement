@@ -1030,23 +1030,19 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	pending := model.Event{ID: local, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventText,
 		Body: content.Body, Formatted: content.FormattedBody, Plain: content.FormattedBody == "",
 		ReplyTo: replyTo, ThreadRoot: threadRoot, Pending: true}
-	s.post(func() { s.roomOf(room).appendEvent(pending, "You", true) })
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
-		defer cancel()
-		resp, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), event.EventMessage, content,
-			mautrix.ReqSendEvent{TransactionID: txn})
-		s.post(func() {
-			r := s.roomOf(room)
-			s.noteConnection(err) // a send that never reached the server says we are offline
-			if err != nil {
-				r.failLocal(local, notSent(err))
-				s.rememberRetry(room, local, func() { s.sendMessage(room, markdown, replyTo, threadRoot) })
-			} else {
-				r.settleLocal(local, resp.EventID.String())
-			}
-		})
-	}()
+	s.queueSend(room, pending, &outgoing{send: s.sendOf(room, txn, event.EventMessage, func() any { return content })})
+}
+
+// sendOf is the try of a message whose content is ready: what a queue runs,
+// always with the same transaction ID.
+func (s *Source) sendOf(room, txn string, kind event.Type, content func() any) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		resp, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), kind, content(), mautrix.ReqSendEvent{TransactionID: txn})
+		if err != nil {
+			return "", err
+		}
+		return resp.EventID.String(), nil
+	}
 }
 
 // React toggles the user's reaction and reports whether it was added.

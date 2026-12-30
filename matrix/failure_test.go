@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"syscall"
@@ -56,9 +57,9 @@ func TestSendFailuresAreSaidPlainly(t *testing.T) {
 	}
 }
 
-// A send that cannot reach the server marks the message as failed with the
-// reason, and says the connection is down; the next thing that gets an answer
-// says it is back.
+// A send that cannot reach the server says the connection is down, and the
+// message waits, not failed (sendqueue.go); the next thing that gets an answer
+// says it is back. A message the server refuses is marked, with the reason.
 func TestFailedSendMarksTheMessageAndTheConnection(t *testing.T) {
 	s, _ := testSynced()
 	cli, _ := mautrix.NewClient("http://127.0.0.1:1", "@me:x", "t") // nothing listens: refused at once
@@ -66,20 +67,24 @@ func TestFailedSendMarksTheMessageAndTheConnection(t *testing.T) {
 	s.me.ID = "@me:x"
 	r := s.roomOf("!r")
 	s.Send("!r", "hello", "")
-	waitFor(t, "the failure", func() bool { return len(r.events) == 1 && r.events[0].Failed })
-	if r.events[0].Pending {
+	waitFor(t, "the connection to be down", s.Offline)
+	if len(r.events) != 1 || !r.events[0].Pending || r.events[0].Failed {
 		t.Fatalf("events: %+v", r.events)
 	}
-	if got := r.events[0].Error; !strings.HasPrefix(got, "Not sent: ") || strings.Count(got, "Not sent") != 1 {
-		t.Fatalf("the error reads %q", got)
-	}
-	if !s.Offline() {
-		t.Fatal("a send that could not reach the server did not say the connection is down")
-	}
 	// The server answering (even with a refusal) says the connection is there.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"errcode":"M_FORBIDDEN","error":"no"}`))
+	}))
+	defer srv.Close()
+	s.cli, _ = mautrix.NewClient(srv.URL, "@me:x", "t")
 	s.noteConnection(httpErr(403, "M_FORBIDDEN", "no"))
 	if s.Offline() {
 		t.Fatal("an answer from the server did not clear it")
+	}
+	waitFor(t, "the refusal", func() bool { return r.events[0].Failed })
+	if got := r.events[0].Error; r.events[0].Pending || !strings.HasPrefix(got, "Not sent: ") || strings.Count(got, "Not sent") != 1 {
+		t.Fatalf("the error reads %q", got)
 	}
 }
 

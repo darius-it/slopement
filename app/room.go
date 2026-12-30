@@ -375,7 +375,7 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow, mainTimeline boo
 	sender, _ := a.person(ev.Sender)
 	me := ev.Sender == a.src.Me().ID
 	m := kit.MessageData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Time: ev.Time.Format("15:04"), TimeFull: fullTime(ev.Time, a.now), First: tr.first,
-		Highlight: ev.Mentions, Flash: ev.ID == a.flash, FlashOut: ev.ID == a.flashOut, Edited: ev.Edited, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID), Undecryptable: ev.Kind == model.EventUndecryptable,
+		Highlight: ev.Mentions, Flash: ev.ID == a.flash, FlashOut: ev.ID == a.flashOut, Edited: ev.Edited, Pending: ev.Pending, Failed: ev.Failed, Error: ev.Error, CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID), Undecryptable: ev.Kind == model.EventUndecryptable,
 		Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo), Reveals: a.reveals, Quick: a.quickReactions(),
 		LinkAction: a.messageLinkAction,
 		Avatar:     a.avatar(sender, 36), Unverified: sender.Trust == model.TrustWarning, ReadBy: a.readers(ev),
@@ -431,6 +431,10 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 	case act.Retry: // "Try again" on a message that was not sent
 		if rt, ok := a.src.(model.Retrier); ok {
 			rt.Retry(room, ev.ID)
+		}
+	case act.Discard: // "Discard" beside it
+		if rt, ok := a.src.(model.Retrier); ok {
+			rt.Discard(room, ev.ID)
 		}
 	case act.React != "":
 		a.react(room, ev.ID, act.React)
@@ -864,7 +868,7 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 	last := i == len(rows)-1 || rows[i+1].ev == nil || rows[i+1].first
 	b := kit.BubbleData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Avatar: a.avatar(sender, 0), Out: ev.Sender == me,
 		Time: ev.Time.Format("15:04"), Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo),
-		First: tr.first, Last: last, Direct: r.Kind == model.KindDM, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, Edited: ev.Edited, MaxWidth: 300,
+		First: tr.first, Last: last, Direct: r.Kind == model.KindDM, Pending: ev.Pending, Failed: ev.Failed, Error: ev.Error, Edited: ev.Edited, MaxWidth: 300,
 		CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID)}
 	// On the bubble's side, as on desktop: the hollow circle on your last
 	// message while nobody has read it (it says only that the server has it, so

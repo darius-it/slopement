@@ -59,10 +59,7 @@ type BubbleData struct {
 	Menu MessageMenuState
 	// Pending shows as any sent message does; only a failure is marked.
 	Pending bool
-	// Unsent: still sending while there is no connection; marked as a failure is
-	// until it is delivered.
-	Unsent bool
-	Failed bool
+	Failed  bool
 	// Plain draws it again without gestures or menu: the message lifted in a
 	// phone's menu, where it is only to be seen.
 	Plain bool
@@ -182,8 +179,8 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 				}
 			})
 		}
-		if b.Out && bubbleMeta(c, b, false) {
-			a.Retry = true
+		if b.Out {
+			bubbleMeta(c, b, false, &a)
 		}
 		col := ui.Column(c.Key("body:" + b.ID)).Gap(S1).MinWidth(0).Shrink(1).AlignItems(alignFor(b.Out))
 		pulled := float32(0)
@@ -233,8 +230,8 @@ func Bubble(c *ui.Context, b BubbleData, colors *UserColors, rv Reveals) (a Mess
 				statusMark(c, b)
 			}
 		})
-		if !b.Out && bubbleMeta(c, b, readBeside) {
-			a.Retry = true
+		if !b.Out {
+			bubbleMeta(c, b, readBeside, &a)
 		}
 	})
 	return a
@@ -262,7 +259,7 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 		// A whisper of an edge, so white reads on the light wallpaper.
 		box.Shadow(0, 1, 1, 0, ui.RGBA(40, 20, 90, 0.06))
 	}
-	if b.Failed || b.Unsent {
+	if b.Failed {
 		box.Background(p.Danger) // the one state that is marked
 	}
 	box.Children(func() {
@@ -331,7 +328,7 @@ func bubbleBox(c *ui.Context, b BubbleData, maxW float32, colors *UserColors, rv
 
 // bubbleMeta puts the time, compact incoming readers, or a send failure
 // beside the bubble at its foot.
-func bubbleMeta(c *ui.Context, b BubbleData, readBeside bool) (retry bool) {
+func bubbleMeta(c *ui.Context, b BubbleData, readBeside bool, a *MessageAction) {
 	p := Of(c)
 	ui.Column(c).Gap(0).AlignItems(alignFor(!b.Out)).Shrink(0).Padding(0, 0, 2, 0).Children(func() {
 		switch {
@@ -344,8 +341,8 @@ func bubbleMeta(c *ui.Context, b BubbleData, readBeside bool) (retry bool) {
 				}
 			}
 			ui.Text(c, why).FontSize(SizeCaption - 1).TextColor(p.Danger).MaxWidth(160)
-			if b.CanRetry && Button(c.Key("retry:"+b.ID), Ghost, "Try again", IconRetry).Clicked() {
-				retry = true
+			if b.CanRetry {
+				failedButtons(c, b.ID, a)
 			}
 			return
 		}
@@ -368,7 +365,17 @@ func bubbleMeta(c *ui.Context, b BubbleData, readBeside bool) (retry bool) {
 			stamp()
 		}
 	})
-	return retry
+}
+
+// failedButtons are what can be done with a message that was not sent: send it
+// again, or give it up.
+func failedButtons(c *ui.Context, id string, a *MessageAction) {
+	if Button(c.Key("retry:"+id), Ghost, "Try again", IconRetry).Clicked() {
+		a.Retry = true
+	}
+	if Button(c.Key("discard:"+id), Ghost, "Discard", IconTrash).Clicked() {
+		a.Discard = true
+	}
 }
 
 // statusMark is where the user's last message stands, a small circle: a clock
@@ -380,7 +387,7 @@ func statusMark(c *ui.Context, b BubbleData) {
 	}
 	p := Of(c)
 	switch {
-	case b.Pending && !b.Unsent && !b.Failed:
+	case b.Pending && !b.Failed:
 		ui.Icon(c, IconClock).Size(15, 15).TextColor(p.TextFaint).Label("Sending")
 	case b.Sent && len(b.ReadBy) == 0:
 		ui.Icon(c, IconCircleCheck).Size(15, 15).TextColor(p.TextFaint).Label("Sent")

@@ -58,10 +58,7 @@ type MessageData struct {
 	// Pending is set while it is being sent: it shows as any sent message
 	// does — only a failure (Failed, with its Error) is marked.
 	Pending bool
-	// Unsent: still sending while there is no connection. Its words are red, as
-	// a failed message's, until it is delivered (then it is drawn as any other).
-	Unsent bool
-	Failed bool
+	Failed  bool
 	// CanRetry says a failed message can be sent again ("Try again" shows).
 	CanRetry bool
 	Error    string
@@ -119,7 +116,9 @@ type MessageAction struct {
 	// a phone's menu, which draws the message again where it is.
 	At ui.Rect
 	// Retry: "Try again" on a message that was not sent was pressed.
-	Retry     bool
+	Retry bool
+	// Discard: such a message was given up.
+	Discard   bool
 	React     string // a reaction key toggled
 	OpenEmoji bool   // the reaction picker asked for
 	Reply     bool
@@ -370,7 +369,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 				})
 			default:
 				fg := p.Text
-				if m.Failed || m.Unsent {
+				if m.Failed {
 					fg = p.Danger
 				}
 				// A right click on the words: the message's menu, with Copy and
@@ -414,8 +413,8 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 					}
 					ui.Row(c.Key("notsent:" + m.ID)).Gap(S2).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, why).FontSize(SizeCaption).TextColor(p.Danger)
-						if m.CanRetry && Button(c.Key("retry:"+m.ID), Ghost, "Try again", IconRetry).Clicked() {
-							a.Retry = true
+						if m.CanRetry {
+							failedButtons(c, m.ID, &a)
 						}
 					})
 				}

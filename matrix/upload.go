@@ -75,63 +75,63 @@ func (s *Source) SendFile(room string, f model.File, replyTo string) {
 	local := localPrefix + txn
 	pending := model.Event{ID: local, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventMedia,
 		Body: f.Name, Media: []model.Media{media}, ReplyTo: replyTo, Pending: true, Uploading: true}
-	s.appendLocal(room, pending)
 	limit := s.sendLimit() // the server's, when it has said it
 
-	go func() {
-		fail := func(why string) {
-			s.post(func() {
-				s.roomOf(room).endUpload(local)
-				s.roomOf(room).failLocal(local, why)
-			})
-		}
+	content := &event.MessageEventContent{MsgType: msgType, Body: f.Name, FileName: f.Name, Info: info}
+	voiceContent(content, f.Voice)
+	if replyTo != "" {
+		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
+	}
+	send := s.sendOf(room, txn, event.EventMessage, func() any { return content })
+	s.queueSend(room, pending, &outgoing{timeout: 5 * time.Minute, send: func(ctx context.Context) (string, error) {
 		if int64(len(f.Data)) > limit {
-			fail(tooLargeText(limit))
-			return
+			return "", refusal(tooLargeText(limit))
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-
-		content := &event.MessageEventContent{MsgType: msgType, Body: f.Name, FileName: f.Name, Info: info}
-		voiceContent(content, f.Voice)
-		upload, uploadType := f.Data, mimeType
-		var enc *attachment.EncryptedFile
-		if encrypted {
-			enc = attachment.NewEncryptedFile()
-			upload, uploadType = enc.Encrypt(f.Data), "application/octet-stream"
-		}
-		body := &progressBody{Reader: bytes.NewReader(upload), report: func(done float32) {
-			s.post(func() { s.roomOf(room).setUpload(local, done) })
-		}}
-		resp, err := s.cli.UploadMedia(ctx, mautrix.ReqUploadMedia{Content: body, ContentLength: int64(len(upload)), ContentType: uploadType})
-		if err == nil {
-			s.post(func() { s.roomOf(room).endUpload(local) })
-		}
-		if err != nil {
-			s.post(func() { s.noteConnection(err) })
-			fail(notSent(err))
-			s.post(func() { s.rememberRetry(room, local, func() { s.SendFile(room, f, replyTo) }) })
-			return
-		}
-		if enc != nil {
-			content.File = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: id.ContentURIString(resp.ContentURI.String())}
-		} else {
-			content.URL = id.ContentURIString(resp.ContentURI.String())
-		}
-		if replyTo != "" {
-			content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
-		}
-		sent, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), event.EventMessage, content, mautrix.ReqSendEvent{TransactionID: txn})
-		s.post(func() {
-			s.noteConnection(err)
+		if !encrypted && s.cli.Crypto != nil {
+			// The room may have become encrypted while the file waited: it must
+			// not go up, or stay, in the clear.
+			on, err := s.cli.StateStore.IsEncrypted(ctx, id.RoomID(room))
 			if err != nil {
-				s.roomOf(room).failLocal(local, notSent(err))
-				s.rememberRetry(room, local, func() { s.SendFile(room, f, replyTo) })
-			} else {
-				s.roomOf(room).settleLocal(local, sent.EventID.String())
+				return "", err
 			}
-		})
-	}()
+			if encrypted = on; on {
+				content.URL = ""
+			}
+		}
+		if content.URL == "" && content.File == nil { // else it went up in an earlier try
+			if err := s.uploadFor(ctx, room, local, f.Data, mimeType, encrypted, content); err != nil {
+				return "", err
+			}
+		}
+		return send(ctx)
+	}})
+}
+
+// uploadFor puts a file on the media repo for the message local of a room,
+// encrypted for an encrypted one, and names it in the message's content.
+func (s *Source) uploadFor(ctx context.Context, room, local string, data []byte, mimeType string, encrypted bool, content *event.MessageEventContent) error {
+	upload, uploadType := data, mimeType
+	var enc *attachment.EncryptedFile
+	if encrypted {
+		enc = attachment.NewEncryptedFile()
+		upload, uploadType = enc.Encrypt(data), "application/octet-stream"
+	}
+	s.post(func() { s.roomOf(room).beginUpload(local) })
+	body := &progressBody{Reader: bytes.NewReader(upload), report: func(done float32) {
+		s.post(func() { s.roomOf(room).setUpload(local, done) })
+	}}
+	resp, err := s.cli.UploadMedia(ctx, mautrix.ReqUploadMedia{Content: body, ContentLength: int64(len(upload)), ContentType: uploadType})
+	if err != nil {
+		return err
+	}
+	s.post(func() { s.roomOf(room).endUpload(local) })
+	uri := id.ContentURIString(resp.ContentURI.String())
+	if enc != nil {
+		content.File = &event.EncryptedFileInfo{EncryptedFile: *enc, URL: uri}
+	} else {
+		content.URL = uri
+	}
+	return nil
 }
 
 // voiceContent marks an audio message as a voice message (MSC3245) with its
@@ -146,11 +146,6 @@ func voiceContent(c *event.MessageEventContent, v *model.VoiceNote) {
 	c.Info.Duration = ms
 	c.MSC3245Voice = &event.MSC3245Voice{}
 	c.MSC1767Audio = &event.MSC1767Audio{Duration: ms, Waveform: v.Waveform}
-}
-
-// appendLocal shows a message the user is sending, at once.
-func (s *Source) appendLocal(room string, e model.Event) {
-	s.post(func() { s.roomOf(room).appendEvent(e, "You", true) })
 }
 
 var _ model.Uploader = (*Source)(nil)

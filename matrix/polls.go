@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -346,27 +345,18 @@ func (s *Source) CreatePoll(room string, p model.Poll) {
 	shown := model.Poll{Question: p.Question, Answers: local, Multiple: p.Multiple, Hidden: p.Hidden}
 	pending := model.Event{ID: id0, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventPoll,
 		Body: p.Question, Poll: &shown, Pending: true}
-	r := s.roomOf(room)
-	r.pollOf(id0).Max = max
-	r.appendEvent(pending, "You", true)
-	go func() {
-		resp, err := s.cli.SendMessageEvent(context.Background(), id.RoomID(room), pollStartTypes[0], content,
-			mautrix.ReqSendEvent{TransactionID: txn})
-		s.post(func() {
-			rr := s.roomOf(room)
-			s.noteConnection(err)
-			if err != nil {
-				rr.failLocal(id0, notSent(err))
-				return
+	s.roomOf(room).pollOf(id0).Max = max
+	s.queueSend(room, pending, &outgoing{
+		send: s.sendOf(room, txn, pollStartTypes[0], func() any { return content }),
+		sent: func(eventID string) {
+			r := s.roomOf(room)
+			if st, ok := r.polls[id0]; ok {
+				r.polls[eventID] = st
+				delete(r.polls, id0)
 			}
-			rr.settleLocal(id0, resp.EventID.String())
-			if st, ok := rr.polls[id0]; ok {
-				rr.polls[resp.EventID.String()] = st
-				delete(rr.polls, id0)
-			}
-			rr.refreshPoll(resp.EventID.String())
-		})
-	}()
+			r.refreshPoll(eventID)
+		},
+	})
 }
 
 // Vote casts the user's vote: for a poll of one answer, the answer replaces

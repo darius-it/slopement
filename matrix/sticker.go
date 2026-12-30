@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -19,7 +18,7 @@ import (
 // (a pack's) is sent as it is. It shows at once, pending, and a failure marks
 // it.
 func (s *Source) SendSticker(room string, st model.Sticker, replyTo string) {
-	r, ok := s.rooms[room]
+	_, ok := s.rooms[room]
 	if s.cli == nil || !ok || (len(st.Data) == 0 && st.URL == "") {
 		return
 	}
@@ -44,47 +43,28 @@ func (s *Source) SendSticker(room string, st model.Sticker, replyTo string) {
 	if len(st.Data) > 0 && len(st.Data) <= 12<<20 {
 		media.Local = st.Data
 	}
-	_ = r
 	txn := s.cli.TxnID()
-	local := localPrefix + txn
-	s.appendLocal(room, model.Event{ID: local, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventMedia,
-		Body: body, Media: []model.Media{media}, ReplyTo: replyTo, Pending: true})
-
-	go func() {
-		fail := func(why string) { s.post(func() { s.roomOf(room).failLocal(local, why) }) }
-		if len(st.Data) > maxUpload {
-			fail("Too large to send (over 50 MB)")
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		url := id.ContentURIString(st.URL)
-		if url == "" {
+	shown := model.Event{ID: localPrefix + txn, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventMedia,
+		Body: body, Media: []model.Media{media}, ReplyTo: replyTo, Pending: true}
+	content := &event.MessageEventContent{Body: body, URL: id.ContentURIString(st.URL),
+		Info: &event.FileInfo{MimeType: mimeType, Width: st.W, Height: st.H, Size: len(st.Data)}}
+	if replyTo != "" {
+		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
+	}
+	send := s.sendOf(room, txn, event.EventSticker, func() any { return content })
+	s.queueSend(room, shown, &outgoing{timeout: 2 * time.Minute, send: func(ctx context.Context) (string, error) {
+		if content.URL == "" { // else it is up already, from the pack or an earlier try
+			if len(st.Data) > maxUpload {
+				return "", refusal("Too large to send (over 50 MB)")
+			}
 			resp, err := s.cli.UploadBytes(ctx, st.Data, mimeType)
 			if err != nil {
-				s.post(func() { s.noteConnection(err) })
-				fail(notSent(err))
-				s.post(func() { s.rememberRetry(room, local, func() { s.SendSticker(room, st, replyTo) }) })
-				return
+				return "", err
 			}
-			url = id.ContentURIString(resp.ContentURI.String())
+			content.URL = id.ContentURIString(resp.ContentURI.String())
 		}
-		content := &event.MessageEventContent{Body: body, URL: url,
-			Info: &event.FileInfo{MimeType: mimeType, Width: st.W, Height: st.H, Size: len(st.Data)}}
-		if replyTo != "" {
-			content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(replyTo))
-		}
-		sent, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), event.EventSticker, content, mautrix.ReqSendEvent{TransactionID: txn})
-		s.post(func() {
-			s.noteConnection(err)
-			if err != nil {
-				s.roomOf(room).failLocal(local, notSent(err))
-				s.rememberRetry(room, local, func() { s.SendSticker(room, st, replyTo) })
-			} else {
-				s.roomOf(room).settleLocal(local, sent.EventID.String())
-			}
-		})
-	}()
+		return send(ctx)
+	}})
 }
 
 var _ model.StickerSender = (*Source)(nil)

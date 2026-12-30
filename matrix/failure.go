@@ -119,6 +119,9 @@ func (s *Source) setOffline(off bool) {
 		return
 	}
 	s.offline = off
+	if !off {
+		s.flushSends() // what waited for the connection goes out
+	}
 	s.changed()
 }
 

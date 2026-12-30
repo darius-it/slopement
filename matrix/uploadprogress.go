@@ -42,6 +42,13 @@ func (p *progressBody) Read(b []byte) (int, error) {
 // Close does nothing: it makes the body one mautrix keeps open to retry.
 func (p *progressBody) Close() error { return nil }
 
+// beginUpload is a file going up, from its start: also on another try.
+func (r *room) beginUpload(local string) {
+	if i := r.indexOf(local); i >= 0 && r.events[i].Pending {
+		r.events[i].Uploading, r.events[i].Uploaded = true, 0
+	}
+}
+
 // setUpload says how far the file of a message still being sent is. A report
 // that arrives after the upload ended changes nothing.
 func (r *room) setUpload(local string, done float32) {
