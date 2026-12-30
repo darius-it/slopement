@@ -209,21 +209,36 @@ func (a *App) removeFile(room string, id int) {
 // files on the clipboard wait in the composer. The field pastes text by
 // itself, and a clipboard with text on it (a copied page has a picture too)
 // is text.
+//
+// It is called while the view is being built, and the clipboard must not be
+// read there: on Linux, GTK waits for the program that owns the clipboard in an
+// event loop of its own (a picture can take a while), which runs other events
+// and state changes in the middle of the build. The read is queued for after
+// the frame, for the room that was pasted into.
 func (a *App) pasteStep(room string) {
-	if a.win == nil {
+	if a.afterInput == nil {
 		return
 	}
-	if mygo.Clipboard.ReadText() != "" {
-		return
-	}
-	if paths, err := mygo.Clipboard.ReadFiles(); err == nil && len(paths) > 0 {
-		a.addPaths(room, paths)
-		return
-	}
-	if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
-		a.addFile(room, model.File{Name: "image.png", Mime: "image/png", Data: img})
-	}
+	a.afterInput(func() {
+		if a.detached || readClipboardText() != "" {
+			return
+		}
+		if paths, err := readClipboardFiles(); err == nil && len(paths) > 0 {
+			a.addPaths(room, paths)
+			return
+		}
+		if img := readClipboardImage(); len(img) > 0 && !a.detached {
+			a.addFile(room, model.File{Name: "image.png", Mime: "image/png", Data: img})
+		}
+	})
 }
+
+// The clipboard, replaced by tests.
+var (
+	readClipboardText  = mygo.Clipboard.ReadText
+	readClipboardFiles = mygo.Clipboard.ReadFiles
+	readClipboardImage = mygo.Clipboard.ReadImage
+)
 
 // sendFiles sends the files waiting in a room's composer, the first as the
 // reply if the message is one. It reports whether there were any.

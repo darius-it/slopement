@@ -18,6 +18,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
 
 ### Fixed
+- Pasting a picture no longer waits for the clipboard while the window is being drawn, a likely cause of crashes on Linux. The picture goes to the chat you pasted it in, and your draft stays.
 - Chats with new messages always show it. Rooms set to mentions only, and accounts with notifications turned off, looked read even when they weren't: they now get a dot and a bold name in every list, the unread Inbox and the Unread filter, until you read them here or on another device. Muted chats stay quiet.
 - Messages that arrive while you are reading a chat, with the window focused and the chat at its end, are marked read as they come. Scrolling back, leaving the window or opening something over the chat stops that.
 - Start on Chats without opening the last room. Drafts and unread badges are preserved. Selecting a chat or choosing Jump to latest acknowledges the latest messages only if the visit isn't interrupted. Switching communities cancels the pending receipt; opening Room info beside the same visible chat does not. Returning to the window, going Back or Forward, and visiting an older message don't mark the room read. On phones, More → Mark as read explicitly clears the room's unread badge.
