@@ -24,10 +24,13 @@ func TestAboutListsTheOpenSourceItUses(t *testing.T) {
 
 	a.settings = "About"
 	settle(tt)
-	for _, want := range []string{"Open source software", "Also used", "Element Call", "Lucide", "maunium.net/go/mautrix"} {
+	for _, want := range []string{"Open source software", "Also used", "Lucide", "maunium.net/go/mautrix"} {
 		if !tt.HasText(want) {
 			t.Fatalf("About has no %q", want)
 		}
+	}
+	if tt.HasText("Element Call") {
+		t.Fatal("About credits a call service that is not used in this build")
 	}
 	snap(t, "settings-about", tt)
 

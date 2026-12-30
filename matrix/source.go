@@ -2,7 +2,6 @@ package matrix
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -60,11 +59,6 @@ type Source struct {
 	queue     []func()
 	pendToken string   // the sync token of a batch that ended inside another
 	pendLeft  []string // and the rooms it left
-
-	// callWatch are the call pages listening for a room's events (rtc.go).
-	callMu     sync.Mutex
-	callWatch  map[string]func(toDevice bool, raw json.RawMessage)
-	callDelays map[string]int64 // a call membership's delayed event → its length in ms
 
 	// offline: the connection to the server is down (failure.go); the app says so.
 	offline bool

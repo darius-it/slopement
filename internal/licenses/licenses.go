@@ -31,8 +31,6 @@ type Credit struct {
 // is something the app really uses.
 var Credits = []Credit{
 	{"Lucide", "ISC", "https://lucide.dev", "The icons (a subset, drawn at a lighter stroke)."},
-	{"Element Call", "AGPL-3.0 or Element's commercial license", "https://github.com/element-hq/element-call",
-		"Calls run in Element Call, loaded from call.element.io while you are in a call. It is not part of slopement and is not distributed with it."},
 	{"KLIPY", "Their terms of service", "https://klipy.com", "GIF and sticker search, with your own key."},
 	{"OpenStreetMap", "ODbL", "https://www.openstreetmap.org/copyright", "Shared locations open in OpenStreetMap, © OpenStreetMap contributors."},
 	{"Matrix", "Apache-2.0 (the specification)", "https://matrix.org", "The open protocol slopement speaks."},

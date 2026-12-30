@@ -98,28 +98,23 @@ export default defineConfig({
     // The Liquid Glass icon (light and dark) of macOS 26, with an .icns made
     // from it for older systems. Needs Xcode 26+; without it the PNG is used.
     icon: "icons/AppIcon.icon",
-    // Calls (Element Call in a web view) ask for these; macOS ends an app that
-    // uses them without a reason.
     infoPlist: {
-      NSMicrophoneUsageDescription: "slopement uses the microphone in calls.",
-      NSCameraUsageDescription: "slopement uses the camera when you turn it on in a call.",
+      NSMicrophoneUsageDescription: "slopement uses the microphone when you record a voice message.",
     },
   },
-  // iPhone: calls need these, or iOS ends the app when a call asks for them.
   // Set `team` to your Apple developer team ID (ios: { team: "ABCDE12345", … })
   // to build for a device or TestFlight.
   ios: {
     team: "UM5D76P9X8",
     infoPlist: {
-      NSMicrophoneUsageDescription: "slopement uses the microphone in calls.",
-      NSCameraUsageDescription: "slopement uses the camera when you turn it on in a call.",
+      NSMicrophoneUsageDescription: "slopement uses the microphone when you record a voice message.",
+      NSCameraUsageDescription: "slopement uses the camera when you take a photo for a chat.",
     },
   },
-  // Android: what calls use (INTERNET and notifications are declared anyway).
   // Builds are signed with the debug key unless `keystore` is set: fine for
   // sharing an .apk by hand, not for Google Play.
   android: {
-    permissions: ["RECORD_AUDIO", "CAMERA", "MODIFY_AUDIO_SETTINGS"],
+    permissions: ["RECORD_AUDIO", "CAMERA"],
     adaptiveIcon: { foreground: "icons/android-foreground.png", background: "#121116" },
   },
   // Phones: `mygo dev -platform ios` and `-platform android` run the app on a

@@ -318,16 +318,15 @@ func (a *App) memberRow(c *ui.Context, ps model.Person) {
 
 // ---- Calls (scaffold) -----------------------------------------------------
 
-// joinCall joins or starts the room's MatrixRTC call, or shows the call
-// controls on fixture sources without a call backend.
+// joinCall shows a local simulation only on an explicitly opted-in fixture.
+// No account preference can turn a preview into a live call.
 func (a *App) joinCall(r model.Room) {
-	if a.inCall == r.ID {
+	preview, ok := a.src.(model.CallPreviewer)
+	if !ok || !preview.PreviewCalls() {
+		a.toast = liveCallsUnavailable
 		return
 	}
-	if a.inCall != "" { // one call at a time: the other ends
-		a.endCall(a.callSess)
-	}
-	if a.startCall(r) {
+	if a.inCall == r.ID {
 		return
 	}
 	a.inCall = r.ID
@@ -335,15 +334,9 @@ func (a *App) joinCall(r model.Room) {
 	a.toast = "Calls are coming soon (this is how they will look)"
 }
 
-// callArea is the call over the timeline: the call page, or (a source that
-// cannot run calls) the scaffold's tiles and control bar. fixed is a height
-// for the page (0: the room a split gives it).
+// callArea is the preview's participant tiles and simulated controls.
 func (a *App) callArea(c *ui.Context, r model.Room, fixed float32) {
 	p := kit.Of(c)
-	if s := a.callSess; s != nil && s.room == r.ID {
-		a.realCallArea(c, s, fixed)
-		return
-	}
 	height := float32(260)
 	if fixed > 0 {
 		height = min(height, fixed)

@@ -255,7 +255,7 @@ type App struct {
 	viewerAt        int
 	people          kit.PeopleState
 	call            kit.CallState
-	inCall          string          // the room whose call the user is in
+	inCall          string          // the room whose local call preview is open
 	tray            *mygo.Tray      // the tray icon, while "Minimize to tray" is on (tray.go)
 	badge           int             // the unread count shown on the icons (traybadge.go)
 	badgeTray       *mygo.Tray      // the tray that count was put on
@@ -263,8 +263,7 @@ type App struct {
 	quitting        atomic.Bool     // the app is quitting: closing the window then really closes it (tray.go)
 	holdOnClose     atomic.Bool     // closing the window hides it in the tray instead
 	noticeOpen      map[string]bool // Settings → About: which licenses are open (about.go)
-	callHeight      float32         // the call page's height on desktop: dragged by its divider (room.go)
-	callSess        *callSession    // the real call, when the source can run one (callsession.go)
+	callHeight      float32         // the preview's height on desktop (room.go)
 	verify          kit.SheetState
 	verifyStep      int    // 0 the flow; 1 the Security Key entry
 	verifyKey       string // the key being typed
@@ -392,6 +391,7 @@ func (a *App) Attach(w *mygo.Window) {
 // app.
 func (a *App) Detach() {
 	a.detached = true
+	a.inCall = ""
 	a.closeInlineVideo()
 	a.sweepVideoPosters(true)
 	a.closeClips()

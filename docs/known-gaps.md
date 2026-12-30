@@ -4,15 +4,11 @@ slopement is a **super early alpha**. This is what is missing or unproven, not
 a promise of when anything lands.
 
 ## Not built yet
-- **Calls** are an early prototype: MatrixRTC through Element Call, whose page
-  loads from call.element.io (Element's server) — the app asks before the first
-  call, and Settings → Calls takes that back. It needs a LiveKit call service on
-  your homeserver. Tried between two people on macOS only; group calls, screen
-  sharing, and live calls on Linux, Windows and phones are untested. The
-  Android emulator has exercised the mock call controls, not media. Live calls
-  on Android are disabled until the WebView host grants only approved media
-  permissions. Jitsi was dropped on purpose: MatrixRTC is the only call
-  system. Element Call is AGPL-3.0, so it is not bundled with the app.
+- **Live calls are disabled on all platforms** pending a security and privacy
+  review of the MatrixRTC prototype. The app does not embed a call page,
+  expose a call bridge, request call credentials or capture call media. Call
+  events can still appear in chat history. Mock call controls are only a local
+  preview.
 - **Moderation:** no kick, ban, report or bulk delete from the app.
 - **Voice message recording is unproven.** It is built (the `modules/mic`
   native module: AVFoundation on Macs and iPhones, AudioRecord on Android) and

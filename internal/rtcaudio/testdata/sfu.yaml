@@ -1,0 +1,13 @@
+port: 17880
+bind_addresses: [127.0.0.1]
+rtc:
+  node_ip: 192.0.2.1
+  use_external_ip: false
+  udp_port: 17882
+  tcp_port: 0
+turn:
+  enabled: false
+room:
+  auto_create: false
+logging:
+  level: warn

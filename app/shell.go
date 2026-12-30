@@ -529,7 +529,7 @@ func (a *App) phoneLists(c *ui.Context) {
 			if i == phoneInboxTab {
 				a.openCompactInbox()
 			} else if inbox && i == 1 {
-				a.toast = "Calls are coming soon"
+				a.toast = liveCallsUnavailable
 			} else {
 				a.phoneTab = i
 				a.view = []view{viewRoom, viewRoom, viewPeople, viewSettings}[i]
