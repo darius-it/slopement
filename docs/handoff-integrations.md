@@ -8,7 +8,9 @@ Priority 3 of 3, after [client fixes #72](https://github.com/darius-it/slopement
 
 A newer Etherpad-only UI checkpoint is on [`wip/slopement-etherpad-18`](https://github.com/darius-it/slopement/tree/wip/slopement-etherpad-18) at `e305287eef35aa5160a64371513d867c4869b5a4` (based on client checkpoint `e78aba5`). Compare or replay only its Etherpad delta; do not merge that whole branch. UI and preview tests passed there, but it lacks completed server pin/permission validation and independent acceptance. The older integrations branch remains the starting point for the shared server-side logic.
 
-## Continue here
+## Priority within integrations
+
+Start with the shared pin/browser behavior, then finish both approved manual requests (#17 Jitsi and #18 Etherpad). The newer Etherpad UI checkpoint is reusable, not independently accepted. Do not let optional Link rooms or new provider ideas block those two requests.
 
 After the first two PRs land, port onto current `main` in a separate checkout. Confirm explicit user action opens only the exact validated HTTPS pin, no automatic previews expose access links, stale or ambiguous pin state hides the action, and ordinary pins still work. State clearly that Matrix does not encrypt provider content or grant/revoke provider access. Run the standard `-tags goolm` build/vet/full suite, focused external-room tests and desktop/compact renders; actual provider checks are still outstanding. Do not deploy a provider or use real access links in fixtures.
 
