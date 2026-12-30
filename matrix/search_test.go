@@ -1,6 +1,8 @@
 package matrix
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,6 +118,7 @@ func TestSearchAsksTheServer(t *testing.T) {
 	s := searchFixture(t)
 	cli, _ := mautrix.NewClient(srv.URL, "@me:example.org", "t")
 	s.cli = cli
+	updates := searchUpdates(s)
 
 	type call struct {
 		hits  []model.SearchHit
@@ -123,11 +126,12 @@ func TestSearchAsksTheServer(t *testing.T) {
 		err   string
 	}
 	got := make(chan call, 4)
-	s.Search(model.ParseSearch("lunch"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
+	s.Search(context.Background(), model.ParseSearch("lunch"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
 	first := <-got
 	if first.final || ids(first.hits) != "$3,$2,$4,$1" {
 		t.Fatalf("the local answer first: final %v hits %s", first.final, ids(first.hits))
 	}
+	applySearchUpdate(t, updates)
 	second := <-got
 	if !second.final || second.err != "" {
 		t.Fatalf("the merged answer: %+v", second)
@@ -141,14 +145,15 @@ func TestSearchAsksTheServer(t *testing.T) {
 	}
 
 	// Only filters, no words: nothing the server could look up.
-	s.Search(model.ParseSearch("has:image"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
+	s.Search(context.Background(), model.ParseSearch("has:image"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
 	if c := <-got; !c.final || ids(c.hits) != "$3" {
 		t.Fatalf("filters alone: %+v", c)
 	}
 
 	// A server that fails: the local hits stand.
-	s.Search(model.ParseSearch("broken lunch"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
+	s.Search(context.Background(), model.ParseSearch("broken lunch"), func(h []model.SearchHit, final bool, err string) { got <- call{h, final, err} })
 	<-got
+	applySearchUpdate(t, updates)
 	c := <-got
 	if !c.final || c.err == "" {
 		t.Fatalf("no word on the server failing: %+v", c)
@@ -158,7 +163,7 @@ func TestSearchAsksTheServer(t *testing.T) {
 func TestEmptySearchIsNothing(t *testing.T) {
 	s := searchFixture(t)
 	called := false
-	s.Search(model.ParseSearch("  "), func(h []model.SearchHit, final bool, err string) {
+	s.Search(context.Background(), model.ParseSearch("  "), func(h []model.SearchHit, final bool, err string) {
 		called = true
 		if len(h) != 0 || !final {
 			t.Fatalf("empty search: %v %v", h, final)
@@ -166,5 +171,72 @@ func TestEmptySearchIsNothing(t *testing.T) {
 	})
 	if !called {
 		t.Fatal("no answer")
+	}
+}
+
+func TestSearchCancelStopsRemoteRequest(t *testing.T) {
+	started, canceled, release := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_matrix/client/v3/search" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body) // allow net/http to detect client disconnect while waiting
+		started <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			canceled <- struct{}{}
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	s := searchFixture(t)
+	var err error
+	s.cli, err = mautrix.NewClient(srv.URL, "@me:example.org", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := searchUpdates(s)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	s.Search(ctx, model.ParseSearch("lunch"), func(_ []model.SearchHit, final bool, _ string) {
+		calls++
+		if final {
+			t.Error("a canceled request published a final answer")
+		}
+	})
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("remote search did not start")
+	}
+	cancel()
+	select {
+	case <-canceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("remote request did not observe the cancellation")
+	}
+	applySearchUpdate(t, updates)
+	if calls != 1 {
+		t.Fatalf("got %d callbacks, want only the initial local answer", calls)
+	}
+}
+
+// Like Window.Update, enqueue to the model-owning thread, not the worker.
+func searchUpdates(s *Source) <-chan func() {
+	updates := make(chan func(), 16)
+	s.SetUpdate(func(fn func()) { updates <- fn })
+	return updates
+}
+
+func applySearchUpdate(t *testing.T, updates <-chan func()) {
+	t.Helper()
+	select {
+	case apply := <-updates:
+		apply()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for search update")
 	}
 }

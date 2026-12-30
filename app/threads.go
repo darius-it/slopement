@@ -18,9 +18,22 @@ import (
 // threadState is the open thread: where, and what is being written to it.
 type threadState struct {
 	Room, Root string
-	Draft      string
+	Draft      *ui.TextBuffer
 	list       ui.ListState
 	visit      string // an exact message target in this thread
+}
+
+type threadKey struct{ room, root string }
+
+func (t *threadState) key() threadKey { return threadKey{t.Room, t.Root} }
+
+// The native text client writes a buffer at commit time, before the next
+// build. A *string binding would lose a final edit batched with navigation.
+func (t *threadState) draft() *ui.TextBuffer {
+	if t.Draft == nil {
+		t.Draft = ui.NewTextBuffer("")
+	}
+	return t.Draft
 }
 
 // threadsOn says threads are shown as threads: the source has them and the
@@ -37,12 +50,22 @@ func (a *App) openThread(room string, ev model.Event) {
 	if root == "" {
 		root = ev.ID
 	}
-	a.setRoomPanel(panelThread)
-	if a.thread.Room == room && a.thread.Root == root {
-		return // revisiting a reply in this thread must not replace its draft
+	a.showThread(threadKey{room, root})
+}
+
+func (a *App) showThread(key threadKey) {
+	if old := a.thread.key(); old != key {
+		if draft := a.thread.Draft; draft != nil && draft.Len() > 0 {
+			if a.threadDrafts == nil {
+				a.threadDrafts = make(map[threadKey]*ui.TextBuffer)
+			}
+			a.threadDrafts[old] = draft
+		}
+		a.thread = threadState{Room: key.room, Root: key.root, Draft: a.threadDrafts[key]}
+		delete(a.threadDrafts, key)
+		a.thread.list.FollowEnd = true
 	}
-	a.thread = threadState{Room: room, Root: root}
-	a.thread.list.FollowEnd = true
+	a.setRoomPanel(panelThread)
 }
 
 // threadEvents are the root and its replies, oldest first. The root may not
@@ -99,19 +122,24 @@ func (a *App) threadPanel(c *ui.Context, r model.Room) {
 		}
 		// The line to write a reply.
 		ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Padding(kit.S2).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+			draft := th.draft()
 			box := ui.Row(c).Grow(1).MinWidth(0).Height(36).PaddingX(kit.S3).Radius(kit.RadiusMd).Background(p.BgInset).
 				Border(1, p.Border).AlignItems(ui.Center)
 			var in ui.Element
 			box.Children(func() {
-				in = ui.TextInputBase(c.Key("thread-in"), &th.Draft).Grow(1).Placeholder("Reply in thread").
+				in = ui.TextInputBufferBase(c.Key(th.key()), draft).Grow(1).Placeholder("Reply in thread").
 					PlaceholderColor(p.TextMuted).Label("Reply in thread").FontSize(kit.SizeBody)
 				a.shortcutTextField(in)
 			})
 			send := kit.IconButton(c, kit.Primary, kit.IconSend, "Send reply").Clicked()
-			if (send || in.Submitted()) && strings.TrimSpace(th.Draft) != "" {
+			if send || in.Submitted() {
 				if ts, ok := a.src.(model.Threads); ok {
-					ts.SendInThread(th.Room, th.Root, th.Draft)
-					th.Draft = ""
+					text := draft.String()
+					if strings.TrimSpace(text) == "" {
+						return
+					}
+					ts.SendInThread(th.Room, th.Root, text)
+					draft.Set("")
 					th.list.ScrollToEnd()
 				}
 			}

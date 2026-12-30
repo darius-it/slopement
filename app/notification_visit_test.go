@@ -138,7 +138,7 @@ func TestNotificationVisitThreadReply(t *testing.T) {
 				clickReadIntent(t, tt, "Reply in thread")
 				tt.Type("Keep this reply draft")
 				settle(tt)
-				if a.thread.Draft != "Keep this reply draft" {
+				if a.thread.draft().String() != "Keep this reply draft" {
 					t.Fatal("fixture did not type in the thread composer")
 				}
 			}
@@ -158,7 +158,7 @@ func TestNotificationVisitThreadReply(t *testing.T) {
 			if a.flash != target.ID {
 				t.Fatalf("jump target = %q, want %q", a.flash, target.ID)
 			}
-			if tc.panel == panelThread && a.thread.Draft != "Keep this reply draft" {
+			if tc.panel == panelThread && a.thread.draft().String() != "Keep this reply draft" {
 				t.Fatal("visiting a reply reset the open thread's draft")
 			}
 			snap(t, "notification-thread-"+tc.name, tt)

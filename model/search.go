@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"strings"
 	"time"
 )
@@ -225,16 +226,18 @@ type SearchHit struct {
 // holds: PageBack pages a room's older messages in (decrypting them: it is how
 // an encrypted room's old messages become searchable at all) up to a number
 // of pages, calling progress on the UI thread after each (done false) and once
-// at the end (done true); more says the room has older messages still.
+// at the end (done true); more says the room has older messages still. On
+// cancellation an already reserved page can land, but no new pages start.
 type DeepSearch interface {
-	PageBack(room string, pages int, progress func(done, more bool))
+	PageBack(ctx context.Context, room string, pages int, progress func(done, more bool))
 }
 
 // Searcher is what a Source may offer: searching messages. done is called on
 // the UI thread, first with what the app already holds (at once, final
 // false), then — for a source that can ask its server about the rooms that
 // are not encrypted — with everything found (final true). err is a quiet
-// line when the server could not be asked; the local hits stand.
+// line when the server could not be asked; the local hits stand. Canceling
+// the context stops remote work and suppresses the pending response.
 type Searcher interface {
-	Search(q SearchQuery, done func(hits []SearchHit, final bool, err string))
+	Search(ctx context.Context, q SearchQuery, done func(hits []SearchHit, final bool, err string))
 }

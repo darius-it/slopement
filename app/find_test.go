@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ type deepSource struct {
 	locked int
 }
 
-func (s *deepSource) Search(q model.SearchQuery, done func([]model.SearchHit, bool, string)) {
+func (s *deepSource) Search(_ context.Context, q model.SearchQuery, done func([]model.SearchHit, bool, string)) {
 	var out []model.SearchHit
 	for _, h := range s.held {
 		if q.Room == "" || q.Room == h.Room {
@@ -114,7 +115,7 @@ func (s *deepSource) Search(q model.SearchQuery, done func([]model.SearchHit, bo
 	done(out, true, "")
 }
 
-func (s *deepSource) PageBack(room string, pages int, progress func(done, more bool)) {
+func (s *deepSource) PageBack(_ context.Context, room string, pages int, progress func(done, more bool)) {
 	s.paged++
 	s.held = append(s.held, s.older) // the page arrives
 	progress(false, s.more)
@@ -137,7 +138,7 @@ func (s *crawlSource) Rooms() []model.Room {
 	}
 }
 
-func (s *crawlSource) Search(q model.SearchQuery, done func([]model.SearchHit, bool, string)) {
+func (s *crawlSource) Search(_ context.Context, q model.SearchQuery, done func([]model.SearchHit, bool, string)) {
 	if s.found {
 		done([]model.SearchHit{{Room: "!enc2", Event: "$e", Sender: "@x:y", Body: "the lunch from long ago", Time: time.Now().AddDate(-2, 0, 0)}}, true, "")
 		return
@@ -145,7 +146,7 @@ func (s *crawlSource) Search(q model.SearchQuery, done func([]model.SearchHit, b
 	done(nil, true, "")
 }
 
-func (s *crawlSource) PageBack(room string, pages int, progress func(done, more bool)) {
+func (s *crawlSource) PageBack(_ context.Context, room string, pages int, progress func(done, more bool)) {
 	s.paged = append(s.paged, room)
 	if room == "!enc2" {
 		s.found = true
@@ -232,7 +233,7 @@ func TestFindPagesOlderHistoryIn(t *testing.T) {
 		t.Fatalf("Keep looking did not ask for more: %d", ds.paged)
 	}
 	ds.more = false
-	ds.PageBack(room, 1, func(done, more bool) { a.find.More = more })
+	ds.PageBack(context.Background(), room, 1, func(done, more bool) { a.find.More = more })
 	settle(tt)
 	if tt.HasText("Keep looking") {
 		t.Fatal("offered more when the chat is searched to its start")

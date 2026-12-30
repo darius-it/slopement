@@ -31,6 +31,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Expired custom statuses are hidden on your device. Use Clear to remove the public status: automatic clearing could overwrite another device's newer status.
 - A new custom status no longer disappears because it inherited the previous status's expired timer.
 - Editing only a private nickname or note keeps the other field already saved on another device. Temporary connection or sign-in hiccups before sending no longer discard the edit, and an invalid server reply cannot replace your saved notes.
+- Search and Find keep your place if a refresh fails. Going back from a result restores the search, then the chat or list you came from, without marking newer messages read. Unsent replies stay with their original thread.
 
 ## v0.4.1-alpha.1
 

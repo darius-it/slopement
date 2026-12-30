@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -150,7 +151,7 @@ func TestSearchEntryPoints(t *testing.T) {
 
 type threadSearchSource struct{ notificationThreadSource }
 
-func (s threadSearchSource) Search(_ model.SearchQuery, done func([]model.SearchHit, bool, string)) {
+func (s threadSearchSource) Search(_ context.Context, _ model.SearchQuery, done func([]model.SearchHit, bool, string)) {
 	ev := s.events[25]
 	done([]model.SearchHit{{Room: ev.Room, Event: ev.ID, Sender: ev.Sender, Time: ev.Time, Body: ev.Body}}, true, "")
 }

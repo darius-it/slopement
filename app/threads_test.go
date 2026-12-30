@@ -16,7 +16,9 @@ type thrSource struct {
 	sent [][3]string
 }
 
-func (s *thrSource) SendInThread(room, root, text string) { s.sent = append(s.sent, [3]string{room, root, text}) }
+func (s *thrSource) SendInThread(room, root, text string) {
+	s.sent = append(s.sent, [3]string{room, root, text})
+}
 
 func thrApp(t *testing.T) (*App, *thrSource, model.Room) {
 	t.Helper()
@@ -72,7 +74,7 @@ func TestThreadsShowInTheirPanel(t *testing.T) {
 	if len(ts.sent) != 1 || ts.sent[0] != [3]string{room.ID, a.thread.Root, reply} {
 		t.Fatalf("sent: %v", ts.sent)
 	}
-	if a.thread.Draft != "" {
+	if a.thread.draft().Len() != 0 {
 		t.Fatal("the line was not cleared after sending")
 	}
 }

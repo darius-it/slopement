@@ -47,6 +47,10 @@ func (a *App) here() place {
 // history's current one, so it adds nothing; one reached after going back
 // drops the stops that were ahead, as a browser does. Call it each frame.
 func (a *App) navTrack() {
+	if a.view == viewSearch || a.inSearchHit() {
+		return // temporary search trail, backed by the compact router on phones
+	}
+	a.srch.hitRoom = ""
 	if a.view == viewUnreadInbox {
 		return // the compact tab is reached through the tab bar, not desktop history
 	}
@@ -72,12 +76,17 @@ func (a *App) navTrack() {
 	}
 }
 
-func (a *App) canGoBack() bool    { return a.trail.at > 0 }
-func (a *App) canGoForward() bool { return a.trail.at+1 < len(a.trail.stops) }
+func (a *App) canGoBack() bool { return a.view == viewSearch || a.inSearchHit() || a.trail.at > 0 }
+func (a *App) canGoForward() bool {
+	return a.view != viewSearch && !a.inSearchHit() && a.trail.at+1 < len(a.trail.stops)
+}
 
 // navGo moves by one stop (−1 back, +1 forward), past stops that are gone
 // (a room that was left).
 func (a *App) navGo(by int) {
+	if by < 0 && a.backFromSearch() {
+		return
+	}
 	n := &a.trail
 	for i := n.at + by; i >= 0 && i < len(n.stops); i += by {
 		p := n.stops[i]
@@ -112,12 +121,9 @@ func (a *App) openPeople() {
 
 // navKeys goes back and forward for the keys that do.
 func (a *App) navKeys(c *ui.Context) {
-	if a.narrow && kit.PhoneOS() {
+	if a.narrow && (kit.PhoneOS() || a.view == viewSearch || a.inSearchHit()) {
 		// MyGo offers the native Back to the room router, not the
 		// desktop's history. At the list root it must leave the app.
-		if a.view == viewSearch && c.Shortcut(0, ui.KeyBack) {
-			a.view = viewRoom
-		}
 		return
 	}
 	backKey, fwdKey := ui.Alt, ui.Alt

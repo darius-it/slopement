@@ -1,6 +1,7 @@
 package mock
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -9,7 +10,10 @@ import (
 
 // Search looks through every message of every room, as the real source does
 // of what it holds (the mock has no server to ask).
-func (s *Source) Search(q model.SearchQuery, done func(hits []model.SearchHit, final bool, err string)) {
+func (s *Source) Search(ctx context.Context, q model.SearchQuery, done func(hits []model.SearchHit, final bool, err string)) {
+	if ctx.Err() != nil {
+		return
+	}
 	if q.Empty() {
 		done(nil, true, "")
 		return
