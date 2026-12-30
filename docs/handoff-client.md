@@ -1,8 +1,29 @@
 # Client fixes handoff — PR #72
 
-Priority 1 of 3: the big Features release starts with [client fixes #72](https://github.com/darius-it/slopement/pull/72) on `improve/client-fixes`. [Native calls #71](https://github.com/darius-it/slopement/pull/71) and [integrations #81](https://github.com/darius-it/slopement/pull/81) come later in that order. This is a draft handoff, not a merge recommendation. No implementation or workers were started for the new issues. See the [successor workflow](handoff-workflow.md).
+Priority 1 of 3: the big Features release starts with [client fixes #72](https://github.com/darius-it/slopement/pull/72) on `improve/client-fixes`. [Native calls #71](https://github.com/darius-it/slopement/pull/71) and [integrations #81](https://github.com/darius-it/slopement/pull/81) come later in that order. This is a draft handoff, not a merge recommendation. See the [successor workflow](handoff-workflow.md).
 
-## What is in this branch
+## Status, 2026-12-30
+
+Everything below was built and checked by automated tests against fake servers, and by reading rendered screens. **None of it was tried with a real homeserver, a second client, Linux, Windows or a phone**: that is what is left before Ready.
+
+| Issue | State | Still to check by hand |
+| --- | --- | --- |
+| #78 unread chats | Done. A chat with unseen messages always shows a dot and a bold name, also with notifications off or set to mentions only. | With Element on the same account: a new message shows at once, survives a restart, clears after reading on either side. |
+| #43 Search/Find, #73 emoji in edits | Done, from the two WIP branches, with the held stale-input case (Delete, then Tab at once) fixed. | Both Back paths and an IME on real keyboards. |
+| #76 delete on empty edit, #77 copy the picture | Done. | Copying on Linux and Windows. |
+| #79 paste crash | **Unconfirmed.** Never reproduced; the report names no platform. The clipboard is no longer read while a frame is being built, a likely cause on Linux. | Paste a picture on Linux (X11 and Wayland); ask the reporter for a log. |
+| #75 ordered sends | Done, written anew from the issue (the held checkpoint was not available): `matrix/sendqueue.go`. Not kept across a restart, which stays with #41. | Turn the network off, send, turn it on, in a plain and an encrypted room; read the order on a second client. |
+| #74 captions | Done, on that queue. The words of a picture can be edited too. | How Element, FluffyChat and Element X show it, plain and encrypted. |
+
+A choice to review: while a chat is focused, visible and at its end, messages that arrive are now marked read at once (`readAlong`, `app/readmark.go`). Before, reading along sent no receipt. This is also the receipt #35 was missing; whether it quiets Element X on a phone needs a test, and a push already sent will still arrive.
+
+Older reports, none closed by this branch: #6 (needs FluffyChat/Sable on one account), #14 (the KWallet prompt itself remains), #28 and #30 (no way to reproduce yet), #29 (approved, not started: Historical Rooms is a feature of its own), #32 (recheck with the receipts above), #68 (the updater is built for Windows as well; needs an update tried there), #69 (two causes fixed, the original loss not confirmed). #80 waits for approval.
+
+Found on the way, not fixed: a message that is only a direct link to a `.jpg` or `.png` shows a placeholder that never loads the picture (`content` in `app/convert.go`).
+
+The sections below are the original handoff, kept for its reasons and checks.
+
+## What was in this branch before
 
 The code checkpoint is `e78aba5f1a396e562a3a3c2583959fcb622950be`. It includes #42 (private note/nickname fields), #44 (short-window composer), #51 (search accessibility), #65–#67 (reader markers, wide images, emoji input), #70 (cold-start/read intent), and the verified parts of #60 (shortcuts) and #69 (status). Reply stills and profile/switcher fixes are also included. Independent review, tagged Go build/vet/full tests and focused races passed on that code checkpoint. Native notification timing, physical keyboard/IME and the original #69 loss report remain unverified.
 
