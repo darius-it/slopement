@@ -11,6 +11,7 @@ would notice; when you tag a release, rename that heading to the tag
 ### Added
 - On desktop, use Vim-style shortcuts to move between the chat list, timeline and message field, or visit unread chats. See Help → Keyboard Shortcuts for the active bindings, and Settings → Keyboard shortcuts to change or reset them.
 - Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
+- Copy a picture from the full-size viewer: the Copy image button, or a right-click on the picture. Right-clicking a picture in the chat already offered it.
 
 ### Changed
 - Deleting a message can include a reason. Saving an edit with no text left asks whether to delete the message; Cancel takes you back to the edit.

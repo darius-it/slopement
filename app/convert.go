@@ -378,6 +378,7 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			Progress: uploadProgress(ev), Label: m.Name, Spoiler: m.Spoiler}
 		saved := m
 		spec.Save = func() { a.saveMedia(saved) }
+		spec.Copy = a.pictureCopier(m)
 		if m.Kind == model.MediaVideo || m.Kind == model.MediaGIF && strings.HasPrefix(m.Mime, "video/") {
 			a.videoTile(&spec, m)
 			media = append(media, spec)

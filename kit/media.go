@@ -49,6 +49,9 @@ type MediaSpec struct {
 	Starred bool
 	// Save, when set, saves the medium out of the app: the viewer's Download.
 	Save func()
+	// Copy, when set, puts the picture itself on the clipboard: the viewer's
+	// Copy image, in its bar and in the picture's own menu.
+	Copy func()
 	// Paused shows a GIF's first frame without playing it (the app's
 	// "Animate GIFs" setting).
 	Paused bool
@@ -725,7 +728,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 				label string
 				gold  bool // a starred favorite is gold, as the picker's
 			}
-			actions := []viewAction{{IconMinus, "Zoom out", false}, {IconPlus, "Zoom in", false}, {IconDownload, "Download", false}, {IconX, "Close", false}}
+			actions := []viewAction{{IconMinus, "Zoom out", false}, {IconPlus, "Zoom in", false}, {IconCopy, "Copy image", false}, {IconDownload, "Download", false}, {IconX, "Close", false}}
 			if m.Star != nil {
 				// A GIF's favorite star lives here, in the top bar, not over the
 				// picture in the timeline (where a finger has no hover to show it
@@ -737,7 +740,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 				actions = append(actions[:2:2], append([]viewAction{fav}, actions[2:]...)...)
 			}
 			for _, a := range actions {
-				if a.label == "Download" && m.Save == nil {
+				if a.label == "Download" && m.Save == nil || a.label == "Copy image" && m.Copy == nil {
 					continue
 				}
 				if Touch(c) && (a.label == "Zoom in" || a.label == "Zoom out") {
@@ -763,6 +766,8 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					case "Add to favorite GIFs", "Remove from favorite GIFs":
 						m.Star(!m.Starred)
 						items[*index].Starred = !m.Starred // the viewer shows it at once
+					case "Copy image":
+						m.Copy()
 					case "Download":
 						m.Save()
 					case "Close":
@@ -824,6 +829,16 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 						away = flickAway(c, pic, open)
 					}
 					picBox = pic.Bounds()
+					if m.Copy != nil && !Touch(c) { // a right click; a finger has the bar
+						ContextMenu(c, pic.Label("Picture"), func(mm *ui.Menu) {
+							if mm.Item("Copy image").Icon(MenuIcon(IconCopy)).Chosen() {
+								m.Copy()
+							}
+							if m.Save != nil && mm.Item("Download").Icon(MenuIcon(IconDownload)).Chosen() {
+								m.Save()
+							}
+						})
+					}
 					var full ui.ImageSource
 					if m.Full != nil {
 						full = m.Full()

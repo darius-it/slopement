@@ -39,6 +39,24 @@ func (a *App) copyAttachment(ev model.Event, image bool) {
 	if !ok || image != copyAsImage(m) || (!image && kit.PhoneOS()) {
 		return
 	}
+	a.copyMedia(m, image)
+}
+
+// pictureCopier is the viewer's Copy image for a picture, nil for what is not
+// a still picture or has no bytes to get.
+func (a *App) pictureCopier(m model.Media) func() {
+	if !copyAsImage(m) || m.Size > maxFile {
+		return nil
+	}
+	if len(m.Local) == 0 && (m.URL == "" || a.mediaBytes(m) == nil) {
+		return nil
+	}
+	return func() { a.copyMedia(m, true) }
+}
+
+// copyMedia gets a medium's bytes and puts them on the clipboard, as a picture
+// or as a file.
+func (a *App) copyMedia(m model.Media, image bool) {
 	kind := "file"
 	if image {
 		kind = "image"
