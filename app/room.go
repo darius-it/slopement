@@ -739,7 +739,9 @@ func (a *App) phoneRoom(c *ui.Context) {
 		h := kit.PhoneChatHeader(c, kit.ChatHeader{Title: r.Name, Status: sub, Avatar: av, Unread: unread, Muted: r.Muted})
 		switch {
 		case h.Back:
-			a.backToPhoneLists()
+			if !a.inSearchHit() || !a.backFromSearch() {
+				a.backToPhoneLists()
+			}
 		case h.Call:
 			a.joinCall(r)
 		case h.Info:

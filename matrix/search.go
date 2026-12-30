@@ -94,7 +94,10 @@ func sortHits(h []model.SearchHit) {
 
 // Search looks for messages: what the app holds comes at once, and the
 // server's answer for the rooms that are not encrypted follows. UI thread.
-func (s *Source) Search(q model.SearchQuery, done func(hits []model.SearchHit, final bool, err string)) {
+func (s *Source) Search(ctx context.Context, q model.SearchQuery, done func(hits []model.SearchHit, final bool, err string)) {
+	if ctx.Err() != nil {
+		return
+	}
 	if q.Empty() {
 		done(nil, true, "")
 		return
@@ -123,13 +126,16 @@ func (s *Source) Search(q model.SearchQuery, done func(hits []model.SearchHit, f
 	}
 	done(local, false, "")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		request, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		resp, err := s.cli.Search(ctx, &mautrix.ReqSearch{
+		resp, err := s.cli.Search(request, &mautrix.ReqSearch{
 			SearchTerm: words, OrderBy: "recent", Keys: []string{"content.body"},
 			Filter: &mautrix.FilterPart{Rooms: rooms, Limit: searchLimit},
 		})
 		s.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil || resp == nil {
 				done(local, true, "The server could not be searched: "+plain(err))
 				return
@@ -175,7 +181,10 @@ var _ model.Searcher = (*Source)(nil)
 // the backup, as any waiting message is) and placed in the timeline, where a
 // search then finds it. It stops at the room's start, and when another page
 // of the room is already on its way it waits for that one.
-func (s *Source) PageBack(room string, pages int, progress func(done, more bool)) {
+func (s *Source) PageBack(ctx context.Context, room string, pages int, progress func(done, more bool)) {
+	if ctx.Err() != nil {
+		return
+	}
 	if progress == nil {
 		progress = func(bool, bool) {}
 	}
@@ -185,7 +194,7 @@ func (s *Source) PageBack(room string, pages int, progress func(done, more bool)
 	}
 	go func() {
 		more := true
-		for i := 0; i < pages && more; i++ {
+		for i := 0; i < pages && more && ctx.Err() == nil; i++ {
 			type start struct {
 				oldest, token string
 				stop, busy    bool
@@ -196,7 +205,7 @@ func (s *Source) PageBack(room string, pages int, progress func(done, more bool)
 				s.post(func() {
 					r, ok := s.rooms[room]
 					switch {
-					case !ok || r.backDone:
+					case ctx.Err() != nil || !ok || r.backDone:
 						ch <- start{stop: true}
 						return
 					case r.backBusy:
@@ -221,7 +230,11 @@ func (s *Source) PageBack(room string, pages int, progress func(done, more bool)
 				if !st.busy {
 					break
 				}
-				time.Sleep(200 * time.Millisecond)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
 			}
 			if st.stop || st.busy {
 				more = !st.stop
@@ -233,11 +246,19 @@ func (s *Source) PageBack(room string, pages int, progress func(done, more bool)
 				r, ok := s.rooms[room]
 				m := ok && !r.backDone
 				res <- m
-				progress(false, m)
+				if ctx.Err() == nil {
+					progress(false, m)
+				}
 			})
 			more = <-res
 		}
-		s.post(func() { progress(true, more) })
+		if ctx.Err() == nil {
+			s.post(func() {
+				if ctx.Err() == nil {
+					progress(true, more)
+				}
+			})
+		}
 	}()
 }
 

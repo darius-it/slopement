@@ -233,11 +233,12 @@ type App struct {
 	typing     map[string]*typingRoom // typing notices told to rooms (typing.go)
 	// narrow: the window is phone-sized this frame (no side panels);
 	// thread is the open thread, inThread says one is being drawn.
-	narrow    bool
-	viewWidth float32 // logical width after applying the window zoom
-	thread    threadState
-	inThread  bool
-	clips     map[string]*clip // audio messages played or being loaded, by event (audio.go)
+	narrow       bool
+	viewWidth    float32 // logical width after applying the window zoom
+	thread       threadState
+	threadDrafts map[threadKey]*ui.TextBuffer
+	inThread     bool
+	clips        map[string]*clip // audio messages played or being loaded, by event (audio.go)
 	// Join / create / explore, and inviting (rooms.go); a room to open as
 	// soon as the sync has it.
 	re              roomEdit              // editing a room or community (roomedit.go)
@@ -420,6 +421,8 @@ func (a *App) windowFocusChanged(focused bool) {
 func (a *App) Detach() {
 	a.detached = true
 	a.cancelPendingRoomVisits()
+	a.srch.stop()
+	a.closeFind()
 	a.closeInlineVideo()
 	a.sweepVideoPosters(true)
 	a.closeClips()
@@ -452,8 +455,10 @@ func (a *App) openRoom(id string, mode roomOpenMode) {
 	a.CancelNotificationVisit()
 	a.unreadPopup.open = false
 	a.endUnreadReview()
+	a.srch.hitRoom = ""
 	if a.room != id {
 		a.stopTyping(a.room) // they left the room they were typing in
+		a.closeFind()
 		a.closeInlineVideo()
 		a.sweepVideoPosters(true)
 	}
@@ -530,6 +535,11 @@ func (a *App) View(c *ui.Context) {
 	if !a.capturingWorkflowKey(c) {
 		a.navKeys(c)
 	}
+	if a.inSearchHit() {
+		if _, joined := a.src.Room(a.room); !joined {
+			a.backFromSearch() // a disappearing target is not a room to keep pushed
+		}
+	}
 	a.scopeSync()
 	a.navTrack()
 	a.checkUnreadVisit()
@@ -567,6 +577,7 @@ func (a *App) View(c *ui.Context) {
 		a.railPicture = nil
 	}
 	a.overlays(c)
+	a.lookupStep(c)
 	if videoInOverlay {
 		a.videoFullscreenView(c)
 	}

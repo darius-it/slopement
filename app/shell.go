@@ -484,10 +484,6 @@ func (a *App) phone(c *ui.Context) { a.phoneNavView(c) }
 func (a *App) phoneLists(c *ui.Context) {
 	p := kit.Of(c)
 	inbox := a.nav.Resolve(true) == kit.NavInbox
-	if a.view == viewSearch { // message search takes the whole screen, with a Back
-		ui.Column(c).Grow(1).MinHeight(0).Background(p.Bg).Children(func() { a.searchView(c, true) })
-		return
-	}
 	page := ui.Column(c).Grow(1).MinHeight(0).Background(p.Bg)
 	// Under a room the app slides out after a swipe back (phonenav.go), the
 	// lists do as the router's: 30% as far back as the room still covers,

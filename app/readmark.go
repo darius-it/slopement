@@ -89,6 +89,9 @@ func latestTarget(rows []trow) (id string, at int) {
 }
 
 func (a *App) queueLatest(room string, rows []trow) {
+	if a.find.Open && a.find.Room == room {
+		a.find.holdPosition = true // a late Find answer may update matches, not this visit
+	}
 	target, _ := latestTarget(rows)
 	a.unreadLatest = unreadLatestHandoff{room: room, target: target, modalEpoch: a.modals.Opened()}
 }
@@ -194,7 +197,7 @@ func (a *App) sendLatestRead(d *latestReadDispatch) {
 		return
 	}
 	allowed := h.ready && a.latestVisitCurrent() && !a.modals.Built() &&
-		(!a.narrow || a.phoneNav != nil && a.phoneNav.Path() == pathRoom) &&
+		a.activeRoomRoute() &&
 		(a.win == nil || a.win.IsFocused() && a.win.IsVisible() && !a.win.IsMinimized())
 	a.unreadLatest = unreadLatestHandoff{}
 	if !allowed {

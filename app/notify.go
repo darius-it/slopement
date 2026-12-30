@@ -276,15 +276,23 @@ func (a *App) notificationOrigin() notificationOrigin {
 }
 
 type notificationVisit struct {
-	target     notificationTarget
-	origin     notificationOrigin
-	deadline   time.Time
-	armedAt    time.Time
-	scanGen    uint64
-	scanned    bool
-	scheduled  bool
-	fromSearch bool
+	target    notificationTarget
+	origin    notificationOrigin
+	deadline  time.Time
+	armedAt   time.Time
+	scanGen   uint64
+	scanned   bool
+	scheduled bool
+	kind      messageVisitKind
 }
+
+type messageVisitKind uint8
+
+const (
+	visitExternal messageVisitKind = iota // notification or Matrix message link
+	visitSearch
+	visitFind
+)
 
 // OpenFromNotification queues a click on this account without acknowledging it.
 func (a *App) OpenFromNotification(id string) {
@@ -305,6 +313,24 @@ func (a *App) queueMessageVisit(to notificationTarget, deadline time.Time) {
 	a.noticeVisit = &notificationVisit{target: to, origin: a.notificationOrigin(), deadline: deadline}
 }
 
+func (a *App) queueLookupVisit(hit model.SearchHit, kind messageVisitKind) {
+	a.queueMessageVisit(notificationTarget{room: hit.Room, event: hit.Event}, time.Now().Add(jumpSeek))
+	a.noticeVisit.kind = kind
+}
+
+func (a *App) visitCurrent(v *notificationVisit) bool {
+	if a.detached || v.origin != a.notificationOrigin() {
+		return false
+	}
+	switch v.kind {
+	case visitSearch:
+		return a.searchActive()
+	case visitFind:
+		return a.findActive() && a.find.Text == a.find.Asked && a.find.Cur == v.target.event
+	}
+	return true
+}
+
 // CancelNotificationVisit is also used when the account is explicitly left.
 func (a *App) CancelNotificationVisit() { a.noticeVisit = nil }
 
@@ -316,7 +342,7 @@ func (a *App) notificationStep(c *ui.Context) {
 	if v == nil {
 		return
 	}
-	if a.detached || v.origin != a.notificationOrigin() {
+	if !a.visitCurrent(v) {
 		a.CancelNotificationVisit()
 		return
 	}
@@ -354,7 +380,7 @@ func (a *App) notificationStep(c *ui.Context) {
 				} else {
 					hist.LoadOlder(to.room)
 				}
-			} else if v.fromSearch {
+			} else if v.kind != visitExternal {
 				a.CancelNotificationVisit()
 				a.toast = "Couldn't find that message in this room's history"
 				c.Invalidate()
@@ -372,13 +398,13 @@ func (a *App) notificationStep(c *ui.Context) {
 				return
 			}
 			v.scheduled = false
-			if a.detached || v.origin != a.notificationOrigin() {
+			if !a.visitCurrent(v) {
 				a.CancelNotificationVisit()
 				return
 			}
 			if gen == a.srcGen && time.Now().Before(v.deadline) {
 				a.CancelNotificationVisit()
-				a.visitNotification(to.room, ev)
+				a.visitMessage(v, ev)
 			}
 		})
 		return
@@ -393,32 +419,35 @@ func (a *App) notificationStep(c *ui.Context) {
 		return
 	}
 	a.CancelNotificationVisit()
-	a.visitNotification(to.room, ev)
+	a.visitMessage(v, ev)
 	c.Invalidate()
 }
 
-func (a *App) visitNotification(room string, ev model.Event) {
+func (a *App) visitMessage(v *notificationVisit, ev model.Event) {
+	room := v.target.room
 	// A covered timeline cannot show an exact visit. Do not consume a
 	// previously queued jump, even one for the same room.
-	a.jumpRoom, a.jumpID, a.jumpLooking, a.jumpUnread = "", "", false, false
+	a.cancelMessageJump()
 	a.switcher.Open, a.viewer = false, false
-	if ev.ID == "" {
-		if a.panel == panelThread {
-			a.panel = panelNone
+	if v.kind == visitSearch {
+		if !a.openInboxRoom(room, openRoomPassively) {
+			return
 		}
-		a.openInboxRoom(room, openRoomPassively)
+		a.scope, a.scopeInit = a.community, true // preserve the exact result across scopeSync
+		a.srch.hitRoom = room
+	} else if v.kind == visitExternal && !a.openInboxRoom(room, openRoomPassively) {
 		return
 	}
 	if ev.ThreadRoot != "" && a.threadsOn() {
-		if a.openInboxRoom(room, openRoomPassively) {
-			a.openThread(room, ev)
-			a.thread.visit = ev.ID
-		}
+		a.openThread(room, ev)
+		a.thread.visit = ev.ID
 		return
 	}
 	// A compact reply is inline; an old thread pane would cover the target.
 	if a.panel == panelThread {
 		a.panel = panelNone
 	}
-	a.openMessage(room, ev.ID, ev.Time)
+	if ev.ID != "" {
+		a.jumpToEvent(room, ev)
+	}
 }

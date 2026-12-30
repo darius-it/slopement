@@ -361,7 +361,7 @@ func TestThreadReplyEditUsesEmojiSuggestions(t *testing.T) {
 		t.Fatal("first Enter did not only complete the emoji in the reply edit")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, ev.ID, ev.Body + "😄"} || a.thread.Draft != "unsent thread reply :smile:" {
+	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, ev.ID, ev.Body + "😄"} || a.thread.draft().String() != "unsent thread reply :smile:" {
 		t.Fatalf("reply edit or unsent thread reply changed unexpectedly: %v, %q", src.edits, a.thread.Draft)
 	}
 }

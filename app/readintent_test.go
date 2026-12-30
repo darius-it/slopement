@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -227,7 +228,7 @@ type searchReadIntentSource struct {
 	hit model.SearchHit
 }
 
-func (s searchReadIntentSource) Search(_ model.SearchQuery, done func([]model.SearchHit, bool, string)) {
+func (s searchReadIntentSource) Search(_ context.Context, _ model.SearchQuery, done func([]model.SearchHit, bool, string)) {
 	done([]model.SearchHit{s.hit}, true, "")
 }
 
