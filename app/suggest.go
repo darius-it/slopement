@@ -24,35 +24,42 @@ func wordAtEnd(text string) (word string, start int) {
 	return text[start:], start
 }
 
-// suggestions offers room mentions as before, or emoji by the shortcode at
-// the caret, unless the composer is editing or its suggestions are dismissed.
+// suggestions offers emoji at the caret in either editor. Room and person
+// mentions are only for new messages, which send their marked links.
 func (a *App) suggestions(room string, st *kit.ComposerState) []kit.SuggestItem {
-	if st.SuggestionsOff() || st.Editing != "" {
+	if st.SuggestionsOff() {
 		return nil
 	}
 	name, _, _, closed := emojiWord(st)
 	if closed {
 		// The exact shortcode under the caret wins over a mention query
 		// elsewhere in the draft. A closing colon never takes a fuzzy match.
-		if packs := a.packSuggestions(room, strings.ToLower(name), true); len(packs) != 0 {
+		if packs := a.packSuggestions(room, name, true); len(packs) != 0 {
 			return packs
 		}
 		if emoji := emojiSuggestions(name, true); len(emoji) != 0 {
 			return emoji
 		}
 	}
-	word, _ := wordAtEnd(st.Text)
-	switch {
-	case strings.HasPrefix(word, "@"):
-		return a.mentionSuggestions(room, strings.ToLower(word[1:]))
-	case strings.HasPrefix(word, "#"):
-		return a.roomSuggestions(room, strings.ToLower(word[1:]))
+	if st.Editing == "" {
+		word, _ := wordAtEnd(st.Text)
+		switch {
+		case strings.HasPrefix(word, "@"):
+			return a.mentionSuggestions(room, strings.ToLower(word[1:]))
+		case strings.HasPrefix(word, "#"):
+			return a.roomSuggestions(room, strings.ToLower(word[1:]))
+		}
 	}
 	if !closed && len(name) >= 2 {
-		out := append(a.packSuggestions(room, strings.ToLower(name), false), emojiSuggestions(name, false)...)
+		out := append(a.packSuggestions(room, name, false), emojiSuggestions(name, false)...)
 		return out[:min(len(out), suggestMax)] // custom emoji lead
 	}
 	return nil
+}
+
+func (a *App) prepareSuggestions(room string, st *kit.ComposerState) {
+	st.OfferSuggestions(func() []kit.SuggestItem { return a.suggestions(room, st) },
+		func(it kit.SuggestItem, key ui.Key) { a.applySuggestion(st, it, key) })
 }
 
 // emojiWord finds a shortcode ending at the caret and identifies its byte
@@ -69,6 +76,15 @@ func emojiWord(st *kit.ComposerState) (name string, start, end int, closed bool)
 		return "", 0, 0, false
 	}
 	name = code[colon+1:]
+	end = len(before)
+	// At https:|//, the apparent closing colon belongs to the URL. Check
+	// across the caret here so both showing and picking suggestions agree.
+	if closed && strings.HasPrefix(st.Text[end:], "//") {
+		switch strings.ToLower(name) {
+		case "http", "https":
+			return "", 0, 0, false
+		}
+	}
 	// Avoid links and Matrix identifiers, not ordinary punctuation in text.
 	// Also leave numeric clock fields alone even if a pack has that code.
 	lead := code[:colon]
@@ -76,7 +92,7 @@ func emojiWord(st *kit.ComposerState) (name string, start, end int, closed bool)
 		(lead != "" && lead[len(lead)-1] >= '0' && lead[len(lead)-1] <= '9' && strings.Trim(name, "0123456789") == "") {
 		return "", 0, 0, false
 	}
-	return name, start + colon, len(before), closed
+	return name, start + colon, end, closed
 }
 
 // Match a bare domain before a path, query, or fragment without treating a
@@ -96,23 +112,30 @@ func (a *App) packSuggestions(room, query string, exact bool) []kit.SuggestItem 
 	if !ok {
 		return nil
 	}
-	var starts, contains []kit.SuggestItem
-	for _, p := range ps.EmojiPacks(room) {
-		for _, e := range p.Emoji {
-			code := strings.ToLower(e.Shortcode)
-			if !e.Emoticon || (exact && code != query) || (!exact && !strings.Contains(code, query)) {
-				continue
-			}
-			it := kit.SuggestItem{Label: e.Shortcode, Sub: p.Name, Insert: ":" + e.Shortcode + ":", Image: a.packImage(e)}
-			if exact {
+	folded := strings.ToLower(query)
+	var starts, contains, fallback []kit.SuggestItem
+	for p, e := range model.TextEmoji(ps.EmojiPacks(room)) {
+		code := strings.ToLower(e.Shortcode)
+		if (exact && code != folded) || (!exact && !strings.Contains(code, folded)) {
+			continue
+		}
+		it := kit.SuggestItem{Label: e.Shortcode, Sub: p.Name, Insert: ":" + e.Shortcode + ":", Image: a.packImage(e)}
+		if exact {
+			// Prefer the typed wire token over case-insensitive completion.
+			if e.Shortcode == query {
 				return []kit.SuggestItem{it}
 			}
-			if strings.HasPrefix(code, query) {
-				starts = append(starts, it)
-			} else {
-				contains = append(contains, it)
+			if fallback == nil {
+				fallback = []kit.SuggestItem{it}
 			}
+		} else if strings.HasPrefix(code, folded) {
+			starts = append(starts, it)
+		} else {
+			contains = append(contains, it)
 		}
+	}
+	if exact {
+		return fallback
 	}
 	out := append(starts, contains...)
 	if len(out) > suggestMax {

@@ -44,10 +44,13 @@ type ComposerState struct {
 	// mention, an emoji): set by the app before each build, shown above the
 	// field. sel is the highlighted one; suggestOff is the text they were
 	// dismissed at (Escape or a pick); pickKey records a deferred keyboard pick.
-	Suggest    []SuggestItem
-	sel        int
-	suggestOff string
-	pickKey    ui.Key
+	Suggest          []SuggestItem
+	sel              int
+	suggestOff       string
+	pickKey          ui.Key
+	revealSuggestion bool
+	findSuggest      func() []SuggestItem // finds them again when the text moved on (OfferSuggestions)
+	suggestFor       suggestAt
 
 	// The field is an editor over doc (composerinput.go): synced is the text
 	// doc held when Text last matched it, to tell a change from outside;
@@ -121,7 +124,7 @@ func plusSheet(c *ui.Context, st *ComposerState) {
 		p := Of(c)
 		ui.Row(c).Gap(S2).PaddingY(S2).Justify(ui.SpaceAround).Children(func() {
 			for _, t := range tiles {
-				b := ui.ButtonBase(c.Key("plus:"+t.label)).Column().Gap(S2).AlignItems(ui.Center).Padding(S1).
+				b := ui.ButtonBase(c.Key("plus:" + t.label)).Column().Gap(S2).AlignItems(ui.Center).Padding(S1).
 					Radius(RadiusMd).MinWidth(72).Label(t.label)
 				Pressable(b)
 				b.Children(func() {
@@ -257,7 +260,7 @@ func Composer(c *ui.Context, st *ComposerState, placeholder string, colors *User
 			}
 			editBanner(c, st)
 			r.RemovedFile = fileTray(c, st)
-			r.Pick = suggestPopup(c, st)
+			r.Pick = suggestPopup(c, st, box, ui.Element{})
 			// Keyed: the banner, the file chips and the suggestions come and
 			// go above, and the field must be the same field when they do —
 			// by position it would be a new one, and the focus would be gone.

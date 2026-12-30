@@ -12,10 +12,11 @@ import (
 
 // draftStash is what the composer held when an edit took it over.
 type draftStash struct {
-	text  string
-	rich  *rich.Text // the text with its mention marks
-	files []ComposerFile
-	reply *Quote
+	text       string
+	rich       *rich.Text // the text with its mention marks
+	files      []ComposerFile
+	reply      *Quote
+	suggestOff string
 }
 
 // BeginEdit takes the field for the message id, holding its text. What was
@@ -23,7 +24,7 @@ type draftStash struct {
 // during one keeps the first draft.
 func (st *ComposerState) BeginEdit(id, text string) {
 	if st.Editing == "" {
-		d := &draftStash{text: st.Text, files: st.Files, reply: st.Reply}
+		d := &draftStash{text: st.Text, files: st.Files, reply: st.Reply, suggestOff: st.suggestOff}
 		if st.doc != nil {
 			st.ensureDoc()
 			t := st.doc.Text()
@@ -33,6 +34,12 @@ func (st *ComposerState) BeginEdit(id, text string) {
 		st.Files, st.Reply = nil, nil
 	}
 	st.Editing, st.Text = id, text
+	st.Suggest, st.sel, st.suggestOff = nil, 0, ""
+	// The edit is a separate document even if it happens to contain the
+	// same text as the draft. Start it with no marks, at the end.
+	if st.doc != nil {
+		st.setDocument(rich.NewText(text))
+	}
 }
 
 // EndEdit leaves the edit, saved or not, and puts the draft back. Files
@@ -40,17 +47,16 @@ func (st *ComposerState) BeginEdit(id, text string) {
 func (st *ComposerState) EndEdit() {
 	d := st.stash
 	st.Editing, st.Text, st.stash = "", "", nil
+	st.Suggest, st.sel, st.suggestOff = nil, 0, ""
 	if d == nil {
 		return
 	}
 	st.Text, st.Reply = d.text, d.reply
 	st.Files = append(d.files, st.Files...)
 	if d.rich != nil && st.doc != nil {
-		st.doc.SetText(*d.rich)
-		n := st.doc.Text().Len()
-		st.doc.SetSelection(n, n)
-		st.synced = st.Text
+		st.setDocument(*d.rich)
 	}
+	st.suggestOff = d.suggestOff
 }
 
 // DraftText is the text of the new message being written, also while an edit
@@ -71,9 +77,12 @@ func (st *ComposerState) DraftText() string {
 func EditBox(c *ui.Context, st *ComposerState) (save bool) {
 	p := Of(c)
 	touch := Touch(c)
-	ui.Column(c.Key("editbox:"+st.Editing)).Gap(S15).PaddingY(S05).Children(func() {
+	box := ui.Column(c.Key("editbox:" + st.Editing)).Gap(S15).PaddingY(S05)
+	var suggest bool
+	box.Children(func() {
 		ui.Column(c).Padding(S2, S3).Radius(RadiusMd).Background(p.BgInset).Border(1, p.Border).Children(func() {
-			composerField(c.Key("edit-input"), st, "Edit message", fieldSize(c), 12, touch)
+			field := composerField(c.Key("edit-input"), st, "Edit message", fieldSize(c), 12, touch)
+			suggest = len(st.Suggest) != 0 && st.Focused(c) && field.InView()
 		})
 		ui.Row(c).Gap(S2).AlignItems(ui.Center).Children(func() {
 			hint := ""
@@ -90,6 +99,16 @@ func EditBox(c *ui.Context, st *ComposerState) (save bool) {
 			}
 		})
 	})
+	if suggest && !save && st.Editing != "" {
+		// Float outside the clipped timeline. Anchor to the whole box so a
+		// flip below the field also clears the Cancel and Save buttons.
+		ui.Overlay(c, func() {
+			if pick := suggestPopup(c, st, ui.Element{}, box); pick >= 0 && st.OnPick != nil {
+				st.OnPick(st.Suggest[pick], ui.KeyUnknown)
+				c.Invalidate()
+			}
+		})
+	}
 	if st.send {
 		st.send, save = false, true
 	}

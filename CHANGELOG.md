@@ -24,6 +24,8 @@ would notice; when you tag a release, rename that heading to the tag
 - Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
 - Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
 - Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.
+- Emoji suggestions also work when editing a sent message, without covering Save or Cancel. Enter accepts the suggestion before saving the edit. If two packs share a shortcode, the suggestion shows the emoji that will be sent. Tab leaves web addresses intact when the cursor is just after `http:` or `https:`.
+- Custom emoji with long or underscore-delimited shortcodes now show as images in sent and edited messages.
 - Wide pictures show in full in the chat, with an Open image action to view them larger.
 - The Rail profile popup closes when you move keyboard focus elsewhere, but stays open while you use its controls, submenus or picture chooser.
 - Send, cancel, and attachment removal stay reachable in short chats when the keyboard opens. Attachments scroll in one row, and removing a file while editing no longer removes a different file from your draft.
