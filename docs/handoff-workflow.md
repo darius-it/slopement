@@ -10,6 +10,8 @@
 
 Once authorized to resume, continue to the next lane automatically after the current lane's verified handoff. Respect release/merge permissions: a worker finishing is not approval to merge, publish a tag/release, or install. Keep using the existing draft PRs.
 
+Within a lane, prioritize **P0 release blockers**, then **P1 actionable user-reported issues and their prerequisites**, then **P2 approved follow-ups**. Start with #78, then #79 → #77 → #76 for the new reports; the [client handoff](handoff-client.md) also ranks existing work. Finish or clearly account for manual reports before speculative automatic ideas. Priority is not approval and does not move Calls or Integrations into the Features release. If a high-priority report lacks a device, reproduction, approval or a safe checkpoint, document the exact blocker and keep independent work moving.
+
 ## Resume without losing work
 
 - Before starting, review and pull the owner's Hermes settings, memories and skills from their sync repository (identified in the local handoff), for the intended profile. Check local edits first; preserve and reconcile divergences. Do not overwrite local changes, copy credentials, or bypass approvals. Review `AGENTS.md` and the target branch's `CONTRIBUTING.md`; record required approval on feature issues.
