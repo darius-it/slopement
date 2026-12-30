@@ -327,7 +327,7 @@ func TestRailPopupCustomColourAtShortHeight(t *testing.T) {
 	settle(tt)
 	snap(t, "rail-unified-profile-custom-colour-short", tt)
 	clickRail(t, tt, "Hex")
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("ff8800")
 	settle(tt)
 	clickRail(t, tt, "Apply colour")

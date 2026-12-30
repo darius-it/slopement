@@ -29,7 +29,7 @@ func TestCustomNameColorFromProfilePersistsAcrossRoomsAndRestart(t *testing.T) {
 	if err := tt.Click("Hex"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("ff8800")
 	settle(tt)
 	if err := tt.Click("Apply colour"); err != nil {
