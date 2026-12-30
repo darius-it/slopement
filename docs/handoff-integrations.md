@@ -1,6 +1,6 @@
-# External integrations handoff
+# External integrations handoff — PR #81
 
-Priority 3 of 3, after [client fixes #72](https://github.com/darius-it/slopement/pull/72) and [native calls #71](https://github.com/darius-it/slopement/pull/71). This draft is on `improve/17-18-external-rooms`; do not mix either provider into the other PRs.
+Priority 3 of 3, after [client fixes #72](https://github.com/darius-it/slopement/pull/72) and [native calls #71](https://github.com/darius-it/slopement/pull/71). Reuse [open draft #81](https://github.com/darius-it/slopement/pull/81) on `improve/17-18-external-rooms`; do not mix either provider into the other PRs. See the shared [successor workflow](https://github.com/darius-it/slopement/blob/improve/client-fixes/docs/handoff-workflow.md).
 
 ## Branch and scope
 
