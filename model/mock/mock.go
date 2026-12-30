@@ -341,10 +341,10 @@ func (s *Source) Unmute(room string) {
 }
 func (s *Source) MarkRead(room string) {
 	r, ok := s.rooms[room]
-	if !ok || (r.Unread == 0 && r.Mentions == 0) {
+	if !ok || !r.HasUnread() {
 		return // nothing to do: no change, no frame
 	}
-	r.Unread, r.Mentions = 0, 0
+	r.Unread, r.Mentions, r.Unseen = 0, 0, false
 	s.emit()
 }
 func (s *Source) MarkUnread(room string) {

@@ -24,6 +24,7 @@ type SwitcherItem struct {
 	Kind    PaletteKind
 	Avatar  AvatarSpec
 	Unread  int
+	Unseen  bool // new messages without a count
 	Mention int
 	// Recent is the rank of when it was last opened: 0 the latest.
 	Recent int
@@ -91,7 +92,7 @@ func (st *SwitcherState) rank(items []SwitcherItem) {
 		// Mentions, then unread, then recency.
 		if it.Mention > 0 {
 			s += 15
-		} else if it.Unread > 0 {
+		} else if it.Unread > 0 || it.Unseen {
 			s += 5
 		}
 		s += max(0, 12-it.Recent)
@@ -288,6 +289,8 @@ func paletteRow(c *ui.Context, it *SwitcherItem, selected, moved bool, colors *U
 			Count(c, it.Mention, true)
 		case it.Unread > 0:
 			Count(c, it.Unread, false)
+		case it.Unseen:
+			Dot(c, false)
 		}
 		if selected {
 			ui.Text(c, "↵").FontSize(SizeSmall).TextColor(p.TextMuted)

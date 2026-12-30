@@ -39,7 +39,12 @@ type room struct {
 	// by the rendered timeline. Neither is persisted across a restart.
 	megolmOrder  []id.EventID
 	megolmUnread map[id.EventID]megolmUnread
-	synced       bool // seen in joined /sync, not just a local join/create placeholder
+	// unseen are the messages the user has not read, whether or not they
+	// notify; arriving are the events of the sync being applied (event ID →
+	// the thread an encrypted one says it is in). See unseen.go.
+	unseen   []unseenMark
+	arriving map[string]string
+	synced   bool // seen in joined /sync, not just a local join/create placeholder
 	// mutedUntil is when a timed mute ends (zero while muted for good);
 	// markedUnread is m.marked_unread: unread by the user's own choice.
 	mutedUntil   time.Time
@@ -163,6 +168,7 @@ func (r *room) putEvent(e model.Event, senderName string, fromMe bool) bool {
 			if e.Kind == model.EventUndecryptable && r.events[i].Kind != model.EventUndecryptable {
 				return false // a lock tile never replaces what is already readable
 			}
+			r.noteArrival(e, false, fromMe)
 			e.Reactions = r.events[i].Reactions // what the room collected stays
 			r.events[i] = e
 			if i == len(r.events)-1 && e.Kind != model.EventSystem {
@@ -176,6 +182,7 @@ func (r *room) putEvent(e model.Event, senderName string, fromMe bool) bool {
 			return false
 		}
 	}
+	r.noteArrival(e, true, fromMe)
 	r.events = append(r.events, e)
 	if limit := max(timelineCap, r.keep); len(r.events) > limit {
 		r.events = r.events[len(r.events)-limit:] // history the user loaded stays, while it fits

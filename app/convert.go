@@ -225,7 +225,7 @@ func isChannel(r model.Room) bool {
 // status; other rooms have a square avatar.
 func (a *App) row(r model.Room) kit.RoomRowData {
 	d := kit.RoomRowData{ID: r.ID, Name: r.Name, Preview: r.Preview, Time: timeLabel(r.LastActivity, a.now),
-		Unread: r.Unread, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
+		Unread: r.Unread, Unseen: r.Unseen, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
 		LocalUnread: a.hasMessageUnread(r.ID),
 		Avatar:      kit.AvatarSpec{Name: r.Name, ID: r.ID, Square: r.Kind != model.KindDM, Colors: &a.colors}, Channel: isChannel(r)}
 	avatarURL := r.Avatar
@@ -254,7 +254,7 @@ func (a *App) row(r model.Room) kit.RoomRowData {
 func (a *App) menuState(r model.Room) kit.RoomMenuState {
 	_, canRename := a.src.(model.PrivateRoomNames)
 	return kit.RoomMenuState{Muted: r.Muted, MutedUntil: r.MutedUntil, Favourite: r.Favourite, LowPrio: r.LowPriority,
-		Unread: r.Unread > 0 || r.Mentions > 0, Level: int(r.Notify), CanRename: canRename}
+		Unread: r.HasUnread(), Level: int(r.Notify), CanRename: canRename}
 }
 
 // pollData is a poll as the kit's card shows it.

@@ -41,11 +41,17 @@ type srcCache struct {
 type tabCount struct {
 	unread, mentions int
 	marked           bool // local marker: a dot, not an extra unread message
+	unseen           bool // new messages without a count, in rooms that do not notify
 }
 
+func (t tabCount) any() bool { return t.unread > 0 || t.mentions > 0 || t.marked || t.unseen }
+
 func (t tabCount) markerDescription() string {
-	if t.marked {
+	switch {
+	case t.marked:
 		return "Has unread markers on this device"
+	case t.unseen && t.unread == 0 && t.mentions == 0:
+		return "New messages"
 	}
 	return ""
 }
@@ -62,6 +68,7 @@ func (a *App) tabCounts() (chats, comms tabCount) {
 			}
 			t.marked = t.marked || a.hasMessageUnread(r.ID)
 			if !r.Muted {
+				t.unseen = t.unseen || r.Unseen
 				t.unread += r.Unread
 				t.mentions += r.Mentions
 			}

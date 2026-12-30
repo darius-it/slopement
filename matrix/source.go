@@ -26,8 +26,9 @@ type Source struct {
 	// takes a pass over all the rooms each time. Dropped wherever the model
 	// changes (changed, the update runners, a room appearing).
 	spaceCache map[string]string
+	firstBatch bool // the sync being applied is a first one, not a continuation (unseen.go)
 
-	personNotes          map[string]model.PersonNote // private nicknames and notes (notes.go)
+	personNotes         map[string]model.PersonNote // private nicknames and notes (notes.go)
 	confirmedPersonNotes map[string]model.PersonNote
 	noteSync             personNoteSync
 
@@ -266,7 +267,8 @@ func (r *room) modelRoom() model.Room {
 		Encrypted:    r.encrypted,
 		Unread:       r.unread,
 		Mentions:     r.mentions,
-		Favourite:    r.favourite,
+		Unseen:       len(r.unseen) > 0,
+		Favourite:   r.favourite,
 		LowPriority:  r.lowPriority,
 		Muted:        r.muted,
 		MutedUntil:   r.mutedUntil,

@@ -50,7 +50,7 @@ func (a *App) inboxCount() tabCount {
 	chats, rooms := a.tabCounts()
 	return tabCount{
 		unread: chats.unread + rooms.unread, mentions: chats.mentions + rooms.mentions,
-		marked: chats.marked || rooms.marked,
+		marked: chats.marked || rooms.marked, unseen: chats.unseen || rooms.unseen,
 	}
 }
 
@@ -66,7 +66,7 @@ func (a *App) inboxButton(c *ui.Context) {
 		a.workflowKey(inboxShortcut).access(b)
 		inboxAlias.access(b)
 	}
-	if count.unread > 0 || count.mentions > 0 || count.marked {
+	if count.any() {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(kit.S1).Left(-kit.S1).PassThrough().Children(func() {
 				kit.Dot(c, count.mentions > 0)
@@ -103,7 +103,7 @@ func (a *App) unreadInboxLines() []unreadInboxLine {
 		if priority != nil && (r.Kind == model.KindDM || priority[r.ID]) {
 			dest = &first
 		}
-		if !r.Muted && (r.Unread > 0 || r.Mentions > 0) {
+		if !r.Muted && r.HasUnread() {
 			*dest = append(*dest, unreadInboxLine{room: r})
 		}
 		if a.hasMessageUnread(r.ID) {
@@ -240,7 +240,7 @@ func (a *App) unreadInboxRow(c *ui.Context, entry unreadInboxLine, row ui.ListRo
 	d.LocalUnread = entry.marker
 	cm, inCommunity := a.communityOf(r.Community)
 	if entry.marker {
-		d.Unread, d.Mention, d.Typing = 0, 0, ""
+		d.Unread, d.Unseen, d.Mention, d.Typing = 0, false, 0, ""
 		d.Preview = "Unread marker on this device"
 	}
 	if inCommunity {

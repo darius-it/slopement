@@ -65,7 +65,7 @@ func (a *App) badgedInboxButton(c *ui.Context) {
 		Label(inboxRailLabel(count)).Description(count.markerDescription())
 	a.workflowKey(inboxShortcut).access(b)
 	inboxAlias.access(b)
-	if count.unread > 0 || count.mentions > 0 || count.marked {
+	if count.any() {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorTopRight).Top(-1).Left(2).PassThrough().AccessHidden(true).Children(func() {
 				if count.mentions > 0 {

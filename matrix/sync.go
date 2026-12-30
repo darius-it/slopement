@@ -452,6 +452,7 @@ func (s *Source) onRedaction(ctx context.Context, evt *event.Event) {
 
 func (s *Source) applyRedaction(r *room, target string) {
 	r.forgetMegolmUnread(target)
+	r.forgetUnseen(target)
 	r.hideRedactedPin(target)
 	if i := r.indexOf(target); i >= 0 {
 		r.removeAt(i)
@@ -471,6 +472,7 @@ func (s *Source) applyRedaction(r *room, target string) {
 // something that is not a tile of its own (an edit, a reaction). UI thread.
 func (s *Source) clearLock(r *room, id string) {
 	r.forgetMegolmUnread(id)
+	r.forgetUnseen(id)
 	if _, raw := r.raw[id]; raw {
 		delete(r.raw, id)
 		s.encrypted--
@@ -793,6 +795,9 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 		}
 		for _, rr := range own {
 			r.readMegolmUnread(rr.at, rr.scope, batch)
+			if !r.readUnseen(rr.at.String(), rr.scope) && !s.firstBatch {
+				s.placeReceipt(room, rr.at.String(), rr.scope)
+			}
 		}
 		for _, m := range others {
 			if old, had := r.reads[m.user]; had && old.TS > m.at.TS {
@@ -1173,7 +1178,8 @@ func (s *Source) markRead(room, expected string) {
 	if last == "" || (expected != "" && last != expected) {
 		return
 	}
-	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread
+	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread || len(r.unseen) != 0
+	r.unseen = nil
 	localMentions := r.megolmMentions()
 	r.unread, r.mentions = 0, 0
 	r.readMegolmUnread(id.EventID(last), "", "")

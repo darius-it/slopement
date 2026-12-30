@@ -18,10 +18,45 @@ type unreadLatestHandoff struct {
 
 type latestReadDispatch struct{ frame time.Time }
 
+// readAlong is a chat being read as it happens: its latest message was seen
+// and acknowledged, and nothing has come between the user and its end since.
+// What arrives there next is a visit to the latest too, with the same checks.
+// It ends with the first frame the chat is covered, left, scrolled back or
+// without the window's focus; only another explicit visit begins it again.
+type readAlong struct {
+	room, tail string // tail: the message already acknowledged
+}
+
+func (a *App) followLatest(r model.Room, rows []trow, ls *ui.ListState) {
+	f := &a.following
+	if f.room == "" || a.unreadLatest.room != "" {
+		return
+	}
+	if f.room != r.ID || !ls.AtEnd() || a.unreadReviewRoom == r.ID || a.jumpRoom == r.ID {
+		*f = readAlong{}
+		return
+	}
+	target, _ := latestTarget(rows)
+	if target == "" || target == f.tail {
+		return
+	}
+	if !r.HasUnread() {
+		f.tail = target // the user's own message, or one already read elsewhere
+		return
+	}
+	a.queueLatest(r.ID, rows)
+}
+
+// followingCurrent says nothing is between the user and the chat they follow.
+func (a *App) followingCurrent(c *ui.Context) bool {
+	return !a.detached && a.showingRoom(a.following.room) && c.WindowActive() && !c.WindowHidden() &&
+		!a.modals.Built() && !a.keyboardHelp && !a.switcher.Open && !a.viewer && a.noticeVisit == nil
+}
+
 // Navigation and covering actions can supersede a visit before the next build
 // updates the active room or records the dialog in the modal tracker.
 func (a *App) cancelPendingRoomVisits() {
-	a.unreadLatest = unreadLatestHandoff{}
+	a.unreadLatest, a.following = unreadLatestHandoff{}, readAlong{}
 	a.CancelNotificationVisit()
 }
 
@@ -81,6 +116,7 @@ func (a *App) visitLatest(c *ui.Context, room string, rows []trow) {
 // readLatestStep scrolls an explicit visit and checks its position against
 // the last layout. It does not authorize receipts for passive scrolling.
 func (a *App) readLatestStep(c *ui.Context, r model.Room, rows []trow, ls *ui.ListState, page ui.Element) {
+	a.followLatest(r, rows, ls)
 	if a.unreadLatest.room != r.ID || !a.showingRoom(r.ID) || len(rows) == 0 {
 		return
 	}
@@ -119,6 +155,9 @@ func (a *App) latestVisitCurrent() bool {
 // An overlay or Back can take the same input pass even after the list was
 // built. Publish only after MyGo dispatches that input, never from layout.
 func (a *App) finishLatestVisit(c *ui.Context) {
+	if a.following.room != "" && !a.followingCurrent(c) {
+		a.following = readAlong{}
+	}
 	h := &a.unreadLatest
 	if h.room == "" {
 		return
@@ -161,6 +200,7 @@ func (a *App) sendLatestRead(d *latestReadDispatch) {
 	if !allowed {
 		return
 	}
+	a.following = readAlong{room: h.room, tail: h.target}
 	if source, ok := a.src.(model.LatestReader); ok {
 		source.MarkReadIfLatest(h.room, h.target)
 		return

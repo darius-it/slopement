@@ -331,7 +331,7 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 func (a *App) communityCounts(cm model.Community) (unread bool, mentions int) {
 	for _, id := range a.communityRoomIDs(cm, 0) {
 		if r, ok := a.src.Room(id); ok {
-			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.Unread > 0)
+			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.HasUnread())
 			if !r.Muted {
 				mentions += r.Mentions
 			}
@@ -586,7 +586,7 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 				// with something waiting reads from the bar (Mobbin's chat apps).
 				ui.Box(c).Children(func() {
 					ui.Icon(c, icons[i]).Size(22, 22).TextColor(fg)
-					if cnt.unread > 0 || cnt.mentions > 0 || cnt.marked {
+					if cnt.any() {
 						ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(1).Left(2).PassThrough().Children(func() {
 							if cnt.mentions > 0 {
 								kit.SolidCount(c, cnt.mentions, true, p.Bg)

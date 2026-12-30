@@ -31,6 +31,7 @@ func (s *Source) prepareMegolmUnread(resp *mautrix.RespSync, since string) {
 		id     id.EventID
 		megolm bool
 		public bool // server can see the mention in this envelope
+		thread string
 	}
 	type timeline struct {
 		room    string
@@ -50,6 +51,9 @@ func (s *Source) prepareMegolmUnread(resp *mautrix.RespSync, since string) {
 				continue
 			}
 			wire := wireEvent{id: evt.ID}
+			if evt.Type.Type == event.EventEncrypted.Type {
+				wire.thread = threadOfEnvelope(evt)
+			}
 			if evt.Type.Type == event.EventEncrypted.Type && evt.StateKey == nil && evt.Sender.String() != s.me.ID {
 				wire.megolm, wire.public = megolmBadgeEnvelope(evt, id.UserID(s.me.ID))
 			}
@@ -62,9 +66,11 @@ func (s *Source) prepareMegolmUnread(resp *mautrix.RespSync, since string) {
 	}
 	next := resp.NextBatch
 	s.post(func() {
+		s.firstBatch = since == ""
 		if since == "" {
 			for _, r := range s.rooms {
 				r.megolmOrder, r.megolmUnread = nil, nil
+				r.unseen = nil
 				r.synced = false
 			}
 		}
@@ -87,10 +93,12 @@ func (s *Source) prepareMegolmUnread(resp *mautrix.RespSync, since string) {
 					lastReplay = i
 				}
 			}
+			r.arriving = make(map[string]string, len(batch.events)-lastReplay-1)
 			for _, evt := range batch.events[lastReplay+1:] {
 				if r.megolmPosition(evt.id) >= 0 {
 					continue
 				}
+				r.arriving[evt.id.String()] = evt.thread
 				r.megolmOrder = append(r.megolmOrder, evt.id)
 				if !live || !evt.megolm || r.raw[evt.id.String()] != nil || r.indexOf(evt.id.String()) >= 0 {
 					continue

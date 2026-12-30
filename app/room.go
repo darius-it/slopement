@@ -678,6 +678,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		}
 		st.Text, st.Reply = "", nil
 		delete(a.replyTo, r.ID)
+		a.visitRoomLatest(r.ID) // to the end, and on reading along from there
 		a.listState(r.ID).ScrollToEnd()
 	}
 }

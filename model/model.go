@@ -102,7 +102,10 @@ type Room struct {
 	Members   int
 	Encrypted bool
 
+	// Unread counts what notifies: it is zero in a room set to mentions only.
+	// Unseen says there are messages the user has not read, counted or not.
 	Unread, Mentions int
+	Unseen           bool
 	Favourite        bool
 	LowPriority      bool
 	Muted            bool
@@ -118,6 +121,9 @@ type Room struct {
 	// announcements room): the app shows a bar in place of the composer.
 	ReadOnly bool
 }
+
+// HasUnread says the room has something the user has not read.
+func (r Room) HasUnread() bool { return r.Unread > 0 || r.Mentions > 0 || r.Unseen }
 
 // Community is a space: a home and its rooms.
 type Community struct {

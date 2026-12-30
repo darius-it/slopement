@@ -343,7 +343,7 @@ func (a *App) stepUnreadRoom(direction int) {
 			continue
 		}
 		switch {
-		case !r.Muted && (r.Unread > 0 || r.Mentions > 0):
+		case !r.Muted && r.HasUnread():
 			a.activateInboxLine(unreadInboxLine{room: r})
 		case a.hasMessageUnread(r.ID):
 			a.activateInboxLine(unreadInboxLine{room: r, marker: true})

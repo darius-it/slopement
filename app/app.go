@@ -83,6 +83,7 @@ type App struct {
 	messageUnread           map[string]unreadBookmark // local to this account, independent of Matrix reads
 	unreadReviewRoom        string                    // marker-only visit; no automatic read to the room's end
 	unreadLatest            unreadLatestHandoff
+	following               readAlong
 	unreadWrite             *unreadStoreWrite
 	unreadStoreBlocked      bool
 	writeUnreadStoreForTest func(string, map[string]unreadBookmark) error
@@ -390,7 +391,7 @@ func (a *App) windowFocusChanged(focused bool) {
 	a.focused = focused
 	if !focused {
 		// Don't turn window reactivation into a read.
-		a.unreadLatest = unreadLatestHandoff{}
+		a.unreadLatest, a.following = unreadLatestHandoff{}, readAlong{}
 	}
 	if chooser := a.railPicture; chooser != nil {
 		if !focused {
@@ -666,6 +667,9 @@ func (a *App) roomAction(id string, act kit.RoomAction) {
 	case act.MarkUnread:
 		if a.unreadLatest.room == id {
 			a.unreadLatest = unreadLatestHandoff{}
+		}
+		if a.following.room == id {
+			a.following = readAlong{}
 		}
 		a.src.MarkUnread(id)
 	case act.Rename:

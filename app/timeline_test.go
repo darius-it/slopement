@@ -95,9 +95,10 @@ func (s *readSource) Room(id string) (model.Room, bool) {
 
 func (s *readSource) MarkRead(string) { s.marks++; s.unread = 0 }
 
-// A new message cannot be acknowledged by a list layout alone, even when
-// the open room follows the tail. An explicit Jump to latest can read it.
-func TestSyncAndScrollDoNotAcknowledgeUnread(t *testing.T) {
+// A chat whose latest was read is read along with while the user stays at its
+// end; scrolled back or off screen, what arrives stays unread until an
+// explicit Jump to latest.
+func TestOnlyTheChatBeingReadAcknowledgesArrivals(t *testing.T) {
 	a := testApp()
 	room, tl := longTimeline(a, 80)
 	rs := &readSource{timeline: timeline{a.src, tl}}
@@ -111,9 +112,11 @@ func TestSyncAndScrollDoNotAcknowledgeUnread(t *testing.T) {
 	rs.timeline.tl = append(rs.timeline.tl, model.Event{ID: "$new", Room: room.ID, Sender: room.Partner, Kind: model.EventText,
 		Body: "a new one", Time: time.Now()})
 	settle(tt)
-	if rs.marks != opened || rs.unread != 3 || !tt.HasText("a new one") {
-		t.Fatalf("message arrival changed the marker or did not show: marks %d -> %d, unread %d", opened, rs.marks, rs.unread)
+	settle(tt)
+	if rs.marks != opened+1 || rs.unread != 0 || !tt.HasText("a new one") {
+		t.Fatalf("a message read as it came is not marked read: marks %d -> %d, unread %d", opened, rs.marks, rs.unread)
 	}
+	opened = rs.marks
 
 	// Scrolled back in the history: more arrive, and they are not read.
 	a.listState(room.ID).ScrollTo(0, ui.Start)
