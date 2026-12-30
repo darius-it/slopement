@@ -1,6 +1,6 @@
 # Native calls handoff — PR #71
 
-Priority 2 of 3, after [client fixes #72](https://github.com/darius-it/slopement/pull/72) and before the external integrations PR. Work on `feat/slopement-call-security`. The code checkpoint is `809ec02dd0238d329527a08b069d65092f06fe3d`. This draft retires the old embedded calling bridge. The replacement stays disabled and is not part of the packaged app's call path. Keep Jitsi and Etherpad out of this branch.
+Priority 2 of 3, after the [Features release handoff in #72](https://github.com/darius-it/slopement/pull/72) and before [external integrations #81](https://github.com/darius-it/slopement/pull/81). Reuse this open draft on `feat/slopement-call-security`. See the shared [successor workflow](https://github.com/darius-it/slopement/blob/improve/client-fixes/docs/handoff-workflow.md). The code checkpoint is `809ec02dd0238d329527a08b069d65092f06fe3d`. This draft retires the old embedded calling bridge. The replacement stays disabled and is not part of the packaged app's call path. Keep Jitsi and Etherpad out of this branch.
 
 ## Evidence to carry forward
 
