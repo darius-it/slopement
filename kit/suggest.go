@@ -21,7 +21,7 @@ type SuggestItem struct {
 // suggestPopup shows the suggestions in st above the field it is built in,
 // the chosen one highlighted, and returns the index pressed (-1: none).
 // It takes no room: it floats over what is above the composer.
-func suggestPopup(c *ui.Context, st *ComposerState) (pick int) {
+func suggestPopup(c *ui.Context, st *ComposerState, parent, anchor ui.Element) (pick int) {
 	pick = -1
 	if len(st.Suggest) == 0 {
 		return
@@ -30,9 +30,25 @@ func suggestPopup(c *ui.Context, st *ComposerState) (pick int) {
 	if st.sel >= len(st.Suggest) {
 		st.sel = len(st.Suggest) - 1
 	}
-	list := ui.Column(c.Key("suggest")).Role(ui.RoleListBox).Label("Suggestions").
-		Attach(ui.AnchorTopLeft, ui.AnchorBottomLeft).Top(-S1).MinWidth(260).MaxWidth(420).
+	key := any("suggest")
+	if anchor.Valid() {
+		key = anchor.ID() // detached editors share the window's overlay parent
+	}
+	list := ui.Scroll(c.Key(key)).Role(ui.RoleListBox).Label("Suggestions").
+		MinWidth(260).MaxWidth(420).
 		Padding(S1).Gap(1).Radius(RadiusMd).Background(p.Raised).Border(1, p.Border).Shadow(0, 4, 12, -4, p.Shadow)
+	if anchor.Valid() {
+		list.AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).MarginY(S1)
+	} else {
+		list.Attach(ui.AnchorTopLeft, ui.AnchorBottomLeft).Top(-S1)
+		if st.Editing != "" {
+			// Use the space above the compact composer, not the part behind
+			// the keyboard or above the safe area. The options keep their size.
+			top, _, _, _ := c.SafeArea()
+			parent.InView() // request another build when its bounds change
+			list.MaxHeight(max(0, parent.Bounds().Y-top-S1))
+		}
+	}
 	// The list can stay visible after the full picker restores focus to its
 	// trigger, not the editor. Give it Escape without moving that focus.
 	if !st.PickerOpen && !st.Focused(c) && list.OverlayShortcut(0, ui.KeyEscape) && !c.ShortcutRepeated() {
@@ -40,15 +56,24 @@ func suggestPopup(c *ui.Context, st *ComposerState) (pick int) {
 		c.Invalidate()
 		return
 	}
+	rowHeight := float32(34)
+	if Touch(c) {
+		// Zoom applies to hit bounds too. Preserve larger touch rows when
+		// zoomed in and compensate only when the interface shrinks.
+		rowHeight = TouchTarget / min(1, c.Zoom())
+	}
 	list.Children(func() {
 		for i, it := range st.Suggest {
-			// Options, not buttons: they are not focusable, so pressing one
-			// never takes the keyboard focus off the field being typed in.
-			b := ui.Row(c.Key("sg:" + it.Insert)).Height(rowHeightFor(c, 34)).PaddingX(S2).Gap(S2).Radius(RadiusSm).
-				AlignItems(ui.Center).Role(ui.RoleOption).Label(it.Label).Checked(i == st.sel).Cursor(ui.CursorPointer)
+			// Keep the editor focused even when the list is in a detached overlay.
+			b := ui.Row(c.Key("sg:" + it.Insert)).Height(rowHeight).Shrink(0).PaddingX(S2).Gap(S2).
+				Radius(RadiusSm).AlignItems(ui.Center).Role(ui.RoleOption).Label(it.Label).Checked(i == st.sel).
+				Cursor(ui.CursorPointer).KeepFocus()
 			switch {
 			case i == st.sel:
 				b.Background(p.AccentSubtle)
+				if st.revealSuggestion {
+					b.ScrollIntoView()
+				}
 			case b.Hovered():
 				b.Background(p.Hover)
 			}
@@ -76,6 +101,7 @@ func suggestPopup(c *ui.Context, st *ComposerState) (pick int) {
 			}
 		}
 	})
+	st.revealSuggestion = false
 	return pick
 }
 
@@ -99,9 +125,11 @@ func suggestKey(st *ComposerState, k ui.TextKey) bool {
 	switch k.Key {
 	case ui.KeyDown:
 		st.sel = (st.sel + 1) % len(st.Suggest)
+		st.revealSuggestion = true
 		return true
 	case ui.KeyUp:
 		st.sel = (st.sel + len(st.Suggest) - 1) % len(st.Suggest)
+		st.revealSuggestion = true
 		return true
 	case ui.KeyTab, ui.KeyEnter:
 		if st.OnPick != nil && st.sel < len(st.Suggest) {

@@ -38,12 +38,13 @@ func (st *ComposerState) ensureDoc() {
 	}
 	if st.Text != st.synced {
 		st.suggestOff = ""
-		st.composing = false
-		st.doc.SetText(rich.NewText(st.Text))
-		n := utf8.RuneCountInString(st.Text)
-		st.doc.SetSelection(n, n)
-		st.synced = st.Text
+		st.setDocument(rich.NewText(st.Text))
 	}
+}
+
+func (st *ComposerState) setDocument(text rich.Text) {
+	st.doc.SetText(text) // clears undo and puts the caret at the end
+	st.synced, st.composing = st.Text, false
 }
 
 // pullDoc takes the document's text back into Text, after the editor or an

@@ -148,6 +148,27 @@ func TestCustomEmoji(t *testing.T) {
 	}
 }
 
+func TestBareURLAfterColonTakesPrecedenceOverEmoji(t *testing.T) {
+	resolve := func(code string) string {
+		switch code {
+		case "http", "https", "HTTPS":
+			return "mxc://example.org/" + code
+		}
+		return ""
+	}
+	for _, url := range []string{"http://example.org?q=1", "https://example.org/docs", "HTTPS://example.org/docs"} {
+		t.Run(url, func(t *testing.T) {
+			code, _, _ := strings.Cut(url, ":")
+			shortcode := ":" + code + ":"
+			doc, hasEmoji := ParseWithEmoji("Docs:"+url+" "+shortcode, resolve)
+			want := `Docs:<a href="` + url + `">` + url + `</a> <img data-mx-emoticon src="mxc://example.org/` + code + `" alt="` + shortcode + `" title="` + shortcode + `" height="32" />`
+			if got := HTML(doc); !hasEmoji || got != want {
+				t.Errorf("HTML = %q, emoji = %v, want %q and an emoji", got, hasEmoji, want)
+			}
+		})
+	}
+}
+
 func TestParseHTMLAsClientsWriteIt(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n", "<ul><li>a</li><li>b</li></ul>"},

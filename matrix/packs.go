@@ -3,7 +3,6 @@ package matrix
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"slopement/format"
 	"slopement/model"
 )
 
@@ -311,81 +311,27 @@ func (s *Source) fetchRoomPacks(room string) {
 	})
 }
 
-// shortcodeRE is a ":name:" in a message that may be a custom emoji.
-var shortcodeRE = regexp.MustCompile(`:([A-Za-z0-9_+\-]{1,64}):`)
-
-// withCustomEmoji turns ":name:" into the image of the emoji of that name in
-// the packs on offer in room, in an HTML body: <img data-mx-emoticon …>, as
-// other clients send. Names that are not in a pack stay as typed. Returns
-// html unchanged when none matched.
-func (s *Source) withCustomEmoji(room, html string) string {
-	if !strings.Contains(html, ":") {
-		return html
+// messageContent prepares the same text and custom emoji for sends and edits.
+func (s *Source) messageContent(room, markdown string) *event.MessageEventContent {
+	content := contentOf(markdown)
+	if strings.Count(markdown, ":") < 2 {
+		return content
 	}
-	var by map[string]model.PackEmoji
-	for _, p := range s.EmojiPacks(room) {
-		for _, e := range p.Emoji {
-			if e.Emoticon {
-				if by == nil {
-					by = map[string]model.PackEmoji{}
-				}
-				if _, dup := by[e.Shortcode]; !dup {
-					by[e.Shortcode] = e
-				}
+	var urls map[string]string
+	doc, hasEmoji := format.ParseWithEmoji(markdown, func(code string) string {
+		if urls == nil {
+			urls = make(map[string]string)
+			for _, e := range model.TextEmoji(s.EmojiPacks(room)) {
+				urls[e.Shortcode] = e.URL
 			}
 		}
-	}
-	if by == nil {
-		return html
-	}
-	return replaceOutsideTags(html, func(text string) string {
-		return shortcodeRE.ReplaceAllStringFunc(text, func(m string) string {
-			e, ok := by[m[1:len(m)-1]]
-			if !ok {
-				return m
-			}
-			return `<img data-mx-emoticon src="` + e.URL + `" alt=":` + e.Shortcode + `:" title=":` + e.Shortcode + `:" height="32" />`
-		})
+		return urls[code]
 	})
-}
-
-// replaceOutsideTags applies fn to the text between a body's tags, not to
-// code (inside <code> or <pre>) or to attributes.
-func replaceOutsideTags(html string, fn func(string) string) string {
-	var out strings.Builder
-	code := 0
-	for i := 0; i < len(html); {
-		if html[i] == '<' {
-			j := strings.IndexByte(html[i:], '>')
-			if j < 0 {
-				out.WriteString(html[i:])
-				break
-			}
-			tag := strings.ToLower(html[i : i+j+1])
-			switch {
-			case strings.HasPrefix(tag, "<code"), strings.HasPrefix(tag, "<pre"):
-				code++
-			case strings.HasPrefix(tag, "</code"), strings.HasPrefix(tag, "</pre"):
-				if code > 0 {
-					code--
-				}
-			}
-			out.WriteString(html[i : i+j+1])
-			i += j + 1
-			continue
-		}
-		j := strings.IndexByte(html[i:], '<')
-		if j < 0 {
-			j = len(html) - i
-		}
-		if code == 0 {
-			out.WriteString(fn(html[i : i+j]))
-		} else {
-			out.WriteString(html[i : i+j])
-		}
-		i += j
+	if hasEmoji {
+		// Keep the original fallback (including Markdown escapes) and mentions.
+		content.FormattedBody, content.Format = format.HTML(doc), event.FormatHTML
 	}
-	return out.String()
+	return content
 }
 
 // AddToPack puts an image in the user's own pack (creating it): the

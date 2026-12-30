@@ -998,17 +998,7 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	if s.cli == nil {
 		return
 	}
-	content := contentOf(markdown)
-	if shortcodeRE.MatchString(content.Body) {
-		// ":wave:" of a custom emoji pack goes as its picture.
-		html := content.FormattedBody
-		if html == "" {
-			html = format.HTML(format.Parse(markdown))
-		}
-		if withEmoji := s.withCustomEmoji(room, html); withEmoji != html {
-			content.FormattedBody, content.Format = withEmoji, event.FormatHTML
-		}
-	}
+	content := s.messageContent(room, markdown)
 	if threadRoot != "" {
 		fallback := threadRoot
 		if r, ok := s.rooms[room]; ok {

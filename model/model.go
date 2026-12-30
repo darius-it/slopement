@@ -718,9 +718,9 @@ type EmojiPack struct {
 
 // Packs is what a Source may offer: custom emoji and sticker packs
 // (MSC2545): the user's, the room's and the ones turned on. EmojiPacks is
-// what is on offer in room (the room's own packs are asked for the first
-// time it is called, so it may grow as they arrive); AddToPack puts an image
-// in the user's own pack (done gets "" or why not).
+// what is on offer in room in precedence order: the user's, the room's,
+// then the enabled packs from other rooms. It may grow as packs arrive.
+// AddToPack puts an image in the user's own pack (done gets "" or why not).
 type Packs interface {
 	EmojiPacks(room string) []EmojiPack
 	AddToPack(e PackEmoji, done func(problem string))

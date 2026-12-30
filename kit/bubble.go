@@ -543,10 +543,11 @@ func PhoneComposer(c *ui.Context, st *ComposerState, placeholder string, colors 
 	p := Of(c)
 	short := ShortChat(c)
 	r.RemovedFile, r.Pick = -1, -1
-	ui.Column(c).Shrink(0).Background(p.Wallpaper).Children(func() {
+	box := ui.Column(c).Shrink(0).Background(p.Wallpaper)
+	box.Children(func() {
 		editBanner(c, st)
 		r.RemovedFile = fileTray(c, st)
-		r.Pick = suggestPopup(c, st)
+		r.Pick = suggestPopup(c, st, box, ui.Element{})
 		if q := st.Reply; q != nil {
 			banner := ui.Row(c.Key("reply-banner")).Gap(S2).Padding(S2, S3, 0, S4).AlignItems(ui.Center)
 			if short {

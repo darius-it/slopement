@@ -409,6 +409,7 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow, mainTimeline boo
 	m.Profile, m.ProfileOpen = a.profile(ev.Sender), a.profileMsg == ev.ID
 	if e := a.editing(r.ID, ev); e != nil {
 		m.Editor = func() {
+			a.prepareSuggestions(r.ID, &e.st)
 			if kit.EditBox(c, &e.st) {
 				a.editStep(r.ID, &e.st)
 				c.Invalidate()
@@ -559,8 +560,11 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 	}
 	a.typingStep(r.ID, st.Text) // tell the room they are typing
 	st.PickerOpen = a.composerPickerOpen(r.ID)
-	st.Suggest = a.suggestions(r.ID, st)
-	st.OnPick = func(it kit.SuggestItem, key ui.Key) { a.applySuggestion(st, it, key) }
+	if e := a.edit; e != nil && e.room == r.ID && e.st.Focused(c) {
+		st.Suggest = nil // the inline edit owns autocomplete while it has focus
+	} else {
+		a.prepareSuggestions(r.ID, st)
+	}
 	a.voiceStep(r, st)
 	var res kit.ComposerResult
 	if kit.Compact(c) {

@@ -31,7 +31,7 @@ func (s *Source) Edit(room, eventID, text string) {
 	if s.cli == nil || eventID == "" {
 		return
 	}
-	body := contentOf(text)
+	body := s.messageContent(room, text)
 	edit := *body
 	edit.Body = "* " + body.Body
 	if body.FormattedBody != "" {

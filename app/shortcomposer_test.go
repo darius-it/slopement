@@ -146,14 +146,19 @@ func TestShortComposerRestoresEmojiReplyAndFileAfterEdit(t *testing.T) {
 	a.messageChoice(room.ID, actions.tl[0], kit.MsgEdit)
 	settle(tt)
 	tt.Type(" :smile:")
-	if _, shown := tt.AccessByRole(ui.RoleListBox, "Suggestions"); shown {
-		t.Fatal("the edit incorrectly opened shortcode suggestions")
+	if _, shown := tt.AccessByRole(ui.RoleListBox, "Suggestions"); !shown {
+		t.Fatal("no shortcode suggestions in the edit")
 	}
 	tt.SetInsets(24, 0, 230, 0)
 	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	if len(actions.edits) != 1 || actions.edits[0] != [3]string{room.ID, actions.tl[0].ID, actions.tl[0].Body + " :smile:"} || len(src.uploads) != 0 {
-		t.Fatalf("Enter did not save only the literal edit: edits=%v uploads=%v", actions.edits, src.uploads)
+	if st.Text != actions.tl[0].Body+" 😄" || len(actions.edits) != 0 || len(src.uploads) != 0 {
+		t.Fatal("first Enter did not complete only the edit's emoji")
+	}
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if len(actions.edits) != 1 || actions.edits[0] != [3]string{room.ID, actions.tl[0].ID, actions.tl[0].Body + " 😄"} || len(src.uploads) != 0 {
+		t.Fatalf("next Enter did not save only the completed edit: edits=%v uploads=%v", actions.edits, src.uploads)
 	}
 	if st.Text != "text:smile:" || st.Reply == nil || len(st.Files) != 1 || a.replyTo[room.ID] != actions.tl[2].ID {
 		t.Fatal("the original draft, reply or file was not restored after the edit")
