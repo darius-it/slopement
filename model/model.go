@@ -259,10 +259,11 @@ type PreviewImageLoader interface {
 // Actions is what a Source may offer on messages: editing one of the
 // user's own, deleting one, pinning (and unpinning) one to its room. Each
 // takes effect at once and is confirmed by the server after; Pinned lists a
-// room's pinned events in the order they were pinned.
+// room's pinned events in the order they were pinned. Redact's reason may be
+// empty; the room can read it, and it is not encrypted.
 type Actions interface {
 	Edit(room, event, markdown string)
-	Redact(room, event string)
+	Redact(room, event, reason string)
 	Pin(room, event string, on bool)
 	IsPinned(room, event string) bool
 	Pinned(room string) []string

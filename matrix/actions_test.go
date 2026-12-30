@@ -113,11 +113,14 @@ func TestMessageActions(t *testing.T) {
 		t.Fatal("still pinned")
 	}
 
-	s.Redact("!a", "$other")
+	s.Redact("!a", "$other", "wrong room")
 	if r.indexOf("$other") >= 0 {
 		t.Fatal("the deleted message is still shown")
 	}
 	waitFor(t, "the redaction", func() bool { _, ok := fake.find("/redact/"); return ok })
+	if body, _ := fake.find("/redact/"); !strings.Contains(body, `"reason":"wrong room"`) {
+		t.Fatalf("redaction = %s", body)
+	}
 }
 
 // A refused action says so in the room, quietly, in a line that is never

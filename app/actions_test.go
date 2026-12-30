@@ -23,7 +23,9 @@ type actSource struct {
 func (s *actSource) Edit(room, event, text string) {
 	s.edits = append(s.edits, [3]string{room, event, text})
 }
-func (s *actSource) Redact(room, event string) { s.redacts = append(s.redacts, event) }
+func (s *actSource) Redact(room, event, reason string) {
+	s.redacts = append(s.redacts, event+"|"+reason)
+}
 func (s *actSource) Pin(room, event string, on bool) {
 	if s.pins == nil {
 		s.pins = map[string]bool{}
@@ -85,8 +87,8 @@ func TestMessageMenuRules(t *testing.T) {
 }
 
 // On a phone, editing puts the message's words in the composer; sending
-// replaces the message instead of sending a new one; emptying it, or Escape,
-// stops.
+// replaces the message instead of sending a new one; emptying it asks to
+// delete the message, and the edit waits for the answer.
 func TestEditFlow(t *testing.T) {
 	a, src, room := actApp(t)
 	a.narrow = true
@@ -114,6 +116,10 @@ func TestEditFlow(t *testing.T) {
 	if len(src.edits) != 1 {
 		t.Fatal("an empty edit was sent")
 	}
+	if a.deleting.ID != "$mine" || !a.deleting.Sheet.Open || st.Editing != "$mine" || len(src.redacts) != 0 {
+		t.Fatalf("emptying the edit: asks about %q, still editing %q, deleted %v", a.deleting.ID, st.Editing, src.redacts)
+	}
+	st.EndEdit()
 	if a.editStep(room.ID, st) {
 		t.Fatal("a plain send was taken as an edit")
 	}

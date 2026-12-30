@@ -273,6 +273,9 @@ type ConfirmSpec struct {
 	Confirm, Cancel string
 	// Danger colors the action for something that loses data or access.
 	Danger bool
+	// Extra, when set, draws something to fill in between the words and the
+	// buttons (the optional reason for deleting a message).
+	Extra func()
 }
 
 // Confirm asks a question and reports the answer once given: confirmed
@@ -299,6 +302,9 @@ func Confirm(c *ui.Context, st *SheetState, s ConfirmSpec) (answered, confirmed 
 				ui.Text(c, s.Body).FontSize(SizeBody).LineHeight(1.45).TextColor(p.TextMuted)
 			}
 		})
+		if s.Extra != nil {
+			s.Extra()
+		}
 	}
 	if Compact(c) {
 		Sheet(c, st, "", func() {

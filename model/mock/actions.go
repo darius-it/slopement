@@ -29,7 +29,7 @@ func (s *Source) Edit(room, event, markdown string) {
 	}
 }
 
-func (s *Source) Redact(room, event string) {
+func (s *Source) Redact(room, event, _ string) {
 	timeline := s.timeline[room]
 	for i, e := range timeline {
 		if e.ID != event || e.Sender != s.me.ID {

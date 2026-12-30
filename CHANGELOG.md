@@ -13,6 +13,7 @@ would notice; when you tag a release, rename that heading to the tag
 - Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
 
 ### Changed
+- Deleting a message can include a reason. Saving an edit with no text left asks whether to delete the message; Cancel takes you back to the edit.
 - Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
 
 ### Fixed

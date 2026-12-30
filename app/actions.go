@@ -103,26 +103,6 @@ func (a *App) copyToClipboard(text, said string) {
 	a.toast = said
 }
 
-// confirmDelete asks before deleting (a deleted message is gone for
-// everyone), in the system's dialog.
-func (a *App) confirmDelete(room, id string) {
-	acts, ok := a.src.(model.Actions)
-	if !ok || a.win == nil {
-		return
-	}
-	a.cancelPendingRoomVisits()
-	win := a.win
-	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Title: "Delete this message?",
-			Message: "It is removed for everyone in the room.", Buttons: []string{"Delete", "Cancel"},
-			DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0}})
-		if err != nil || res.Button != 0 {
-			return
-		}
-		win.Update(func() { acts.Redact(room, id) })
-	}()
-}
-
 // editLast starts editing the user's last message in the room that can be
 // edited (↑ in an empty composer). A message still sending, one that failed, a
 // picture and a system line are passed over.
@@ -198,15 +178,20 @@ func (a *App) editorStep(room string, rows []trow, ls *ui.ListState) {
 }
 
 // editStep sends an edit when the field was editing a message: the words
-// replace the message's; empty words stop the edit. It reports whether this
+// replace the message's; with no words left it asks whether to delete the
+// message, and the edit stays open until the answer. It reports whether this
 // send was an edit.
 func (a *App) editStep(room string, st *kit.ComposerState) bool {
 	if st.Editing == "" {
 		return false
 	}
 	id, text := st.Editing, st.Text
+	if !hasWords(text) {
+		a.confirmDelete(room, id)
+		return true
+	}
 	st.EndEdit()
-	if acts, ok := a.src.(model.Actions); ok && hasWords(text) {
+	if acts, ok := a.src.(model.Actions); ok {
 		acts.Edit(room, id, text)
 	}
 	return true

@@ -198,5 +198,8 @@ func pasteKey(k ui.TextKey) bool {
 	return k.Key == ui.KeyV && (k.Mods == ui.Super || k.Mods == ui.Ctrl)
 }
 
-// canSend says the composer has something to send: text, or files waiting.
-func (st *ComposerState) canSend() bool { return hasText(st.Text) || len(st.Files) > 0 }
+// canSend says the composer has something to send: text, or files waiting. An
+// edit can always be sent: emptied, it asks to delete the message.
+func (st *ComposerState) canSend() bool {
+	return hasText(st.Text) || len(st.Files) > 0 || st.Editing != ""
+}

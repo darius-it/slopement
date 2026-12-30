@@ -63,6 +63,7 @@ func (a *App) overlays(c *ui.Context) {
 		}
 	}
 
+	a.deleteDialog(c)
 	a.removeAccountDialog(c)
 	a.roomsOverlays(c)
 	kit.MediaViewer(c, &a.viewer, a.viewerItems, &a.viewerAt)

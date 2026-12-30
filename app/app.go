@@ -212,6 +212,7 @@ type App struct {
 	profileMsg   string // the message whose sender's card is open
 	leave        kit.SheetState
 	leaving      string
+	deleting     deleteAsk // the message about to be deleted (deletemsg.go)
 
 	railProfileMounted bool   // the unified anchor was built in the current pass
 	railProfileRequest string // self ID for the anchor to consume on its next build

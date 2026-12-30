@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -50,8 +51,9 @@ func (s *Source) Edit(room, eventID, text string) {
 	}()
 }
 
-// Redact deletes a message: it goes from the timeline at once.
-func (s *Source) Redact(room, eventID string) {
+// Redact deletes a message: it goes from the timeline at once. A reason goes
+// with the redaction, in the clear also in an encrypted room.
+func (s *Source) Redact(room, eventID, reason string) {
 	if s.cli == nil || eventID == "" {
 		return
 	}
@@ -64,7 +66,7 @@ func (s *Source) Redact(room, eventID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if _, err := s.cli.RedactEvent(ctx, id.RoomID(room), id.EventID(eventID)); err != nil {
+		if _, err := s.cli.RedactEvent(ctx, id.RoomID(room), id.EventID(eventID), mautrix.ReqRedact{Reason: reason}); err != nil {
 			s.notice(room, "Could not delete the message: "+plain(err))
 		}
 	}()
