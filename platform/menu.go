@@ -10,12 +10,17 @@ import (
 // run on the UI thread through the update function given to MenuBar, so
 // they may change the app's state directly.
 type Actions struct {
-	Settings      func()
-	QuickSwitcher func()
-	NewMessage    func()
-	NewRoom       func()
-	JoinRoom      func()
-	ToggleSidebar func()
+	Settings          func()
+	SettingsKeys      string // when set, show the chord without registering it natively
+	QuickSwitcher     func()
+	QuickSwitcherKeys string
+	NewMessage        func()
+	NewMessageKeys    string
+	NewRoom           func()
+	JoinRoom          func()
+	ToggleSidebar     func()
+	KeyboardHelp      func()
+	KeyboardHelpKeys  string // hint only: the shell owns dispatch and overlay priority
 	// Appearance sets 0 the system's, 1 light, 2 dark; AppearanceNow is
 	// the one in use, checked.
 	Appearance    func(mode int)
@@ -48,6 +53,12 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 		}
 		return &mygo.MenuItem{Label: label, Accelerator: accel, Click: do(fn)}
 	}
+	command := func(label, defaultAccel, keys string, fn func()) *mygo.MenuItem {
+		if keys != "" {
+			return item(label+" ("+keys+")", "", fn)
+		}
+		return item(label, defaultAccel, fn)
+	}
 	items := func(list ...*mygo.MenuItem) []*mygo.MenuItem {
 		out := list[:0]
 		for _, it := range list {
@@ -64,7 +75,7 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 		bar = append(bar, &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: items(
 			&mygo.MenuItem{Role: mygo.RoleAbout},
 			mygo.Separator(),
-			item("Settings…", "Cmd+,", a.Settings),
+			command("Settings…", "Cmd+,", a.SettingsKeys, a.Settings),
 			mygo.Separator(),
 			&mygo.MenuItem{Role: mygo.RoleServices},
 			mygo.Separator(),
@@ -76,7 +87,7 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 		)})
 	}
 	file := items(
-		item("New Message", "CmdOrCtrl+N", a.NewMessage),
+		command("New Message", "CmdOrCtrl+N", a.NewMessageKeys, a.NewMessage),
 		item("New Room…", "CmdOrCtrl+Shift+N", a.NewRoom),
 		item("Join Room…", "CmdOrCtrl+Shift+J", a.JoinRoom),
 		mygo.Separator(),
@@ -85,7 +96,7 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 	if !mac {
 		// Settings and Quit live in the File menu off macOS.
 		file = append(file, mygo.Separator())
-		if s := item("Settings", "Ctrl+,", a.Settings); s != nil {
+		if s := command("Settings", "Ctrl+,", a.SettingsKeys, a.Settings); s != nil {
 			file = append(file, s)
 		}
 		file = append(file, &mygo.MenuItem{Role: mygo.RoleQuit})
@@ -96,7 +107,7 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 	)
 
 	view := items(
-		item("Quick Switcher", "CmdOrCtrl+K", a.QuickSwitcher),
+		command("Quick Switcher", "CmdOrCtrl+K", a.QuickSwitcherKeys, a.QuickSwitcher),
 		item("Toggle Sidebar", "CmdOrCtrl+Shift+S", a.ToggleSidebar),
 	)
 	if a.Appearance != nil {
@@ -160,10 +171,12 @@ func MenuBar(a Actions, update func(func())) *mygo.Menu {
 	}
 
 	bar = append(bar, &mygo.MenuItem{Role: mygo.RoleWindowMenu})
-	if mac {
-		bar = append(bar, &mygo.MenuItem{Role: mygo.RoleHelp, Submenu: []*mygo.MenuItem{
-			{Label: "slopement Help", Click: func(*mygo.MenuItem, *mygo.Window) {}},
-		}})
+	if help := command("Keyboard Shortcuts…", "", a.KeyboardHelpKeys, a.KeyboardHelp); help != nil {
+		menu := &mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{help}}
+		if mac {
+			menu.Role = mygo.RoleHelp
+		}
+		bar = append(bar, menu)
 	}
 	return mygo.NewMenu(bar)
 }

@@ -22,9 +22,23 @@ const (
 // paging history in, looking for it, before it gives up.
 const jumpSeek = 90 * time.Second
 
+// openMessage is a targeted visit, not consent to read the room to its end.
+func (a *App) openMessage(room, event string, at time.Time) {
+	if r, ok := a.src.Room(room); ok {
+		a.chooseRoomScope(r.Community)
+		a.openRoom(room, openRoomPassively)
+		a.jumpTo(room, event)
+		a.jumpAt = at
+	}
+}
+
 // jumpTo asks for the timeline to scroll to an event of a room, when the
 // next frame has the list at hand (the click came from inside it).
 func (a *App) jumpTo(room, event string) {
+	a.CancelNotificationVisit()
+	if a.unreadLatest.room == room {
+		a.unreadLatest = unreadLatestHandoff{}
+	}
 	a.jumpRoom, a.jumpID, a.jumpSince, a.jumpAt, a.jumpLooking = room, event, time.Now(), time.Time{}, false
 	a.jumpUnread = false
 	if a.win != nil {
@@ -62,34 +76,11 @@ func (a *App) jumpStep(room string, rows []trow, ls *ui.ListState) {
 			a.jumpLooking = false
 			if a.jumpUnread {
 				ls.ScrollTo(i-1, ui.Center) // keep the boundary visible even for a tall message
-				if a.markerPositioned == nil {
-					a.markerPositioned = make(map[string]bool)
-				}
-				a.markerPositioned[room] = true
 			} else {
 				ls.ScrollTo(i, ui.Center)
 			}
 			a.jumpUnread = false
-			// One blink: the color comes in at once and holds a moment, then
-			// fades out slowly (kit.Message animates each way).
-			a.flash, a.flashOut = id, ""
-			if a.win != nil {
-				win := a.win
-				time.AfterFunc(flashHold, func() {
-					win.Update(func() {
-						if a.flash == id {
-							a.flash, a.flashOut = "", id
-						}
-					})
-				})
-				time.AfterFunc(flashHold+flashFade, func() {
-					win.Update(func() {
-						if a.flashOut == id {
-							a.flashOut = ""
-						}
-					})
-				})
-			}
+			a.flashMessage(id)
 			return
 		}
 	}
@@ -136,6 +127,29 @@ func (a *App) jumpStep(room string, rows []trow, ls *ui.ListState) {
 	} else {
 		hist.LoadOlder(room)
 	}
+}
+
+// flashMessage highlights a visited message in either timeline.
+func (a *App) flashMessage(id string) {
+	a.flash, a.flashOut = id, ""
+	if a.win == nil {
+		return
+	}
+	win := a.win
+	time.AfterFunc(flashHold, func() {
+		win.Update(func() {
+			if a.flash == id {
+				a.flash, a.flashOut = "", id
+			}
+		})
+	})
+	time.AfterFunc(flashHold+flashFade, func() {
+		win.Update(func() {
+			if a.flashOut == id {
+				a.flashOut = ""
+			}
+		})
+	})
 }
 
 // seekPill shows, over a room's timeline, that a jump is still looking for

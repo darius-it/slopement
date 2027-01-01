@@ -27,7 +27,7 @@ func (a *App) openSource(room, id string) {
 	}
 	d := &a.source
 	*d = eventSource{Room: room, ID: id, Loading: true}
-	d.Sheet.Open = true
+	a.openCover(&d.Sheet.Open)
 	es.EventSource(room, id, func(original, decrypted, err string) {
 		if a.source.ID != id || a.source.Room != room {
 			return // another event was asked for since

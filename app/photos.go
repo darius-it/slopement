@@ -26,6 +26,7 @@ func (a *App) pickPhotos(room string) {
 	if a.runUI == nil {
 		return // no window (tests)
 	}
+	a.cancelPendingRoomVisits()
 	go func() {
 		paths, err := pickPhotosFn(context.Background())
 		if err != nil || len(paths) == 0 {
@@ -43,6 +44,7 @@ func (a *App) takePhoto(room string) {
 	if a.runUI == nil {
 		return
 	}
+	a.cancelPendingRoomVisits()
 	go func() {
 		// A person takes a while; the camera is the system's, and ends when they do.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

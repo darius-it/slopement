@@ -67,10 +67,10 @@ func (a *App) meMenu(m *ui.Menu) {
 	m.Item(me.Name).Subtitle(me.ID).Disabled(true)
 	m.Separator()
 	if m.Item("Set status…").Chosen() {
-		a.statusDraft.Edit(status(me.Status))
+		a.openStatusEditor(me.Status)
 	}
 	if m.Item("View profile").Chosen() {
-		a.profileOpen, a.profileSheet.Open = me.ID, true
+		a.openProfileSheet(me.ID)
 	}
 	acc := a.accounts
 	if acc == nil || acc.List == nil {
@@ -102,7 +102,7 @@ func (a *App) meMenu(m *ui.Menu) {
 			})
 		})
 		if add.Chosen() {
-			acc.Add()
+			a.addAccount()
 		}
 	})
 }
@@ -159,7 +159,7 @@ func (a *App) accountRow(m *ui.Menu, e AccountEntry) {
 				}
 				out.Children(func() { ui.Icon(c, kit.IconLogOut).Size(16, 16).TextColor(p.Danger) })
 				if out.Clicked() {
-					a.removing, a.removeAccount.Open = e.User, true
+					a.confirmRemoveAccount(e.User)
 				}
 			}
 		})
@@ -167,6 +167,16 @@ func (a *App) accountRow(m *ui.Menu, e AccountEntry) {
 	if it.Chosen() && !e.Current && acc != nil && acc.Switch != nil {
 		acc.Switch(e.User)
 	}
+}
+
+func (a *App) addAccount() {
+	a.cancelPendingRoomVisits()
+	a.accounts.Add()
+}
+
+func (a *App) confirmRemoveAccount(user string) {
+	a.removing = user
+	a.openCover(&a.removeAccount.Open)
 }
 
 // removeAccountDialog asks before an account is forgotten on this device.

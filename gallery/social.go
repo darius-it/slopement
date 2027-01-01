@@ -326,7 +326,7 @@ func (a *App) pollsPage(c *ui.Context) {
 
 func (a *App) statusPage(c *ui.Context) {
 	p := kit.Of(c)
-	a.specimen(c, "Your status", "Click your avatar at the foot of the rail (Desktop) or here. Your own emoji and words; it clears itself after the time chosen, or never. After Discord on Mobbin.", true, func() {
+	a.specimen(c, "Your status", "Click your avatar at the foot of the rail (Desktop) or here. Your emoji and words can hide locally at the chosen time. Use Clear status to remove them for others. After Discord on Mobbin.", true, func() {
 		ui.Row(c).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
 			if kit.Button(c, kit.Primary, "Set a status", nil).Clicked() {
 				a.statusDraft.Edit(a.myStatus)

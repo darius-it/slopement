@@ -54,19 +54,17 @@ func TestMessageUnreadInboxRevisitsEvictedMarkerWithoutChangingMessageCounts(t *
 	} else if !got.marked {
 		t.Fatal("local Inbox indicator is missing")
 	}
-	// Return to latest, then let existing read-on-arrival run.
-	a.listState(room.ID).ScrollToEnd()
-	settle(tt)
+	// An explicit visit to the latest messages reads the room, not the bookmark.
 	base.MarkUnread(room.ID)
-	settle(tt)
+	clickReadIntent(t, tt, "Jump to latest")
 	if len(src.reads) != 1 || src.reads[0] != room.ID || !a.hasMessageUnread(room.ID) {
-		t.Fatalf("automatic read did not preserve the marker: reads %v, markers %v", src.reads, a.messageUnread)
+		t.Fatalf("reading the room did not preserve the marker: reads %v, markers %v", src.reads, a.messageUnread)
 	}
 	a.open("!matrix")
 	base.Mute(room.ID, time.Time{})
 	src.held = 30 // the marked event is no longer in the loaded timeline
-	src.reads = nil
 	settle(tt)
+	src.reads = nil
 	tt.Key(ui.Cmd, ui.KeyI)
 	settle(tt)
 	if err := tt.Click((unreadInboxLine{room: room, marker: true}).label()); err != nil {

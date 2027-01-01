@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"maunium.net/go/mautrix/id"
 
 	"slopement/format"
 	"slopement/kit"
@@ -19,7 +20,8 @@ func (a *App) msgMenu(ev model.Event) kit.MessageMenuState {
 	st := kit.MessageMenuState{
 		Off: ev.Pending || ev.Failed || ev.Kind == model.EventUndecryptable || ev.Kind == model.EventSystem,
 	}
-	st.HasText = (ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote) && strings.TrimSpace(ev.Body) != ""
+	st.HasText = (ev.Kind == model.EventText || ev.Kind == model.EventNotice || ev.Kind == model.EventEmote) && strings.TrimSpace(ev.Body) != "" ||
+		captionedPicture(ev)
 	if m, ok := a.copyableAttachment(ev); ok && !st.Off {
 		st.CopyImage = copyAsImage(m)
 		st.CopyFile = !st.CopyImage && !kit.PhoneOS()
@@ -51,8 +53,9 @@ func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 	case kit.MsgThread:
 		a.openThread(room, ev)
 	case kit.MsgOpenSheet:
-		a.msgPop = msgPopState{Open: true}
+		a.msgPop = msgPopState{}
 		a.msgRoom, a.msgID = room, ev.ID
+		a.openCover(&a.msgPop.Open)
 	case kit.MsgCopyText:
 		a.copyToClipboard(ev.Body, "Copied")
 	case kit.MsgCopyImage:
@@ -60,7 +63,7 @@ func (a *App) messageChoice(room string, ev model.Event, ch kit.MessageChoice) {
 	case kit.MsgCopyFile:
 		a.copyAttachment(ev, false)
 	case kit.MsgCopyLink:
-		a.copyToClipboard("https://matrix.to/#/"+room+"/"+ev.ID, "Link copied")
+		a.copyToClipboard(id.RoomID(room).EventURI(id.EventID(ev.ID)).MatrixToURL(), "Link copied")
 	case kit.MsgViewSource:
 		a.openSource(room, ev.ID)
 	case kit.MsgEditHistory:
@@ -101,23 +104,13 @@ func (a *App) copyToClipboard(text, said string) {
 	a.toast = said
 }
 
-// confirmDelete asks before deleting (a deleted message is gone for
-// everyone), in the system's dialog.
-func (a *App) confirmDelete(room, id string) {
-	acts, ok := a.src.(model.Actions)
-	if !ok || a.win == nil {
-		return
+// captionedPicture says a message is a picture with words of its sender's.
+func captionedPicture(ev model.Event) bool {
+	if ev.Kind != model.EventMedia || len(ev.Media) == 0 {
+		return false
 	}
-	win := a.win
-	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: win, Title: "Delete this message?",
-			Message: "It is removed for everyone in the room.", Buttons: []string{"Delete", "Cancel"},
-			DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0}})
-		if err != nil || res.Button != 0 {
-			return
-		}
-		win.Update(func() { acts.Redact(room, id) })
-	}()
+	m, words := ev.Media[0], strings.TrimSpace(ev.Body)
+	return strings.HasPrefix(m.Mime, "image/") && !m.Sticker && words != "" && words != m.Name
 }
 
 // editLast starts editing the user's last message in the room that can be
@@ -195,15 +188,20 @@ func (a *App) editorStep(room string, rows []trow, ls *ui.ListState) {
 }
 
 // editStep sends an edit when the field was editing a message: the words
-// replace the message's; empty words stop the edit. It reports whether this
+// replace the message's; with no words left it asks whether to delete the
+// message, and the edit stays open until the answer. It reports whether this
 // send was an edit.
 func (a *App) editStep(room string, st *kit.ComposerState) bool {
 	if st.Editing == "" {
 		return false
 	}
 	id, text := st.Editing, st.Text
+	if !hasWords(text) {
+		a.confirmDelete(room, id)
+		return true
+	}
 	st.EndEdit()
-	if acts, ok := a.src.(model.Actions); ok && hasWords(text) {
+	if acts, ok := a.src.(model.Actions); ok {
 		acts.Edit(room, id, text)
 	}
 	return true
@@ -265,7 +263,7 @@ func pinText(ev model.Event) string {
 func (a *App) pinnedBanner(c *ui.Context, r model.Room, compact bool) {
 	// In short tiles and with a phone keyboard up, leave the space to the
 	// timeline and composer. The room's Pins action remains available.
-	if _, height := c.Size(); height < 6*kit.RowHeight {
+	if kit.ShortChat(c) {
 		return
 	}
 	pins := a.pinnedEvents(r.ID)
@@ -370,7 +368,7 @@ func (a *App) pinCard(c *ui.Context, r model.Room, ev model.Event, acts model.Ac
 			}
 			if len(media) > 0 {
 				if i := kit.MediaGrid(c, media, 236, a.reveals); i >= 0 {
-					a.viewerItems, a.viewerAt, a.viewer = media, i, true
+					a.openMediaViewer(media, i)
 					opened = true
 				}
 			}

@@ -34,6 +34,7 @@ func NewSynced(ctx context.Context, acc *Account, cli *mautrix.Client) (*Source,
 
 	s := NewSource(&Session{UserID: cli.UserID, DeviceID: cli.DeviceID})
 	s.cli, s.acc, s.cache = cli, acc, acc.Cache
+	s.noteSync.ctx = ctx
 
 	// The stores: the room state the crypto machine trusts, and the sync
 	// token — which the room cache owns: it resumes from it with the rooms
@@ -228,6 +229,8 @@ func (s *Source) Start(ctx context.Context) {
 		return
 	}
 	s.started = true
+	s.statusContext = ctx
+	s.startPersonNotes(ctx)
 	go s.fetchMe(ctx)
 	go s.watchConnection(ctx)
 	go s.fetchUploadLimit(ctx)
@@ -449,6 +452,7 @@ func (s *Source) onRedaction(ctx context.Context, evt *event.Event) {
 
 func (s *Source) applyRedaction(r *room, target string) {
 	r.forgetMegolmUnread(target)
+	r.forgetUnseen(target)
 	r.hideRedactedPin(target)
 	if i := r.indexOf(target); i >= 0 {
 		r.removeAt(i)
@@ -468,6 +472,7 @@ func (s *Source) applyRedaction(r *room, target string) {
 // something that is not a tile of its own (an edit, a reaction). UI thread.
 func (s *Source) clearLock(r *room, id string) {
 	r.forgetMegolmUnread(id)
+	r.forgetUnseen(id)
 	if _, raw := r.raw[id]; raw {
 		delete(r.raw, id)
 		s.encrypted--
@@ -790,6 +795,9 @@ func (s *Source) onReceipt(ctx context.Context, evt *event.Event) {
 		}
 		for _, rr := range own {
 			r.readMegolmUnread(rr.at, rr.scope, batch)
+			if !r.readUnseen(rr.at.String(), rr.scope) && !s.firstBatch {
+				s.placeReceipt(room, rr.at.String(), rr.scope)
+			}
 		}
 		for _, m := range others {
 			if old, had := r.reads[m.user]; had && old.TS > m.at.TS {
@@ -812,7 +820,13 @@ func (s *Source) onPresence(ctx context.Context, evt *event.Event) {
 	}
 	who := evt.Sender.String()
 	presence, msg, name, ago := presenceOf(c.Presence), c.StatusMessage, nameFor(c.Displayname, who), c.LastActiveAgo
-	s.post(func() { s.setPresence(who, name, presence, msg, ago) })
+	s.post(func() {
+		if who == s.me.ID {
+			s.observeOwnPresence(ctx, presence, msg)
+			return
+		}
+		s.setPresence(who, name, presence, msg, ago)
+	})
 }
 
 // onDirect is the m.direct map: which rooms are DMs, with whom.
@@ -989,17 +1003,7 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	if s.cli == nil {
 		return
 	}
-	content := contentOf(markdown)
-	if shortcodeRE.MatchString(content.Body) {
-		// ":wave:" of a custom emoji pack goes as its picture.
-		html := content.FormattedBody
-		if html == "" {
-			html = format.HTML(format.Parse(markdown))
-		}
-		if withEmoji := s.withCustomEmoji(room, html); withEmoji != html {
-			content.FormattedBody, content.Format = withEmoji, event.FormatHTML
-		}
-	}
+	content := s.messageContent(room, markdown)
 	if threadRoot != "" {
 		fallback := threadRoot
 		if r, ok := s.rooms[room]; ok {
@@ -1026,23 +1030,19 @@ func (s *Source) sendMessage(room, markdown, replyTo, threadRoot string) {
 	pending := model.Event{ID: local, Room: room, Sender: s.me.ID, Time: time.Now(), Kind: model.EventText,
 		Body: content.Body, Formatted: content.FormattedBody, Plain: content.FormattedBody == "",
 		ReplyTo: replyTo, ThreadRoot: threadRoot, Pending: true}
-	s.post(func() { s.roomOf(room).appendEvent(pending, "You", true) })
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
-		defer cancel()
-		resp, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), event.EventMessage, content,
-			mautrix.ReqSendEvent{TransactionID: txn})
-		s.post(func() {
-			r := s.roomOf(room)
-			s.noteConnection(err) // a send that never reached the server says we are offline
-			if err != nil {
-				r.failLocal(local, notSent(err))
-				s.rememberRetry(room, local, func() { s.sendMessage(room, markdown, replyTo, threadRoot) })
-			} else {
-				r.settleLocal(local, resp.EventID.String())
-			}
-		})
-	}()
+	s.queueSend(room, pending, &outgoing{send: s.sendOf(room, txn, event.EventMessage, func() any { return content })})
+}
+
+// sendOf is the try of a message whose content is ready: what a queue runs,
+// always with the same transaction ID.
+func (s *Source) sendOf(room, txn string, kind event.Type, content func() any) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		resp, err := s.cli.SendMessageEvent(ctx, id.RoomID(room), kind, content(), mautrix.ReqSendEvent{TransactionID: txn})
+		if err != nil {
+			return "", err
+		}
+		return resp.EventID.String(), nil
+	}
 }
 
 // React toggles the user's reaction and reports whether it was added.
@@ -1135,6 +1135,18 @@ func (s *Source) react(room, eventID, key, shortcode string) bool {
 // MarkRead reads a room to its end: the marker goes to the server, the
 // room clears at once.
 func (s *Source) MarkRead(room string) {
+	s.markRead(room, "")
+}
+
+func (s *Source) MarkReadIfLatest(room, event string) {
+	if event != "" {
+		s.markRead(room, event)
+	}
+}
+
+var _ model.LatestReader = (*Source)(nil)
+
+func (s *Source) markRead(room, expected string) {
 	if s.cli == nil {
 		return
 	}
@@ -1149,10 +1161,11 @@ func (s *Source) MarkRead(room string) {
 			break
 		}
 	}
-	if last == "" {
+	if last == "" || (expected != "" && last != expected) {
 		return
 	}
-	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread
+	countsChanged := r.unread != 0 || r.mentions != 0 || r.markedUnread || len(r.unseen) != 0
+	r.unseen = nil
 	localMentions := r.megolmMentions()
 	r.unread, r.mentions = 0, 0
 	r.readMegolmUnread(id.EventID(last), "", "")

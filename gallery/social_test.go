@@ -138,6 +138,21 @@ func TestSetStatus(t *testing.T) {
 	tt.Frame()
 	tt.Type("Lunch") // the text field has the focus
 	tt.Frame()
+	if err := tt.Click("30 minutes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("Hide after") || !tt.HasText("Use Clear status to remove it for others.") {
+		t.Fatal("standalone editor does not distinguish local expiry from public clearing")
+	}
+	if dir := os.Getenv("SNAP_DIR"); dir != "" {
+		writePNG(t, filepath.Join(dir, "status-editor-hide-after.png"), tt)
+	}
+	if err := tt.Click("Never"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}

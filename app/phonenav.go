@@ -25,7 +25,7 @@ import (
 // r.swiping). Not reported upstream yet (AGENTS.md, phone navigation).
 var swipeBackRestarts = runtime.GOOS == "ios"
 
-// A phone's lists and the room pushed over them are the two pages of a
+// A phone's lists, room and search are pages of a
 // ui.Router, which gives each system its own way of going back, as native
 // as the app can have it without the system's navigation bar:
 //
@@ -41,9 +41,16 @@ var swipeBackRestarts = runtime.GOOS == "ios"
 // a.view); the router is kept in step with it each frame, and the other way
 // round when the system took the page back.
 const (
-	pathLists = "/"
-	pathRoom  = "/room"
+	pathLists     = "/"
+	pathRoom      = "/room"
+	pathSearch    = "/search"
+	pathSearchHit = "/search/room"
 )
+
+type phoneRoomStop struct {
+	room string
+	tab  int
+}
 
 // popLeft is how much of a swipe back's slide out is still to go, 1 as it
 // begins and 0 as it ends, along kit.PopCurve (the curve of every other pop),
@@ -85,10 +92,61 @@ func (a *App) lostByRouter(width float32) float32 {
 
 // backToPhoneLists returns to the selected tab after closing a chat.
 func (a *App) backToPhoneLists() {
-	a.pushed = false
 	if a.view == viewRoom && a.phoneTab == phoneInboxTab {
 		a.openCompactInbox()
+		return
 	}
+	a.cancelPendingRoomVisits()
+	a.pushed = false
+}
+
+// activeRoomRoute checks the router too: its outgoing page can still build.
+func (a *App) activeRoomRoute() bool {
+	if !a.narrow {
+		return true
+	}
+	if !a.pushed || a.phoneNav == nil {
+		return false
+	}
+	p := a.phoneNav.Path()
+	return p == pathRoom || p == pathSearchHit && a.inSearchHit()
+}
+
+// The search routes form a temporary stack over the actual origin, even
+// when the lists happen to retain a room ID.
+func (a *App) phoneSearchRoute() {
+	r := a.phoneNav
+	p := r.Path()
+	if (a.inSearchHit() && a.navSeen == pathSearchHit && p == pathSearch) ||
+		(a.view == viewSearch && a.navSeen == pathSearch && (p == pathRoom || p == pathLists)) {
+		a.backFromSearch() // the system popped one of the temporary routes
+	}
+	want := pathLists
+	switch {
+	case a.inSearchHit():
+		want = pathSearchHit
+	case a.view == viewSearch:
+		want = pathSearch
+	}
+	if p == pathSearchHit && want != pathSearchHit {
+		r.Back()
+	}
+	if r.Path() == pathSearch && want == pathLists {
+		r.Back()
+	}
+	if (want == pathSearch || want == pathSearchHit) && r.Path() != pathSearch && r.Path() != pathSearchHit {
+		r.Push(pathSearch)
+	}
+	if want == pathSearchHit && r.Path() != pathSearchHit {
+		r.Push(pathSearchHit)
+	}
+	if p != r.Path() || p != a.navSeen {
+		// The change is immediate; keep the resting router in Auto so
+		// Android predictive Back and the iOS edge gesture can still start.
+		r.Transition = ui.TransitionNone
+	}
+	a.navSeen = r.Path()
+	a.swipeOut = false
 }
 
 // phoneNavSync makes the router show what the app wants, and the app learn
@@ -99,10 +157,15 @@ func (a *App) phoneNavSync(c *ui.Context) {
 		a.navSeen = pathLists
 	}
 	r := a.phoneNav
-	// Back to the normal slide, after the first frame's push of a room the
-	// last run left open (which should not slide in as the app starts), or a
-	// swipe back the app slides out itself.
+	// Back to the normal slide after a swipe back the app slides out itself.
 	r.Transition = ui.TransitionAuto
+	if a.view == viewSearch || a.inSearchHit() || a.navSeen == pathSearch || a.navSeen == pathSearchHit ||
+		r.Path() == pathSearch || r.Path() == pathSearchHit {
+		a.phoneSearchRoute()
+		if a.view == viewSearch || a.inSearchHit() {
+			return
+		}
+	}
 
 	// The system took the room back (the edge swipe, the back key): the app
 	// follows. Only a change since the last frame counts: the app's own is
@@ -122,7 +185,14 @@ func (a *App) phoneNavSync(c *ui.Context) {
 				a.navPop = true // the room slides out by PopCurve
 			}
 		case pathRoom:
-			a.pushed = true // forward in the history
+			// Forward only restores the detail that Back left on this tab.
+			// The Inbox list has its own view value; leave it for the room.
+			stop := a.phoneRoomStop
+			if stop.room != "" && stop.tab == a.phoneTab && stop.room == a.room &&
+				(a.view == viewRoom || a.view == viewUnreadInbox) {
+				a.cancelPendingRoomVisits()
+				a.view, a.pushed = viewRoom, true
+			}
 			a.swipeOut = false
 		}
 	}
@@ -133,6 +203,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 	want := pathLists
 	if a.pushed {
 		want = pathRoom
+		a.phoneRoomStop = phoneRoomStop{room: a.room, tab: a.phoneTab}
 	}
 	if r.Path() == want {
 		return
@@ -140,7 +211,7 @@ func (a *App) phoneNavSync(c *ui.Context) {
 	switch {
 	case want == pathRoom:
 		if !a.navStarted {
-			r.Transition = ui.TransitionNone // the room of the last run: there at once
+			r.Transition = ui.TransitionNone // a destination already requested before the first build
 		}
 		a.swipeOut = false // a room opened as another slid out: it takes the screen
 		r.Push(pathRoom)
@@ -171,11 +242,14 @@ func (a *App) phoneNavView(c *ui.Context) {
 	a.navPop = false
 	ui.Column(c).Grow(1).AlignSelf(ui.Stretch).MinWidth(0).MinHeight(0).Clip().Children(func() {
 		a.phoneNav.View(c, func(r *ui.Route) {
-			if r.Match(pathRoom) {
+			switch r.Path() {
+			case pathRoom, pathSearchHit:
 				a.phoneRoom(c)
-				return
+			case pathSearch:
+				a.searchView(c, true)
+			default:
+				a.phoneLists(c)
 			}
-			a.phoneLists(c)
 		})
 		a.swipeOutView(c)
 	})

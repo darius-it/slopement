@@ -411,6 +411,7 @@ func TestTenorPlaybackResumesAfterSettingsToggle(t *testing.T) {
 
 func TestTenorOverscanDoesNotAdvancePlayback(t *testing.T) {
 	a, ev, queued := tenorTimeline(t, tenorShare, "")
+	a.openRoom(ev.Room, openRoomPassively)
 	a.prefs.previewsE2EE = true
 	events := []model.Event{ev}
 	for i := range 30 {

@@ -5,8 +5,9 @@ import "slopement/model"
 // PersonNotes is the nicknames and notes given in this run.
 func (s *Source) PersonNotes() map[string]model.PersonNote { return s.notes }
 
-// SetPersonNote gives someone a nickname and a note.
-func (s *Source) SetPersonNote(mxid string, n model.PersonNote) {
+// EditPersonNote updates the selected fields of a person's private details.
+func (s *Source) EditPersonNote(mxid string, edit model.PersonNoteEdit) {
+	n := edit.Apply(s.notes[mxid])
 	next := make(map[string]model.PersonNote, len(s.notes)+1)
 	for k, v := range s.notes {
 		next[k] = v

@@ -49,6 +49,9 @@ type MediaSpec struct {
 	Starred bool
 	// Save, when set, saves the medium out of the app: the viewer's Download.
 	Save func()
+	// Copy, when set, puts the picture itself on the clipboard: the viewer's
+	// Copy image, in its bar and in the picture's own menu.
+	Copy func()
 	// Paused shows a GIF's first frame without playing it (the app's
 	// "Animate GIFs" setting).
 	Paused bool
@@ -99,6 +102,17 @@ func fit(w, h, maxW, maxH float32) (float32, float32) {
 // videos, a GIF badge, a blur over spoilers until clicked, and a ring while
 // it uploads. Clicked opens the viewer (or reveals a spoiler first).
 func MediaPreview(c *ui.Context, m MediaSpec, maxW, maxH float32, rv Reveals) ui.Element {
+	if m.Kind == MediaImage && !m.Sticker {
+		w, h := m.W, m.H
+		if w <= 0 || h <= 0 {
+			w, h = ui.ImageSize(m.Still)
+			if w <= 0 || h <= 0 {
+				w, h = 4, 3
+			}
+		}
+		s := min(maxW/w, maxH/h)
+		return mediaTileView(c, m, w*s, h*s, RadiusMd, rv, true)
+	}
 	w, h := fit(m.W, m.H, maxW, maxH)
 	if (m.Kind == MediaGIF || m.Sticker) && m.W > 0 && m.H > 0 {
 		// A GIF shows at its own size (never enlarged), shrunk only to fit.
@@ -109,10 +123,21 @@ func MediaPreview(c *ui.Context, m MediaSpec, maxW, maxH float32, rv Reveals) ui
 }
 
 func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.Element {
+	return mediaTileView(c, m, w, h, radius, rv, false)
+}
+
+func mediaTileView(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals, inlineImage bool) ui.Element {
 	p := Of(c)
 	hidden := m.Spoiler && !(rv != nil && rv["media:"+m.ID])
-	b := ui.ButtonBase(c.Key("media:"+m.ID)).Size(w, h).Radius(radius).Clip().Background(p.BgInset).Label(m.Label)
-	b.Children(func() {
+	b := ui.ButtonBase(c.Key("media:" + m.ID)).Radius(radius).Label(m.Label)
+	frame := b
+	fitMode := ui.Cover
+	if inlineImage {
+		fitMode = ui.Contain
+	} else {
+		b.Size(w, h).Clip().Background(p.BgInset)
+	}
+	paint := func() {
 		var pic ui.Element
 		switch {
 		case m.VisibleGIF:
@@ -128,11 +153,11 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 		case m.Player != nil:
 			pic = ui.Video(c, m.Player).Fill().Fit(ui.Cover)
 		case m.Still != nil:
-			pic = ui.Image(c, m.Still).Fill().Fit(ui.Cover)
+			pic = ui.Image(c, m.Still).Fill().Fit(fitMode)
 		case m.videoPoster != nil:
 			pic = ui.Video(c.Key("poster"), m.videoPoster).Fill().Fit(ui.Contain)
 		case m.URL != "":
-			pic = netimage.Image(c, m.URL, netimage.Options{MaxSide: int(max(w, h) * 2)}).Fill().Fit(ui.Cover)
+			pic = netimage.Image(c, m.URL, netimage.Options{MaxSide: int(max(w, h) * 2)}).Fill().Fit(fitMode)
 		case m.Kind == MediaVideo:
 			pic = ui.Box(c).Fill().Background(p.BgInset)
 		default:
@@ -145,7 +170,7 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 		} else if m.Spoiler {
 			pic.Blur(b.AnimateWith("blur", 0, DurBase, EaseOut))
 		}
-		if hidden {
+		if hidden && !inlineImage {
 			ui.Column(c).Fill().Attach(ui.AnchorTopLeft, ui.AnchorTopLeft).Background(p.Bg.Alpha(0.25)).
 				AlignItems(ui.Center).Justify(ui.Center).Gap(S1).PassThrough().Children(func() {
 				ui.Icon(c, IconEye).Size(20, 20).TextColor(p.Text)
@@ -203,18 +228,50 @@ func mediaTile(c *ui.Context, m MediaSpec, w, h, radius float32, rv Reveals) ui.
 				m.Star(!m.Starred)
 			}
 		}
-	})
+	}
+	if inlineImage {
+		// The action sits below the photo, where it can stay visible and
+		// touch-sized without covering even a very short panorama.
+		label, icon := "Open image", IconFullscreen
+		if hidden {
+			label, icon = "Reveal spoiler", IconEye
+		}
+		name := label
+		if m.Label != "" {
+			name += ": " + m.Label
+		}
+		// The visible action is already labeled. A tooltip here can take
+		// Escape and interfere with the viewer's focus restoration.
+		b.Column().Width(max(w, S8*5)).MaxWidthPercent(100).AlignItems(ui.Start).
+			Label(name).Cursor(ui.CursorPointer).FocusRing(true)
+		b.Children(func() {
+			frame = ui.Box(c.Key("picture")).Width(w).MaxWidthPercent(100).AspectRatio(w / h).
+				Radius(radius).Clip().Background(p.BgInset).PassThrough().Label(m.Label).AccessHidden(true)
+			frame.Children(paint)
+			action := ui.Row(c).FillWidth().Height(controlHeight(c)).PaddingX(S2).Gap(S15).
+				AlignItems(ui.Center).Radius(RadiusSm).PassThrough().AccessHidden(true)
+			if b.Hovered() {
+				action.Background(p.Hover)
+			}
+			action.Children(func() {
+				ui.Icon(c, icon).Size(S4, S4).Shrink(0).TextColor(p.Text)
+				ui.Text(c, label).FontSize(SizeSmall).FontWeight(WeightMedium).SingleLine().MinWidth(0).TextColor(p.Text)
+			})
+		})
+	} else {
+		b.Children(paint)
+	}
 	if b.Clicked() && !hidden {
-		viewPressed = tileOrigin{ID: m.ID, Rect: b.Bounds()} // the viewer grows from here
+		viewPressed = tileOrigin{ID: m.ID, Rect: frame.Bounds()} // the viewer grows from the picture
 	}
 	if b.Clicked() && hidden && rv != nil {
 		rv["media:"+m.ID] = true
 		// The picture's veil dissolves into dust across it as the blur
 		// clears.
-		startDust(c, b, "media:"+m.ID, "reveal", dustBurst{x: w / 2, y: h / 2, w: w * 0.9, h: h * 0.9, n: 90,
+		startDust(c, frame, "media:"+m.ID, "reveal", dustBurst{x: w / 2, y: h / 2, w: w * 0.9, h: h * 0.9, n: 90,
 			grains: ui.Hex("#FFFFFF")})
 	}
-	playDust(b, "media:"+m.ID)
+	playDust(frame, "media:"+m.ID)
 	return b
 }
 
@@ -241,6 +298,11 @@ func MediaGrid(c *ui.Context, items []MediaSpec, width float32, rv Reveals) int 
 	if len(items) == 0 {
 		return clicked
 	}
+	preview := func(m MediaSpec) bool {
+		// The inline image button reveals a spoiler before opening it.
+		hidden := m.Kind == MediaImage && !m.Sticker && m.Spoiler && !rv["media:"+m.ID]
+		return MediaPreview(c, m, width, width*0.8, rv).Clicked() && !hidden
+	}
 	for _, item := range items {
 		if item.Video != nil {
 			// Don't squeeze video controls into a thumbnail grid cell.
@@ -248,7 +310,7 @@ func MediaGrid(c *ui.Context, items []MediaSpec, width float32, rv Reveals) int 
 				for i, m := range items {
 					if m.Video != nil {
 						inlineVideo(c, m, width, rv)
-					} else if MediaPreview(c, m, width, width*0.8, rv).Clicked() {
+					} else if preview(m) {
 						clicked = i
 					}
 				}
@@ -257,7 +319,7 @@ func MediaGrid(c *ui.Context, items []MediaSpec, width float32, rv Reveals) int 
 		}
 	}
 	if len(items) == 1 {
-		if MediaPreview(c, items[0], width, width*0.8, rv).Clicked() {
+		if preview(items[0]) {
 			clicked = 0
 		}
 		return clicked
@@ -603,7 +665,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 	// before the viewer is gone.
 	keep := *open
 	closing := false
-	ui.DialogBase(c, &keep, func(backdrop, panel ui.Element) {
+	DialogBase(c, &keep, func(backdrop, panel ui.Element) {
 		w, h := c.Size()
 		panel.Size(w, h).Label("Media viewer")
 		m := items[*index]
@@ -666,7 +728,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 				label string
 				gold  bool // a starred favorite is gold, as the picker's
 			}
-			actions := []viewAction{{IconMinus, "Zoom out", false}, {IconPlus, "Zoom in", false}, {IconDownload, "Download", false}, {IconX, "Close", false}}
+			actions := []viewAction{{IconMinus, "Zoom out", false}, {IconPlus, "Zoom in", false}, {IconCopy, "Copy image", false}, {IconDownload, "Download", false}, {IconX, "Close", false}}
 			if m.Star != nil {
 				// A GIF's favorite star lives here, in the top bar, not over the
 				// picture in the timeline (where a finger has no hover to show it
@@ -678,7 +740,7 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 				actions = append(actions[:2:2], append([]viewAction{fav}, actions[2:]...)...)
 			}
 			for _, a := range actions {
-				if a.label == "Download" && m.Save == nil {
+				if a.label == "Download" && m.Save == nil || a.label == "Copy image" && m.Copy == nil {
 					continue
 				}
 				if Touch(c) && (a.label == "Zoom in" || a.label == "Zoom out") {
@@ -704,6 +766,8 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 					case "Add to favorite GIFs", "Remove from favorite GIFs":
 						m.Star(!m.Starred)
 						items[*index].Starred = !m.Starred // the viewer shows it at once
+					case "Copy image":
+						m.Copy()
 					case "Download":
 						m.Save()
 					case "Close":
@@ -765,6 +829,16 @@ func MediaViewer(c *ui.Context, open *bool, items []MediaSpec, index *int) {
 						away = flickAway(c, pic, open)
 					}
 					picBox = pic.Bounds()
+					if m.Copy != nil && !Touch(c) { // a right click; a finger has the bar
+						ContextMenu(c, pic.Label("Picture"), func(mm *ui.Menu) {
+							if mm.Item("Copy image").Icon(MenuIcon(IconCopy)).Chosen() {
+								m.Copy()
+							}
+							if m.Save != nil && mm.Item("Download").Icon(MenuIcon(IconDownload)).Chosen() {
+								m.Save()
+							}
+						})
+					}
 					var full ui.ImageSource
 					if m.Full != nil {
 						full = m.Full()

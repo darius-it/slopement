@@ -52,10 +52,9 @@ func TestReceiptState(t *testing.T) {
 
 	readers := func(st receiptState, id string) string { return strings.Join(st.readBy[id], ",") }
 
-	// Their place is past my first message, not my second: their picture fills
-	// the first's check, the second is "sent".
+	// Their place is between my messages: the last one is still "sent".
 	got := state(true, ev("1", me), ev("2", "@kai", "@kai"), ev("3", me))
-	if got.readID != "1" || got.sentID != "3" || readers(got, "1") != "@kai" || readers(got, "3") != "" {
+	if got.readID != "2" || got.sentID != "3" || readers(got, "2") != "@kai" || readers(got, "1") != "" || readers(got, "3") != "" {
 		t.Fatalf("%+v", got)
 	}
 	// Read to the end: nothing is merely "sent".
@@ -63,9 +62,9 @@ func TestReceiptState(t *testing.T) {
 	if got.readID != "2" || got.sentID != "" || readers(got, "2") != "@kai" || readers(got, "1") != "" {
 		t.Fatalf("%+v", got)
 	}
-	// A group: each reader once, on my last message they have reached.
+	// A group: each reader once, at their own position.
 	got = state(true, ev("1", me, "@leo"), ev("2", me), ev("3", "@kai"), ev("4", "@mia", "@mia"))
-	if readers(got, "1") != "@leo" || readers(got, "2") != "@kai,@mia" || got.sentID != "" {
+	if readers(got, "1") != "@leo" || readers(got, "2") != "" || readers(got, "3") != "@kai" || readers(got, "4") != "@mia" || got.sentID != "" {
 		t.Fatalf("group: %+v", got)
 	}
 	// Nobody has read anything.
@@ -82,7 +81,7 @@ func TestReceiptState(t *testing.T) {
 	// Someone answered: they have read it, receipt or not. On, their picture;
 	// off, nothing at all (not a "sent" that never moves).
 	got = state(true, ev("1", me), ev("2", "@kai"))
-	if got.sentID != "" || readers(got, "1") != "@kai" {
+	if got.sentID != "" || readers(got, "2") != "@kai" || readers(got, "1") != "" {
 		t.Fatalf("answered: %+v", got)
 	}
 	got = state(false, ev("1", me), ev("2", "@kai"))
@@ -129,6 +128,55 @@ func TestHiddenThreadReplyDoesNotTakeMainTimelineSentCheck(t *testing.T) {
 	a.narrow = true // phone timelines include replies inline
 	if st := a.receiptStateOf(room.ID); st.sentID != "$reply" {
 		t.Fatalf("inline reply has no Sent check; check went to %q", st.sentID)
+	}
+}
+
+func TestReaderAvatarFollowsTheirMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+	}{
+		{"desktop", 900},
+		{"phone", 390},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			a := testApp()
+			r, _ := dmWithReader(t, a)
+			partner, _ := a.person(r.Partner)
+			now := time.Now()
+			label := "Read by " + partner.Name
+			src := &timeline{a.src, []model.Event{
+				{ID: "$earlier", Sender: a.src.Me().ID, Kind: model.EventText, Body: "First message", Time: now.Add(-4 * time.Minute), ReadBy: []string{r.Partner}},
+			}}
+			a.src = src
+			a.prefs.receipts = true
+			a.open(r.ID)
+			a.pushed = true
+			tt := ui.NewTester(a.View, tc.width, 650)
+			settle(tt)
+			if !tt.HasText(label) {
+				t.Fatalf("missing the reader's existing avatar: %v", tt.Texts())
+			}
+
+			// The explicit receipt remains on the first message. Sending a
+			// reply advances the displayed marker, without another receipt.
+			src.tl = append(src.tl, model.Event{ID: "$reply", Sender: r.Partner, Kind: model.EventText, Body: "Their reply", Time: now.Add(-3 * time.Minute)})
+			settle(tt)
+			if got := strings.Join(a.rs.readBy["$reply"], ","); got != r.Partner || len(a.rs.readBy["$earlier"]) != 0 {
+				t.Fatalf("reader avatar did not move to the reader's reply: %+v", a.rs)
+			}
+			after, ok := tt.Find(label)
+			earlier, retained := tt.Find("First message")
+			reply, visible := tt.Find("Their reply")
+			if !ok || !retained || !visible || after.Y < earlier.Y+earlier.H || after.Y+after.H < reply.Y {
+				t.Fatalf("avatar did not render at the reply: earlier=%+v avatar=%+v reply=%+v texts=%v", earlier, after, reply, tt.Texts())
+			}
+			if tt.HasText("Sent") {
+				t.Fatal("the answered message regained a Sent check")
+			}
+			snap(t, "reader-on-reply-"+tc.name, tt)
+		})
 	}
 }
 

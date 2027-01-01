@@ -95,10 +95,10 @@ func (s *readSource) Room(id string) (model.Room, bool) {
 
 func (s *readSource) MarkRead(string) { s.marks++; s.unread = 0 }
 
-// A message that arrives in the room being read is marked read, so its
-// count does not climb — but not while the user is scrolled back in the
-// history, where they have not seen it.
-func TestOpenRoomIsReadAsMessagesArrive(t *testing.T) {
+// A chat whose latest was read is read along with while the user stays at its
+// end; scrolled back or off screen, what arrives stays unread until an
+// explicit Jump to latest.
+func TestOnlyTheChatBeingReadAcknowledgesArrivals(t *testing.T) {
 	a := testApp()
 	room, tl := longTimeline(a, 80)
 	rs := &readSource{timeline: timeline{a.src, tl}}
@@ -112,9 +112,11 @@ func TestOpenRoomIsReadAsMessagesArrive(t *testing.T) {
 	rs.timeline.tl = append(rs.timeline.tl, model.Event{ID: "$new", Room: room.ID, Sender: room.Partner, Kind: model.EventText,
 		Body: "a new one", Time: time.Now()})
 	settle(tt)
-	if rs.marks != opened+1 || rs.unread != 0 {
-		t.Fatalf("a message arriving while the room is read was not marked: marks %d -> %d, unread %d", opened, rs.marks, rs.unread)
+	settle(tt)
+	if rs.marks != opened+1 || rs.unread != 0 || !tt.HasText("a new one") {
+		t.Fatalf("a message read as it came is not marked read: marks %d -> %d, unread %d", opened, rs.marks, rs.unread)
 	}
+	opened = rs.marks
 
 	// Scrolled back in the history: more arrive, and they are not read.
 	a.listState(room.ID).ScrollTo(0, ui.Start)
@@ -127,12 +129,9 @@ func TestOpenRoomIsReadAsMessagesArrive(t *testing.T) {
 	if rs.unread != 2 {
 		t.Fatal("marked read while the user is scrolled back in the history")
 	}
-	// Back at the end: now they are.
-	a.listState(room.ID).ScrollToEnd()
-	settle(tt)
-	settle(tt)
-	if rs.unread != 0 {
-		t.Fatal("not marked read when the user came back to the end")
+	clickReadIntent(t, tt, "Jump to latest")
+	if rs.marks != opened+1 || rs.unread != 0 || !tt.HasText("another") {
+		t.Fatal("explicit Jump to latest did not show and acknowledge the new message")
 	}
 
 	// Not the room on screen (Settings is): nothing is marked.

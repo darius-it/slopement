@@ -101,9 +101,13 @@ func (s *Source) loadPreviewMedia(mxc string, limit int64, done func([]byte, err
 // preview request, metadata and MXC alike. Reuse the account's transport,
 // timeouts and redirect checks without changing anything for other requests.
 func previewRequest(ctx context.Context, cli *mautrix.Client, req mautrix.FullRequest) ([]byte, error) {
+	return homeserverMediaRequest(ctx, cli, req, true)
+}
+
+func homeserverMediaRequest(ctx context.Context, cli *mautrix.Client, req mautrix.FullRequest, followSameOrigin bool) ([]byte, error) {
 	origin, err := url.Parse(req.URL)
 	if err != nil || cli.HomeserverURL == nil || !samePreviewOrigin(cli.HomeserverURL, origin) {
-		return nil, errors.New("invalid homeserver preview address")
+		return nil, errors.New("invalid homeserver media address")
 	}
 	base := cli.Client
 	if base == nil {
@@ -111,6 +115,9 @@ func previewRequest(ctx context.Context, cli *mautrix.Client, req mautrix.FullRe
 	}
 	client := *base
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if !followSameOrigin {
+			return http.ErrUseLastResponse // a quote's rendition may not redirect to the original, even here
+		}
 		if !samePreviewOrigin(origin, next.URL) || len(via) >= 5 {
 			return errors.New("unexpected homeserver preview redirect")
 		}

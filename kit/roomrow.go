@@ -19,6 +19,7 @@ type RoomRowData struct {
 	Fav     bool
 	Channel bool // use a hash if there is no channel image
 
+	Unseen      bool // new messages that notify nobody, so have no count
 	LocalUnread bool // a local marker, not a count of new messages
 	// LoadAvatar supplies an uncached image only when its row is visible.
 	LoadAvatar func() *ui.Bitmap
@@ -61,7 +62,7 @@ func RoomRowContent(c *ui.Context, r RoomRowData, s RowState) {
 
 func roomRowContent(c *ui.Context, r RoomRowData, s RowState, compact bool) {
 	p := Of(c)
-	unread := r.Unread > 0 || r.Mention > 0
+	unread := r.Unread > 0 || r.Mention > 0 || r.Unseen
 	name, meta := p.Text, p.TextMuted
 	weight := WeightMedium
 	hot := ((unread && !r.Muted) || r.LocalUnread) && !s.Selected
@@ -158,7 +159,7 @@ func roomRowBadge(c *ui.Context, p *Palette, r RoomRowData) {
 		}
 	case r.Unread > 0:
 		Count(c, r.Unread, false)
-	case r.LocalUnread:
+	case r.Unseen, r.LocalUnread:
 		Dot(c, false).AccessHidden(true)
 	}
 }
@@ -261,6 +262,8 @@ func roomRow(c *ui.Context, r RoomRowData, selected, compact bool, menu func(m *
 		b.Description("Muted")
 	} else if r.Unread > 0 && r.Mention == 0 {
 		b.Description(CountText(r.Unread) + " unread")
+	} else if r.Unseen && r.Mention == 0 {
+		b.Description("New messages")
 	}
 	if r.LocalUnread {
 		b.Description("Unread marker on this device")

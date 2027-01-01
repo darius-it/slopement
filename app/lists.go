@@ -38,11 +38,14 @@ func (a *App) showLines(c *ui.Context, key string, ls *ui.ListState, lines []lis
 		}
 		return i
 	}
-	ui.List(c.Key(key), ls, len(lines), func(i int) {
+	list := ui.List(c.Key(key), ls, len(lines), func(i int) {
 		if i < len(lines) {
 			lines[i].draw()
 		}
 	}).Grow(1).PaddingX(kit.S2).Gap(1)
+	if !a.narrow {
+		a.bindChatPane(c, list)
+	}
 }
 
 // chatsListView is the Chats list of every layout, scrolling.
@@ -316,7 +319,7 @@ func (a *App) communitiesTab(c *ui.Context) {
 			ui.Text(c, "All communities").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 		})
 		if back.Clicked() {
-			a.community = ""
+			a.chooseScope("")
 		}
 		a.communityHome(c, cm)
 		ui.Text(c, "Rooms").FontSize(kit.SizeCaption).FontWeight(kit.WeightSemibold).TextColor(p.TextMuted).Padding(kit.S2, kit.S2, kit.S1, kit.S2)
@@ -372,7 +375,7 @@ func (a *App) communityCard(c *ui.Context, cm model.Community) {
 	kit.ContextMenu(c, b, func(m *ui.Menu) { a.communityMenu(cm, m) })
 	a.reorderable(c, b, cm) // drag a card to where it belongs
 	if b.Clicked() {
-		a.community = cm.ID
+		a.chooseScope(cm.ID)
 	}
 }
 
@@ -440,7 +443,7 @@ func (a *App) inboxModel() *inboxData {
 }
 
 func (a *App) buildInbox() *inboxData {
-	unread := func(r model.Room) bool { return r.Unread > 0 || r.Mentions > 0 || a.hasMessageUnread(r.ID) }
+	unread := func(r model.Room) bool { return r.Unread > 0 || r.Mentions > 0 || (r.Unseen && !r.Muted) || a.hasMessageUnread(r.ID) }
 	keep := func(r model.Room) bool { return a.filter != 3 || unread(r) }
 	var favs []model.Room
 	if a.filter != 2 {

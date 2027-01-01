@@ -16,8 +16,25 @@ var (
 
 // Parse parses what the user typed.
 func Parse(md string) *Node {
+	return (&markdownParser{}).parse(md)
+}
+
+// ParseWithEmoji resolves known :shortcodes: in Markdown text and reports
+// whether any became Emoji nodes. resolve returns the MXC URL or "".
+func ParseWithEmoji(md string, resolve func(shortcode string) string) (*Node, bool) {
+	p := markdownParser{emojiURL: resolve}
+	doc := p.parse(md)
+	return doc, p.hasEmoji
+}
+
+type markdownParser struct {
+	emojiURL func(string) string
+	hasEmoji bool
+}
+
+func (p *markdownParser) parse(md string) *Node {
 	md = strings.ReplaceAll(md, "\r\n", "\n")
-	return &Node{Kind: Doc, Children: blocks(strings.Split(md, "\n"))}
+	return &Node{Kind: Doc, Children: p.blocks(strings.Split(md, "\n"))}
 }
 
 // ParsePlain is a message that was sent as plain text — it has no formatted
@@ -71,7 +88,7 @@ func plainInline(s string) []*Node {
 	return out
 }
 
-func blocks(lines []string) []*Node {
+func (p *markdownParser) blocks(lines []string) []*Node {
 	var out []*Node
 	for i := 0; i < len(lines); {
 		line := lines[i]
@@ -93,7 +110,7 @@ func blocks(lines []string) []*Node {
 			i++
 		case headingRE.MatchString(line):
 			m := headingRE.FindStringSubmatch(line)
-			out = append(out, &Node{Kind: Heading, Level: len(m[1]), Children: inline(m[2])})
+			out = append(out, &Node{Kind: Heading, Level: len(m[1]), Children: p.inline(m[2])})
 			i++
 		case isQuote(line):
 			var inner []string
@@ -102,13 +119,13 @@ func blocks(lines []string) []*Node {
 				inner = append(inner, strings.TrimPrefix(l, " "))
 				i++
 			}
-			out = append(out, &Node{Kind: Quote, Children: blocks(inner)})
+			out = append(out, &Node{Kind: Quote, Children: p.blocks(inner)})
 		case listRE.MatchString(line):
 			j := i
 			for j < len(lines) && (listRE.MatchString(lines[j]) || (j > i && isContinuation(lines[j]))) {
 				j++
 			}
-			out = append(out, lists(lines[i:j])...)
+			out = append(out, p.lists(lines[i:j])...)
 			i = j
 		default:
 			j := i
@@ -117,7 +134,7 @@ func blocks(lines []string) []*Node {
 				para = append(para, lines[j])
 				j++
 			}
-			out = append(out, &Node{Kind: Paragraph, Children: inlineLines(para)})
+			out = append(out, &Node{Kind: Paragraph, Children: p.inlineLines(para)})
 			i = j
 		}
 	}
@@ -136,13 +153,13 @@ func startsBlock(l string) bool {
 }
 
 // inlineLines joins lines with breaks: a newline in chat is a newline.
-func inlineLines(lines []string) []*Node {
+func (p *markdownParser) inlineLines(lines []string) []*Node {
 	var out []*Node
 	for i, l := range lines {
 		if i > 0 {
 			out = append(out, &Node{Kind: Break})
 		}
-		out = append(out, inline(l)...)
+		out = append(out, p.inline(l)...)
 	}
 	return out
 }
@@ -156,7 +173,7 @@ type listLine struct {
 
 // lists builds the (nested) lists of consecutive list lines: a line
 // indented two or more spaces past its item's starts a list inside it.
-func lists(lines []string) []*Node {
+func (p *markdownParser) lists(lines []string) []*Node {
 	var ls []listLine
 	for _, l := range lines {
 		m := listRE.FindStringSubmatch(l)
@@ -169,11 +186,11 @@ func lists(lines []string) []*Node {
 		n, _ := strconv.Atoi(m[3])
 		ls = append(ls, listLine{indent: len(m[1]), ordered: m[3] != "", num: n, text: m[4]})
 	}
-	nodes, _ := buildList(ls, 0)
+	nodes, _ := p.buildList(ls, 0)
 	return nodes
 }
 
-func buildList(ls []listLine, i int) ([]*Node, int) {
+func (p *markdownParser) buildList(ls []listLine, i int) ([]*Node, int) {
 	var out []*Node
 	var cur *Node
 	base := ls[i].indent
@@ -184,7 +201,7 @@ func buildList(ls []listLine, i int) ([]*Node, int) {
 		}
 		if l.indent >= base+2 && cur != nil && len(cur.Children) > 0 {
 			item := cur.Children[len(cur.Children)-1]
-			sub, next := buildList(ls, i)
+			sub, next := p.buildList(ls, i)
 			item.Children = append(item.Children, sub...)
 			i = next
 			continue
@@ -193,7 +210,7 @@ func buildList(ls []listLine, i int) ([]*Node, int) {
 			cur = &Node{Kind: List, Ordered: l.ordered, Start: max(l.num, 1)}
 			out = append(out, cur)
 		}
-		item := &Node{Kind: Item, Children: []*Node{{Kind: Paragraph, Children: inlineLines(strings.Split(l.text, "\n"))}}}
+		item := &Node{Kind: Item, Children: []*Node{{Kind: Paragraph, Children: p.inlineLines(strings.Split(l.text, "\n"))}}}
 		cur.Children = append(cur.Children, item)
 		i++
 	}
@@ -219,9 +236,10 @@ func isPunct(b byte) bool {
 }
 
 // inline parses a line's inline formatting.
-func inline(s string) []*Node {
+func (p *markdownParser) inline(s string) []*Node {
 	var out []*Node
 	var text strings.Builder
+	nextEmoji := 0
 	flush := func() {
 		if text.Len() > 0 {
 			out = append(out, &Node{Kind: Text, Text: text.String()})
@@ -238,15 +256,10 @@ func inline(s string) []*Node {
 		}
 		// Code spans: their content is literal.
 		if c == '`' {
-			n := run(s, i, '`')
-			if end := strings.Index(s[i+n:], s[i:i+n]); end >= 0 && n < 3 {
+			if code, n := codeSpan(s[i:]); n != 0 {
 				flush()
-				code := s[i+n : i+n+end]
-				if len(code) > 1 && code[0] == ' ' && code[len(code)-1] == ' ' {
-					code = code[1 : len(code)-1]
-				}
 				out = append(out, &Node{Kind: Code, Text: code})
-				i += n + end + n
+				i += n
 				continue
 			}
 		}
@@ -257,7 +270,7 @@ func inline(s string) []*Node {
 				// What a link's label says is its text: an "@name" in it is
 				// not a mention of its own — "[@Kai](https://matrix.to/#/@kai:x)"
 				// is one link, not a link around another.
-				out = append(out, &Node{Kind: Link, Href: href, Children: flattenMentions(inline(label))})
+				out = append(out, &Node{Kind: Link, Href: href, Children: flattenMentions(p.inline(label))})
 				i += n
 				continue
 			}
@@ -282,7 +295,20 @@ func inline(s string) []*Node {
 				continue
 			}
 		}
-		if node, n := emphasis(s, i); node != nil {
+		if c == ':' && i >= nextEmoji {
+			token, url := p.emojiAt(s[i:])
+			// Even an unknown token owns its closing colon. Its text still
+			// goes through ordinary Markdown (including any underscores).
+			nextEmoji = i + len(token)
+			if url != "" {
+				flush()
+				out = append(out, &Node{Kind: Emoji, Text: token, Href: url})
+				p.hasEmoji = true
+				i += len(token)
+				continue
+			}
+		}
+		if node, n := p.emphasis(s, i); node != nil {
 			flush()
 			out = append(out, node)
 			i += n
@@ -293,6 +319,25 @@ func inline(s string) []*Node {
 	}
 	flush()
 	return out
+}
+
+// Matrix allows up to 100 ASCII letters, digits, hyphens or underscores.
+// Also keep '+' for established pack names such as :+1:.
+var emojiShortcodeRE = regexp.MustCompile(`^:[A-Za-z0-9_+\-]{1,100}:`)
+
+func (p *markdownParser) emojiAt(s string) (token, url string) {
+	if p.emojiURL != nil {
+		token = emojiShortcodeRE.FindString(s)
+		if token != "" {
+			// Leave :https://… to the bare-link parser, even if :https:
+			// is a valid shortcode on its own.
+			if strings.HasPrefix(s[len(token):], "//") && autolink(s[1:]) > 0 {
+				return "", ""
+			}
+			url = p.emojiURL(token[1 : len(token)-1])
+		}
+	}
+	return token, url
 }
 
 // flattenMentions turns mention nodes among nodes (and in their children)
@@ -349,12 +394,29 @@ func run(s string, i int, c byte) int {
 	return n
 }
 
+// codeSpan reads a one- or two-backtick span from the start of s.
+func codeSpan(s string) (string, int) {
+	n := run(s, 0, '`')
+	if n == 0 || n >= 3 {
+		return "", 0
+	}
+	end := strings.Index(s[n:], s[:n])
+	if end < 0 {
+		return "", 0
+	}
+	code := s[n : n+end]
+	if len(code) > 1 && code[0] == ' ' && code[len(code)-1] == ' ' {
+		code = code[1 : len(code)-1]
+	}
+	return code, n + end + n
+}
+
 func isWord(b byte) bool {
 	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= utf8.RuneSelf
 }
 
 // emphasis parses a delimited span at s[i:], returning its node and length.
-func emphasis(s string, i int) (*Node, int) {
+func (p *markdownParser) emphasis(s string, i int) (*Node, int) {
 	for _, d := range delims {
 		if !strings.HasPrefix(s[i:], d.s) {
 			continue
@@ -370,11 +432,11 @@ func emphasis(s string, i int) (*Node, int) {
 			}
 			return nil, 0
 		}
-		end := closer(s, open, d.s)
+		end := p.closer(s, open, d.s)
 		if end < 0 {
 			continue // try a shorter delimiter: "**a*" is * then *a*
 		}
-		inner := inline(s[open:end])
+		inner := p.inline(s[open:end])
 		n := &Node{Kind: d.kind, Children: inner}
 		if d.s == "***" {
 			n = &Node{Kind: Bold, Children: []*Node{{Kind: Italic, Children: inner}}}
@@ -387,15 +449,31 @@ func emphasis(s string, i int) (*Node, int) {
 // closer finds the delimiter d closing a span opened before s[from:]:
 // not after a space, skipping escapes and code, and for a single * or _,
 // not part of a longer run (which belongs to a nested span).
-func closer(s string, from int, d string) int {
+func (p *markdownParser) closer(s string, from int, d string) int {
+	nextEmoji := 0
 	for j := from; j < len(s); j++ {
 		switch s[j] {
 		case '\\':
 			j++
 			continue
 		case '`':
-			if end := strings.IndexByte(s[j+1:], '`'); end >= 0 {
+			if p.emojiURL != nil {
+				// Don't close an outer span on an underscore inside code.
+				if _, n := codeSpan(s[j:]); n != 0 {
+					j += n - 1
+				}
+			} else if end := strings.IndexByte(s[j+1:], '`'); end >= 0 {
 				j += end + 1
+			}
+			continue
+		case ':':
+			// A known shortcode is atomic even inside italic or underline.
+			if d[0] == '_' && j >= nextEmoji {
+				token, url := p.emojiAt(s[j:])
+				nextEmoji = j + len(token)
+				if url != "" {
+					j += len(token) - 1
+				}
 			}
 			continue
 		}

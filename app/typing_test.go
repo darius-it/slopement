@@ -136,8 +136,9 @@ func TestRestoringDraftDoesNotAnnounceTyping(t *testing.T) {
 	b.SetStatePath(path)
 	tt := ui.NewTester(b.View, 1100, 800)
 	settle(tt)
+	clickReadIntent(t, tt, "Alex Rivera")
 	if !b.prefs.typing || b.room != id || b.draft(id).Text != "left over from yesterday" {
-		t.Fatal("saved room and draft were not restored")
+		t.Fatal("selecting the room did not show the saved draft")
 	}
 	if len(src.calls) != 0 {
 		t.Fatalf("restoring an untouched draft announced typing: %v", src.calls)

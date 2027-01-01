@@ -1,66 +1,39 @@
 package matrix
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync/atomic"
 	"testing"
-
-	"maunium.net/go/mautrix"
 
 	"slopement/model"
 )
 
-// A message that did not send can be sent again: the failed copy goes, and the
-// message comes back as a new one that sends, here to a server that is back.
+// A message the server refused can be sent again: it goes to the end of the
+// room, as it was written, and is sent once the server takes it.
 func TestRetrySendsAFailedMessageAgain(t *testing.T) {
-	s, _ := testSynced()
-	s.me.ID = "@me:x"
-	down, _ := mautrix.NewClient("http://127.0.0.1:1", "@me:x", "t") // nothing listens
-	s.cli = down
-	r := s.roomOf("!r")
+	q := newQueueTest(t)
+	q.server.refuse("hello there", 1)
+	q.ui(func() { q.s.Send("!r", "hello there", "$quoted") })
+	q.wait("the refusal", func() bool { return len(q.r.events) == 1 && q.r.events[0].Failed })
+	q.ui(func() { q.s.Send("!r", "after it", "") })
+	q.wait("the next one", func() bool { return len(q.r.events) == 2 && !q.r.events[1].Pending })
 
-	s.Send("!r", "hello there", "")
-	waitFor(t, "the failure", func() bool { return len(r.events) == 1 && r.events[0].Failed })
-	failedID := r.events[0].ID
-	waitFor(t, "how to send it again", func() bool { return s.CanRetry("!r", failedID) })
-	if s.CanRetry("!r", "$not-mine") {
-		t.Fatal("something unknown can be retried")
-	}
-
-	var got atomic.Value
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if strings.Contains(req.URL.Path, "/send/m.room.message/") {
-			got.Store(req.URL.Path)
-			_, _ = w.Write([]byte(`{"event_id":"$delivered"}`))
-			return
+	q.ui(func() {
+		failedID := q.r.events[0].ID
+		if !q.s.CanRetry("!r", failedID) || q.s.CanRetry("!r", "$not-mine") {
+			t.Error("what can be retried is not the failed message alone")
 		}
-		http.NotFound(w, req)
-	}))
-	defer srv.Close()
-	up, _ := mautrix.NewClient(srv.URL, "@me:x", "t")
-	s.cli = up // the connection is back
-
-	s.Retry("!r", failedID)
-	if r.indexOf(failedID) >= 0 {
-		t.Fatal("the failed copy is still there")
-	}
-	waitFor(t, "the new send to land", func() bool {
-		return len(r.events) == 1 && r.events[0].ID == "$delivered" && !r.events[0].Pending && !r.events[0].Failed
+		q.s.Retry("!r", failedID)
+		if e := q.r.events[1]; e.Body != "hello there" || !e.Pending || e.Failed || e.Error != "" {
+			t.Errorf("after Try again: %+v", e)
+		}
+		if q.s.CanRetry("!r", failedID) {
+			t.Error("it can be retried twice")
+		}
+		q.s.Retry("!r", failedID) // nothing to do, and nothing breaks
 	})
-	if r.events[0].Body != "hello there" {
-		t.Fatalf("what was sent again: %q", r.events[0].Body)
+	q.wait("it to be sent", func() bool { return !q.r.events[1].Pending })
+	q.server.want(t, "after it", "hello there")
+	if got := q.server.replies["hello there"]; got != "$quoted" {
+		t.Fatalf("sent again as a reply to %q", got)
 	}
-	if got.Load() == nil {
-		t.Fatal("the server was not asked")
-	}
-	if s.CanRetry("!r", failedID) {
-		t.Fatal("it can be retried a second time after it went")
-	}
-	s.Retry("!r", failedID) // nothing to do, and nothing breaks
-	if len(r.events) != 1 {
-		t.Fatalf("a retry of nothing added %d events", len(r.events)-1)
-	}
-	var _ model.Retrier = s
+	var _ model.Retrier = q.s
 }

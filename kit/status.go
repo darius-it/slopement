@@ -28,10 +28,10 @@ const (
 	clearKeep  = -1
 )
 
-// ClearAfter are when a status can clear itself (Slack's and Discord's).
-var ClearAfter = []string{"30 minutes", "1 hour", "4 hours", "Today", "This week", "Don't clear"}
+// ClearAfter are the expiry options for the status shown to its owner.
+var ClearAfter = []string{"30 minutes", "1 hour", "4 hours", "Today", "This week", "Never"}
 
-// ClearTime returns when a status set at now clears, for ClearAfter[i];
+// ClearTime returns when a status set at now expires, for ClearAfter[i];
 // zero for never.
 func ClearTime(i int, now time.Time) time.Time {
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -78,7 +78,7 @@ func (d *StatusDraft) Edit(s Status) {
 // Status returns the draft as a status set at now.
 func (d *StatusDraft) Status(now time.Time) Status {
 	until := ClearTime(d.Clear, now)
-	if d.Clear == clearKeep {
+	if d.Clear == clearKeep && now.Before(d.until) {
 		until = d.until
 	}
 	return Status{Emoji: d.Emoji, Text: d.Text, Until: until}
@@ -109,7 +109,9 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 				ui.Text(c, name).FontSize(SizeBody).FontWeight(WeightSemibold)
 				ui.Row(c).Height(18).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					if hasText(d.Text) {
-						StatusLine(c, d.Status(now), now, true)
+						// Keep the preview and actions in place while editing; an
+						// elapsed deadline is dropped when the draft is saved.
+						StatusLine(c, d.Status(now), now, false)
 					} else {
 						lead := ""
 						if d.Emoji != "" {
@@ -126,7 +128,7 @@ func StatusEditor(c *ui.Context, d *StatusDraft, me AvatarSpec, name string, now
 		input.AutoFocus()
 	}
 	if Compact(c) {
-		Sheet(c, &d.SheetState, "Set a status", form)
+		sheet(c, &d.SheetState, "Set a status", true, form)
 	} else {
 		Dialog(c, &d.Open, "Set a status", 420, form)
 	}
@@ -202,10 +204,21 @@ func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, inline bool) (a 
 			statusExpirySelect(c.Key("status-expiry"), d, now)
 			a.Save = Button(c.Key("save"), Primary, "Save", nil).Disabled(!d.hasStatus()).Clicked() || a.Save
 		})
+		statusExpiryHint(c, d)
 		return a, input
 	}
-	statusExpiryChips(c, d, now)
-	ui.Row(c).Gap(S2).Children(func() {
+	expiry := func() {
+		statusExpiryChips(c, d)
+		statusExpiryHint(c, d)
+	}
+	if Compact(c) {
+		// Let the expiry options scroll rather than pushing the actions
+		// behind the on-screen keyboard.
+		ui.Scroll(c.Key("expiry-options")).MinHeight(0).Shrink(1).Gap(S3).Children(expiry)
+	} else {
+		expiry()
+	}
+	ui.Row(c).Gap(S2).Shrink(0).Children(func() {
 		if Button(c, Ghost, "Clear status", nil).Clicked() {
 			a.Clear = true
 		}
@@ -217,6 +230,12 @@ func StatusFields(c *ui.Context, d *StatusDraft, now time.Time, inline bool) (a 
 	return a, input
 }
 
+func statusExpiryHint(c *ui.Context, d *StatusDraft) {
+	if d.Clear != clearNever {
+		ui.Text(c, "Use Clear status to remove it for others.").FontSize(SizeSmall).TextColor(Of(c).TextMuted)
+	}
+}
+
 func statusExpiryOptions(d *StatusDraft, now time.Time, option func(int, string)) {
 	if !d.until.IsZero() {
 		option(clearKeep, "Keep until "+untilText(d.until, now))
@@ -226,16 +245,22 @@ func statusExpiryOptions(d *StatusDraft, now time.Time, option func(int, string)
 	}
 }
 
-func statusExpiryChips(c *ui.Context, d *StatusDraft, now time.Time) {
+func statusExpiryChips(c *ui.Context, d *StatusDraft) {
 	p := Of(c)
 	ui.Column(c).Gap(S15).Children(func() {
-		ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
+		ui.Text(c, "Hide after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
 		ui.Row(c).Gap(S15).Wrap().Children(func() {
-			statusExpiryOptions(d, now, func(i int, label string) {
+			if !d.until.IsZero() {
+				label := "Keep until " + d.until.Format("2 Jan, 15:04")
+				if Chip(c.Key("keep-deadline"), label, d.Clear == clearKeep).Clicked() {
+					d.Clear = clearKeep
+				}
+			}
+			for i, label := range ClearAfter {
 				if Chip(c.Key("clear:"+label), label, d.Clear == i).Clicked() {
 					d.Clear = i
 				}
-			})
+			}
 		})
 	})
 }
@@ -243,7 +268,7 @@ func statusExpiryChips(c *ui.Context, d *StatusDraft, now time.Time) {
 func statusExpirySelect(c *ui.Context, d *StatusDraft, now time.Time) {
 	p := Of(c)
 	ui.Row(c).Grow(1).MinWidth(0).Gap(S2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Clear after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
+		ui.Text(c, "Hide after").FontSize(SizeSmall).FontWeight(WeightMedium).TextColor(p.TextMuted)
 		sel := ui.SelectBase(c.Key("when"), &d.Clear)
 		sel.Trigger.Height(controlHeight(c)).Grow(1).MinWidth(0).PaddingX(S2).Gap(S2).AlignItems(ui.Center).
 			Radius(RadiusSm).Border(1, p.Border).Label("Status expiry").FocusRing(true)

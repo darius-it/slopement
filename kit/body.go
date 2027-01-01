@@ -34,6 +34,9 @@ type BodyStyle struct {
 	// hide the message's: this puts the message's there, with the editing
 	// items (m.EditItems) below it.
 	Menu func(m *ui.Menu)
+	// LinkAction provides a stable destination key and activation for an
+	// app-owned link, or a nil action for a normal URL.
+	LinkAction func(url string) (key string, action func())
 }
 
 // MessageBody renders a message's formatted tree. key identifies the
@@ -223,13 +226,31 @@ func (b *bodyBuilder) inline(n *format.Node, path string) {
 		if b.s.OnAccent {
 			col = p.LinkOnBubble
 		}
-		link := ui.Link(c, format.Plain(n), n.Href).TextColor(col).Tooltip(n.Href)
+		href := n.Href
+		var target string
+		var action func()
+		if b.s.LinkAction != nil {
+			target, action = b.s.LinkAction(href)
+		}
+		url := href
+		if action != nil {
+			url = ""
+		}
+		// Key by target so an edited link can't retarget an in-flight press.
+		key := [3]string{path, href, target}
+		link := ui.Link(c.Key(key), format.Plain(n), url).TextColor(col).Tooltip(href)
+		if action != nil {
+			link.OnClick(action)
+		}
 		// A right click on the link itself: open it, or copy it. (The
 		// innermost menu wins, so the message's own does not open here.)
-		href := n.Href
 		ContextMenu(c, link, func(m *ui.Menu) {
 			if m.Item("Open link").Icon(MenuIcon(IconLink)).Chosen() {
-				c.Services().OpenURL(href)
+				if action != nil {
+					action()
+				} else {
+					c.Services().OpenURL(href)
+				}
 			}
 			if m.Item("Copy link").Icon(MenuIcon(IconCopy)).Chosen() {
 				c.Services().WriteClipboard(href)

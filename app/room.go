@@ -138,13 +138,13 @@ func (a *App) roomView(c *ui.Context, back bool) {
 		body := func() {
 			rows := a.rows(r.ID)
 			draft := a.draft(r.ID)
-			escapeReserved := a.edit != nil || draft.Editing != "" || draft.Reply != nil || a.find.Open
+			escapeReserved := (a.edit != nil && a.edit.st.Focused(c)) || draft.Editing != "" || draft.Reply != nil || a.find.Open
 			a.rs = a.receiptStateOf(r.ID)
 			ls := a.listState(r.ID)
 			ls.Key = func(i int) any { return rows[i].key }
 			a.jumpStep(r.ID, rows, ls)
 			a.editorStep(r.ID, rows, ls)
-			a.readStep(c, r, rows, ls)
+			a.readLatestStep(c, r, rows, ls, col)
 			a.failStep(r.ID, rows)
 			a.pageStep(r.ID, ls)
 			// The timeline with what floats over it: who is typing and Jump to
@@ -154,22 +154,20 @@ func (a *App) roomView(c *ui.Context, back bool) {
 			ui.Column(c.Key("tlarea:" + r.ID)).Grow(1).Children(func() {
 				// 24 under the last message before the composer, as Meetup's and
 				// Fresha's web chats leave (Mobbin); it scrolls with the messages.
-				ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
-					Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S6, 0).TrackScroll(a.scrollState(r.ID)).
+				padTop, padBottom := timelinePadding(c, kit.S6)
+				list := ui.List(c.Key("tl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.timelineRow(c, r, rows[i], true) }) }).
+					Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0).TrackScroll(a.scrollState(r.ID)).
 					Selectable(). // one selection over the messages built: a drag crosses them
 					Children(func() {
 						if len(rows) == 0 {
 							emptyNote(c, "No messages yet. Say hi!")
 						}
 					})
+				focusPane(c, list, "Timeline")
 				if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) { // the seeking pill takes its place
 					ui.Row(c.Key("jump")).Attach(ui.AnchorBottom, ui.AnchorBottom).Top(-kit.S1).Children(func() {
 						if kit.Button(c, kit.Secondary, "Jump to latest", kit.IconArrowDown).Clicked() {
-							a.endUnreadReview()
-							// The list knows where its end is, rows it has not
-							// measured yet included: aiming the scroll at a far
-							// offset instead overshoots and then snaps back.
-							ls.ScrollToEnd()
+							a.visitLatest(c, r.ID, rows)
 						}
 					})
 				}
@@ -182,12 +180,15 @@ func (a *App) roomView(c *ui.Context, back bool) {
 				a.verifyBanner(c)
 			}
 			a.composer(c, r)
-			// Let the composer, inline editor and overlays handle Escape first.
-			if !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
+			// Escape belongs to the visible picker or suggestion list before
+			// it can jump the timeline, even if the field is not focused.
+			escapeReserved = escapeReserved || a.composerPickerOpen(r.ID) || (!r.ReadOnly && len(draft.Suggest) != 0)
+			// Android offers Escape before KeyBack, even at desktop widths.
+			if !kit.PhoneOS() && !ls.AtEnd() && len(rows) > 0 && !escapeReserved && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if !c.ShortcutRepeated() {
 						a.endUnreadReview()
-						ls.ScrollToEnd()
+						ls.ScrollToEnd() // a generic dismissal key is not read acknowledgement
 					}
 				})
 			}
@@ -238,7 +239,8 @@ func (a *App) verifyBanner(c *ui.Context) {
 		ui.Text(c, "Encrypted messages need this session verified.").FontSize(kit.SizeSmall).
 			TextColor(p.TextMuted).Grow(1)
 		if kit.Button(c, kit.Secondary, "Verify", nil).Clicked() {
-			a.verify.Open, a.verifyStep, a.verifyKey = true, 0, ""
+			a.verifyKey = ""
+			a.openVerification(0)
 		}
 	})
 }
@@ -253,7 +255,7 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			a.pushed = false
 		}
 		if !back && !a.sidebar && kit.IconButton(c, kit.Ghost, kit.IconChevronR, "Show the sidebar").Clicked() {
-			a.sidebar = true
+			a.showSidebar(true)
 		}
 		dm := r.Kind == model.KindDM
 		partner, _ := a.person(r.Partner)
@@ -312,7 +314,8 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			a.joinCall(r)
 		}
 		if !back {
-			if kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+kit.CmdF()+")").KeyShortcuts(ui.Cmd, ui.KeyF).Clicked() {
+			findKeys := a.workflowKey(findShortcut)
+			if findKeys.access(kit.IconButton(c, kit.Ghost, kit.IconSearch, "Find in this chat ("+findKeys.label()+")")).Clicked() {
 				if a.find.Open {
 					a.closeFind()
 				} else {
@@ -324,12 +327,9 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 			if n := len(a.pinnedEvents(r.ID)); n > 0 {
 				pinLabel += " (" + strconv.Itoa(n) + ")"
 			}
-			pinKeys := "Ctrl+P"
-			if ui.Cmd == ui.Super {
-				pinKeys = "⌘P"
-			}
-			if kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys).
-				Label(pinLabel).KeyShortcuts(ui.Cmd, ui.KeyP).AccessSelected(a.panel == panelPins).Clicked() {
+			pinKeys := a.workflowKey(pinsShortcut)
+			if pinKeys.access(kit.IconButton(c, kit.Ghost, kit.IconPin, pinLabel+" — "+pinKeys.label())).
+				Label(pinLabel).AccessSelected(a.panel == panelPins).Clicked() {
 				a.togglePanel(panelPins)
 			}
 			if !dm {
@@ -348,10 +348,9 @@ func (a *App) roomHeader(c *ui.Context, r model.Room, back bool) {
 
 func (a *App) togglePanel(p panel) {
 	if a.panel == p {
-		a.panel = panelNone
-	} else {
-		a.panel = p
+		p = panelNone
 	}
+	a.setRoomPanel(p)
 }
 
 // timelineRow builds one row: a separator, a system line, or a message.
@@ -376,9 +375,10 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow, mainTimeline boo
 	sender, _ := a.person(ev.Sender)
 	me := ev.Sender == a.src.Me().ID
 	m := kit.MessageData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Time: ev.Time.Format("15:04"), TimeFull: fullTime(ev.Time, a.now), First: tr.first,
-		Highlight: ev.Mentions, Flash: ev.ID == a.flash, FlashOut: ev.ID == a.flashOut, Edited: ev.Edited, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID), Undecryptable: ev.Kind == model.EventUndecryptable,
+		Highlight: ev.Mentions, Flash: ev.ID == a.flash, FlashOut: ev.ID == a.flashOut, Edited: ev.Edited, Pending: ev.Pending, Failed: ev.Failed, Error: ev.Error, CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID), Undecryptable: ev.Kind == model.EventUndecryptable,
 		Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo), Reveals: a.reveals, Quick: a.quickReactions(),
-		Avatar: a.avatar(sender, 36), Unverified: sender.Trust == model.TrustWarning, ReadBy: a.readers(ev),
+		LinkAction: a.messageLinkAction,
+		Avatar:     a.avatar(sender, 36), Unverified: sender.Trust == model.TrustWarning, ReadBy: a.readers(ev),
 		Sent: ev.ID == a.rs.sentID && a.rs.sentID != ""}
 	if ev.Thread != nil && a.threadsOn() && !a.inThread {
 		m.Thread = a.threadChipOf(ev.Thread)
@@ -409,6 +409,7 @@ func (a *App) timelineRow(c *ui.Context, r model.Room, tr trow, mainTimeline boo
 	m.Profile, m.ProfileOpen = a.profile(ev.Sender), a.profileMsg == ev.ID
 	if e := a.editing(r.ID, ev); e != nil {
 		m.Editor = func() {
+			a.prepareSuggestions(r.ID, &e.st)
 			if kit.EditBox(c, &e.st) {
 				a.editStep(r.ID, &e.st)
 				c.Invalidate()
@@ -431,11 +432,16 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 		if rt, ok := a.src.(model.Retrier); ok {
 			rt.Retry(room, ev.ID)
 		}
+	case act.Discard: // "Discard" beside it
+		if rt, ok := a.src.(model.Retrier); ok {
+			rt.Discard(room, ev.ID)
+		}
 	case act.React != "":
 		a.react(room, ev.ID, act.React)
 	case act.OpenEmoji:
 		a.reactTo = ev.ID
-		a.picker.Open, a.picker.Tab = true, kit.TabEmoji
+		a.setPickerOpen(true)
+		a.picker.Tab = kit.TabEmoji
 	case act.Reply:
 		d := a.draft(room)
 		if d.Editing != "" {
@@ -451,7 +457,7 @@ func (a *App) messageAct(room string, ev model.Event, media []kit.MediaSpec, act
 	case act.Menu != kit.MsgNone:
 		a.messageChoice(room, ev, act.Menu)
 	case act.OpenMedia >= 0:
-		a.viewerItems, a.viewerAt, a.viewer = media, act.OpenMedia, true
+		a.openMediaViewer(media, act.OpenMedia)
 	case act.JumpTo != "":
 		a.jumpTo(room, act.JumpTo)
 	case act.Download:
@@ -502,16 +508,28 @@ func (a *App) profileActs(person string, act kit.ProfileAction) {
 		a.profileOpen, a.profileSheet.Open = "", false
 		a.openDM(person, func(room string) {
 			if r, ok := a.src.Room(room); ok {
-				a.open(r.ID)
+				a.openRoom(r.ID, openRoomPassively)
 				a.joinCall(r)
 			}
 		})
 	case act.Verify:
 		a.profileOpen, a.profileSheet.Open = "", false
-		a.verify.Open, a.verifyStep = true, 0
+		a.openVerification(0)
 	case act.EditStatus:
 		a.profileOpen, a.profileMsg, a.profileSheet.Open = "", "", false
-		a.statusDraft.Edit(status(a.src.Me().Status))
+		a.openStatusEditor(a.src.Me().Status)
+	}
+}
+
+func (a *App) composerPickerOpen(room string) bool {
+	return a.pick != nil && a.picker.Open && a.pickerRoom == room
+}
+
+func (a *App) setPickerOpen(open bool) {
+	if open && !a.picker.Open && a.pick != nil && a.narrow {
+		a.openCover(&a.picker.Open)
+	} else {
+		a.picker.Open = open
 	}
 }
 
@@ -525,6 +543,15 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		return
 	}
 	st := a.draft(r.ID)
+	if st.Reply != nil && a.replyTo[r.ID] != "" {
+		// Look up the current event so an asynchronous thumbnail can arrive,
+		// and a redaction or changed preview preference can't leave it visible.
+		if q := a.quote(r.ID, a.replyTo[r.ID]); q != nil {
+			st.Reply = q
+		} else {
+			st.Reply.Thumbnail, st.Reply.MediaLabel = nil, ""
+		}
+	}
 	if a.focusRoom == r.ID {
 		a.focusRoom = ""
 		if !kit.Touch(c) { // a phone's keyboard would cover the chat
@@ -536,8 +563,12 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 		place = "Message #" + r.Name
 	}
 	a.typingStep(r.ID, st.Text) // tell the room they are typing
-	st.Suggest = a.suggestions(r.ID, st)
-	st.OnPick = func(it kit.SuggestItem) { a.applySuggestion(r.ID, st, it) }
+	st.PickerOpen = a.composerPickerOpen(r.ID)
+	if e := a.edit; e != nil && e.room == r.ID && e.st.Focused(c) {
+		st.Suggest = nil // the inline edit owns autocomplete while it has focus
+	} else {
+		a.prepareSuggestions(r.ID, st)
+	}
 	a.voiceStep(r, st)
 	var res kit.ComposerResult
 	if kit.Compact(c) {
@@ -545,21 +576,25 @@ func (a *App) composer(c *ui.Context, r model.Room) {
 	} else {
 		res = kit.Composer(c.Key("composer:"+r.ID), st, place, &a.colors)
 	}
+	if st.Reply == nil && st.Editing == "" {
+		delete(a.replyTo, r.ID)
+	}
 	a.composerAct(c, r, st, res)
 }
 
 func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, res kit.ComposerResult) {
 	switch {
 	case res.Emoji && res.Unified:
-		a.picker.Open = !a.picker.Open
+		a.setPickerOpen(!a.picker.Open)
 	case res.GIF:
-		a.picker.Open = !a.picker.Open || a.picker.Tab != kit.TabGIFs
+		a.setPickerOpen(!a.picker.Open || a.picker.Tab != kit.TabGIFs)
 		a.picker.Tab = kit.TabGIFs
 	case res.Emoji:
-		a.picker.Open = !a.picker.Open || a.picker.Tab != kit.TabEmoji
+		a.setPickerOpen(!a.picker.Open || a.picker.Tab != kit.TabEmoji)
 		a.picker.Tab = kit.TabEmoji
 	case res.Poll:
-		a.pollRoom, a.pollSheet.Open = r.ID, true
+		a.pollRoom = r.ID
+		a.openCover(&a.pollSheet.Open)
 	case res.Attach:
 		a.pickFiles(r.ID)
 	case res.Photo:
@@ -568,7 +603,7 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		a.takePhoto(r.ID)
 	}
 	if res.Pick >= 0 && res.Pick < len(st.Suggest) {
-		a.applySuggestion(r.ID, st, st.Suggest[res.Pick])
+		a.applySuggestion(st, st.Suggest[res.Pick], res.PickKey)
 		c.Invalidate() // changed after the build: draw it now, not at the next event
 		return         // taking a suggestion is not sending
 	}
@@ -642,15 +677,14 @@ func (a *App) composerAct(c *ui.Context, r model.Room, st *kit.ComposerState, re
 		return // the words replaced a message; nothing new was sent
 	}
 	if res.Send {
-		reply := a.replyTo[r.ID]
-		if a.sendFiles(r.ID, reply) {
-			reply = "" // the files took the reply; the words follow as their own message
-		}
+		words := ""
 		if hasWords(st.Text) {
-			a.src.Send(r.ID, st.Draft(), reply) // with the mentions chosen as links to their people
+			words = st.Draft() // with the mentions chosen as links to their people
 		}
+		a.sendDraft(r.ID, words, a.replyTo[r.ID])
 		st.Text, st.Reply = "", nil
 		delete(a.replyTo, r.ID)
+		a.visitRoomLatest(r.ID) // to the end, and on reading along from there
 		a.listState(r.ID).ScrollToEnd()
 	}
 }
@@ -707,17 +741,21 @@ func (a *App) phoneRoom(c *ui.Context) {
 		h := kit.PhoneChatHeader(c, kit.ChatHeader{Title: r.Name, Status: sub, Avatar: av, Unread: unread, Muted: r.Muted})
 		switch {
 		case h.Back:
-			a.backToPhoneLists()
+			if !a.inSearchHit() || !a.backFromSearch() {
+				a.backToPhoneLists()
+			}
 		case h.Call:
 			a.joinCall(r)
 		case h.Info:
 			if r.Kind == model.KindDM {
-				a.profileOpen, a.profileSheet.Open = r.Partner, true
+				a.openProfileSheet(r.Partner)
 			} else {
-				a.panel, a.roomInfo.Open = panelInfo, true
+				a.setRoomPanel(panelInfo)
+				a.openCover(&a.roomInfo.Open)
 			}
 		case h.More:
-			a.roomSheet.Open, a.roomSheetID = true, r.ID
+			a.roomSheetID = r.ID
+			a.openCover(&a.roomSheet.Open)
 		}
 		a.pinnedBanner(c, r, true)
 		if a.find.Open && a.find.Room == r.ID {
@@ -738,7 +776,7 @@ func (a *App) phoneRoom(c *ui.Context) {
 		ls := a.listState(r.ID)
 		ls.Key = func(i int) any { return rows[i].key }
 		a.jumpStep(r.ID, rows, ls)
-		a.readStep(c, r, rows, ls)
+		a.readLatestStep(c, r, rows, ls, col)
 		a.failStep(r.ID, rows)
 		a.pageStep(r.ID, ls)
 		// The messages, then who is typing: a bubble of its own under the last
@@ -746,8 +784,9 @@ func (a *App) phoneRoom(c *ui.Context) {
 		// room (the list is held to its end, so the messages move up for it):
 		// floating over the timeline it covered the last message.
 		ui.Column(c.Key("ptlarea:" + r.ID)).Grow(1).MinHeight(0).Children(func() {
+			padTop, padBottom := timelinePadding(c, kit.S4)
 			ui.List(c.Key("ptl:"+r.ID), ls, len(rows), func(i int) { a.safeRow(c, rows[i], func() { a.bubbleRow(c, r, rows, i) }) }).
-				Grow(1).Justify(ui.End).Padding(kit.S2, 0, kit.S4, 0)
+				Grow(1).Justify(ui.End).Padding(padTop, 0, padBottom, 0)
 			if len(r.Typing) > 0 {
 				ui.Column(c.Key("ptyping")).Shrink(0).Padding(0, 0, kit.S2, 0).Children(func() {
 					if r.Kind == model.KindDM {
@@ -762,14 +801,22 @@ func (a *App) phoneRoom(c *ui.Context) {
 			// you back (the seeking pill, when it shows, takes its place).
 			if (!ls.AtEnd() || a.unreadReviewRoom == r.ID) && len(rows) > 0 && !(a.jumpLooking && a.jumpRoom == r.ID) {
 				if kit.JumpToLatest(c, r.Unread, r.Mentions) {
-					a.endUnreadReview()
-					ls.ScrollToEnd() // the list knows where its end is, rows not measured yet too
+					a.visitLatest(c, r.ID, rows)
 				}
 			}
 			a.seekPill(c, r.ID)
 		})
 		a.composer(c, r)
 	})
+}
+
+// Give the last message the space normally set aside for the timeline gutter
+// when the safe viewport has to fit the composer and its accessories too.
+func timelinePadding(c *ui.Context, bottom float32) (float32, float32) {
+	if kit.ShortChat(c) {
+		return kit.S05, kit.S1
+	}
+	return kit.S2, bottom
 }
 
 // typingWho names who is typing, for the bubble's label: "Kai", "Kai and
@@ -819,7 +866,7 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 	last := i == len(rows)-1 || rows[i+1].ev == nil || rows[i+1].first
 	b := kit.BubbleData{ID: ev.ID, Sender: sender.Name, SenderID: sender.ID, Avatar: a.avatar(sender, 0), Out: ev.Sender == me,
 		Time: ev.Time.Format("15:04"), Reactions: a.reactions(ev.Reactions), Reply: a.quote(r.ID, ev.ReplyTo),
-		First: tr.first, Last: last, Direct: r.Kind == model.KindDM, Pending: ev.Pending, Unsent: ev.Pending && a.offline(), Failed: ev.Failed, Error: ev.Error, Edited: ev.Edited, MaxWidth: 300,
+		First: tr.first, Last: last, Direct: r.Kind == model.KindDM, Pending: ev.Pending, Failed: ev.Failed, Error: ev.Error, Edited: ev.Edited, MaxWidth: 300,
 		CanRetry: ev.Failed && a.canRetry(r.ID, ev.ID)}
 	// On the bubble's side, as on desktop: the hollow circle on your last
 	// message while nobody has read it (it says only that the server has it, so
@@ -852,6 +899,8 @@ func (a *App) bubbleRowAs(c *ui.Context, r model.Room, rows []trow, i int, lifte
 	if lifted {
 		b.Plain, b.Menu.Off = true, true
 		b.Profile, b.ProfileOpen = nil, false // only to be seen
+	} else {
+		b.LinkAction = a.messageLinkAction
 	}
 	key := ev.ID
 	if lifted {

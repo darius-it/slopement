@@ -21,6 +21,7 @@ func TestRailAccountStripAndInboxPlacement(t *testing.T) {
 	a.nav = kit.NavRail
 	tt := ui.NewTester(a.View, 800, 300)
 	settle(tt)
+	clickReadIntent(t, tt, "Alex Rivera")
 	button := func(name string) ui.AccessInfo {
 		t.Helper()
 		item, ok := tt.AccessByRole(ui.RoleButton, name)

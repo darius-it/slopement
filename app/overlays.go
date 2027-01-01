@@ -63,6 +63,7 @@ func (a *App) overlays(c *ui.Context) {
 		}
 	}
 
+	a.deleteDialog(c)
 	a.removeAccountDialog(c)
 	a.roomsOverlays(c)
 	kit.MediaViewer(c, &a.viewer, a.viewerItems, &a.viewerAt)
@@ -77,6 +78,43 @@ func (a *App) overlays(c *ui.Context) {
 	a.forwardDialogView(c)
 	a.shareDialogView(c)
 	a.phoneSheets(c)
+}
+
+func (a *App) confirmLeaveRoom(room string) {
+	a.leaving = room
+	a.openCover(&a.leave.Open)
+}
+
+func (a *App) openProfileSheet(person string) {
+	a.profileOpen = person
+	a.openCover(&a.profileSheet.Open)
+}
+
+func (a *App) openMediaViewer(items []kit.MediaSpec, index int) {
+	a.viewerItems, a.viewerAt = items, index
+	a.openCover(&a.viewer)
+}
+
+func (a *App) openStatusEditor(st model.Status) {
+	a.cancelPendingRoomVisits()
+	// Start a fresh draft for a locally hidden status. The source retains the
+	// public status until the user explicitly saves a replacement or clears it.
+	if !st.Set(a.now) {
+		st = model.Status{}
+	}
+	a.statusDraft.Edit(status(st))
+}
+
+func (a *App) openVerification(step int) {
+	a.verifyStep = step
+	a.openCover(&a.verify.Open)
+}
+
+func (a *App) toggleSwitcher() {
+	if !a.switcher.Open {
+		a.cancelPendingRoomVisits()
+	}
+	a.switcher.Toggle()
 }
 
 // leaveRoom leaves a room: it goes from the lists at once, and a community
@@ -106,7 +144,7 @@ func (a *App) switcherOverlay(c *ui.Context) {
 	}
 	var items []kit.SwitcherItem
 	for _, r := range a.roomList() {
-		it := kit.SwitcherItem{ID: r.ID, Name: r.Name, Unread: r.Unread, Mention: r.Mentions, Recent: rank(r.ID),
+		it := kit.SwitcherItem{ID: r.ID, Name: r.Name, Unread: r.Unread, Unseen: r.Unseen && !r.Muted, Mention: r.Mentions, Recent: rank(r.ID),
 			Avatar: kit.AvatarSpec{Name: r.Name, ID: r.ID, Colors: &a.colors}}
 		switch r.Kind {
 		case model.KindDM:
@@ -124,19 +162,17 @@ func (a *App) switcherOverlay(c *ui.Context) {
 		items = append(items, kit.SwitcherItem{ID: cm.ID, Name: cm.Name, Kind: kit.KindSpace, Recent: 200,
 			Avatar: kit.AvatarSpec{Name: cm.Name, ID: cm.ID, Square: true}})
 	}
-	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors)
+	chosen, searchMsgs := kit.Switcher(c, &a.switcher, items, &a.colors, func(panel ui.Element) bool {
+		return a.workflowKey(switcherShortcut).closes(c, panel)
+	})
 	switch {
 	case chosen != nil && chosen.Kind == kit.KindSpace:
-		a.community, a.tab, a.view, a.phoneTab = chosen.ID, 1, viewRoom, 1
+		a.chooseScope(chosen.ID)
+		a.tab, a.view, a.phoneTab = 1, viewRoom, 1
 	case chosen != nil:
-		a.open(chosen.ID)
 		if r, ok := a.src.Room(chosen.ID); ok {
-			a.community = r.Community
-			if r.Community != "" {
-				a.tab = 1
-			} else {
-				a.tab = 0
-			}
+			a.chooseRoomScope(r.Community)
+			a.open(chosen.ID)
 		}
 	case searchMsgs:
 		a.openSearch(a.switcher.Query) // what was typed is what is searched
@@ -158,10 +194,10 @@ func (a *App) verifyDialog(c *ui.Context) {
 	// entry), never nagging.
 	if st.Needed && !a.verifyAsked {
 		a.verifyAsked = true
-		a.verify.Open = true
+		a.openCover(&a.verify.Open)
 	}
 	if st.Phase == model.VerifyAsked && !a.verify.Open {
-		a.verify.Open = true
+		a.openCover(&a.verify.Open)
 	}
 	if !a.verify.Open {
 		return
@@ -264,7 +300,7 @@ func sasOf(emoji []model.SASEmoji) []kit.SASEmoji {
 // side panel has no room there. The panel that is set opens it (a thread chip,
 // the room sheet's Pinned messages); closing the sheet clears the panel.
 func (a *App) panelSheetView(c *ui.Context, r model.Room) {
-	want := a.panel == panelPins || a.panel == panelThread
+	want := compactPanelSheet(a.panel)
 	if want && a.panelShown != a.panel {
 		a.panelSheet.Open, a.panelShown = true, a.panel
 	}
@@ -304,6 +340,9 @@ func (a *App) phoneSheets(c *ui.Context) {
 					a.roomSheet.Open = false
 				}
 			}
+			if st.Unread {
+				row(kit.IconCheck, "Mark as read", kit.RoomAction{MarkRead: true})
+			}
 			fav := "Favourite"
 			if st.Favourite {
 				fav = "Remove from favourites"
@@ -317,7 +356,7 @@ func (a *App) phoneSheets(c *ui.Context) {
 					}
 				}
 				if kit.ChoiceRow(c, kit.IconPin, "Pinned messages", "").Clicked() {
-					a.panel = panelPins
+					a.setRoomPanel(panelPins)
 					a.roomSheet.Open = false
 				}
 			}

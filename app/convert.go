@@ -225,7 +225,7 @@ func isChannel(r model.Room) bool {
 // status; other rooms have a square avatar.
 func (a *App) row(r model.Room) kit.RoomRowData {
 	d := kit.RoomRowData{ID: r.ID, Name: r.Name, Preview: r.Preview, Time: timeLabel(r.LastActivity, a.now),
-		Unread: r.Unread, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
+		Unread: r.Unread, Unseen: r.Unseen, Mention: r.Mentions, Muted: r.Muted, Fav: r.Favourite, Call: r.Call, Encrypted: r.Encrypted,
 		LocalUnread: a.hasMessageUnread(r.ID),
 		Avatar:      kit.AvatarSpec{Name: r.Name, ID: r.ID, Square: r.Kind != model.KindDM, Colors: &a.colors}, Channel: isChannel(r)}
 	avatarURL := r.Avatar
@@ -254,7 +254,7 @@ func (a *App) row(r model.Room) kit.RoomRowData {
 func (a *App) menuState(r model.Room) kit.RoomMenuState {
 	_, canRename := a.src.(model.PrivateRoomNames)
 	return kit.RoomMenuState{Muted: r.Muted, MutedUntil: r.MutedUntil, Favourite: r.Favourite, LowPrio: r.LowPriority,
-		Unread: r.Unread > 0 || r.Mentions > 0, Level: int(r.Notify), CanRename: canRename}
+		Unread: r.HasUnread(), Level: int(r.Notify), CanRename: canRename}
 }
 
 // pollData is a poll as the kit's card shows it.
@@ -378,6 +378,7 @@ func (a *App) content(ev model.Event) (doc *format.Node, media []kit.MediaSpec, 
 			Progress: uploadProgress(ev), Label: m.Name, Spoiler: m.Spoiler}
 		saved := m
 		spec.Save = func() { a.saveMedia(saved) }
+		spec.Copy = a.pictureCopier(m)
 		if m.Kind == model.MediaVideo || m.Kind == model.MediaGIF && strings.HasPrefix(m.Mime, "video/") {
 			a.videoTile(&spec, m)
 			media = append(media, spec)
@@ -509,7 +510,10 @@ func (a *App) quote(room, id string) *kit.Quote {
 	for _, ev := range a.src.Timeline(room) {
 		if ev.ID == id {
 			p, _ := a.person(ev.Sender)
-			return &kit.Quote{Sender: p.Name, SenderID: p.ID, Body: format.Plain(a.doc(ev)), ID: id, Avatar: a.avatar(p, 16)}
+			doc := a.doc(ev)
+			q := &kit.Quote{Sender: p.Name, SenderID: p.ID, Body: format.Plain(doc), ID: id, Avatar: a.avatar(p, 16)}
+			a.quotePicture(q, ev, doc)
+			return q
 		}
 	}
 	return nil

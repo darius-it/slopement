@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"strconv"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -63,19 +65,75 @@ func (s *Source) LoadMediaBounded(m model.Media, limit int64, done func([]byte, 
 			return
 		}
 		if m.Secret != "" {
-			var info event.EncryptedFileInfo
-			if err := json.Unmarshal([]byte(m.Secret), &info); err != nil {
-				done(nil, fmt.Errorf("attachment key: %w", err))
-				return
-			}
-			if err := info.DecryptInPlace(data); err != nil {
-				done(nil, fmt.Errorf("decrypting: %w", err))
+			if err := decryptMedia(data, m.Secret); err != nil {
+				done(nil, err)
 				return
 			}
 		}
 		done(data, nil)
 	}()
 }
+
+func decryptMedia(data []byte, secret string) error {
+	var info event.EncryptedFileInfo
+	if err := json.Unmarshal([]byte(secret), &info); err != nil {
+		return fmt.Errorf("attachment key: %w", err)
+	}
+	if err := info.DecryptInPlace(data); err != nil {
+		return fmt.Errorf("decrypting: %w", err)
+	}
+	return nil
+}
+
+func (s *Source) LoadReplyThumbnail(m model.Media, limit int64, done func([]byte, error)) {
+	cli := s.cli
+	if cli == nil {
+		done(nil, errNotConnected)
+		return
+	}
+	uri, err := id.ParseContentURI(m.URL)
+	if err != nil || !uri.IsValid() || limit <= 0 || m.Spoiler ||
+		(m.Secret == "" && m.Square <= 0) || (m.Secret != "" && m.Size > limit) {
+		done(nil, model.ErrReplyThumbnailUnavailable)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var url string
+		if m.Secret == "" {
+			side := strconv.Itoa(m.Square)
+			url = cli.BuildURLWithQuery(mautrix.ClientURLPath{"v1", "media", "thumbnail", uri.Homeserver, uri.FileID},
+				map[string]string{"width": side, "height": side, "method": "crop", "animated": "false"})
+		} else {
+			// The homeserver cannot resize ciphertext; allow only a bounded
+			// read of this MXC and decrypt it off the UI thread.
+			url = cli.BuildClientURL("v1", "media", "download", uri.Homeserver, uri.FileID)
+		}
+		data, err := homeserverMediaRequest(ctx, cli, mautrix.FullRequest{
+			URL: url, ResponseSizeLimit: limit, MaxAttempts: 1,
+		}, false)
+		if err != nil {
+			var httpErr mautrix.HTTPError
+			if errors.Is(err, mautrix.ErrResponseTooLong) || errors.Is(err, mautrix.ErrBodyReadReachedLimit) ||
+				(errors.As(err, &httpErr) && httpErr.Response != nil &&
+					httpErr.Response.StatusCode >= 300 && httpErr.Response.StatusCode < 500 &&
+					!httpErr.IsStatus(http.StatusUnauthorized) && !httpErr.IsStatus(http.StatusRequestTimeout) &&
+					!httpErr.IsStatus(http.StatusTooManyRequests)) {
+				err = model.ErrReplyThumbnailUnavailable
+			}
+			done(nil, err)
+			return
+		}
+		if m.Secret != "" && decryptMedia(data, m.Secret) != nil {
+			done(nil, model.ErrReplyThumbnailUnavailable)
+			return
+		}
+		done(data, nil)
+	}()
+}
+
+var _ model.ReplyThumbnailLoader = (*Source)(nil)
 
 // NotificationThumbnail never falls back to downloading the original: a
 // slow or missing avatar should not hold up a notification.

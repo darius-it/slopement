@@ -11,8 +11,6 @@ import (
 
 const phoneInboxTab = 4
 
-const unreadInboxKey = ui.KeyI
-
 // Desktop state stays separate from the compact tab's selection and scroll.
 type unreadInboxPopupState struct {
 	open     bool
@@ -21,28 +19,28 @@ type unreadInboxPopupState struct {
 	composer string // restore focus to this room on dismissal, if unchanged
 }
 
-func unreadInboxKeys() string {
-	if ui.Cmd == ui.Super {
-		return "⌘I"
-	}
-	return "Ctrl+I"
+func (a *App) unreadInboxHint() string {
+	return "Open unread inbox (" + a.workflowKey(inboxShortcut).label() + ")"
 }
-
-func unreadInboxHint() string { return "Open unread inbox (" + unreadInboxKeys() + ")" }
 
 func (a *App) openUnreadInbox(c *ui.Context) {
 	if a.narrow {
+		if a.phoneTab != phoneInboxTab {
+			a.phoneRoomStop = phoneRoomStop{}
+		}
 		a.openCompactInbox()
 		return
 	}
 	a.switcher.Open = false
-	a.unreadPopup = unreadInboxPopupState{open: true, selected: -1}
+	a.unreadPopup = unreadInboxPopupState{selected: -1}
+	a.openCover(&a.unreadPopup.open)
 	if a.view == viewRoom && a.room != "" && a.draft(a.room).Focused(c) {
 		a.unreadPopup.composer = a.room
 	}
 }
 
 func (a *App) openCompactInbox() {
+	a.cancelPendingRoomVisits()
 	a.stopTyping(a.room)
 	a.view, a.pushed, a.phoneTab = viewUnreadInbox, false, phoneInboxTab
 }
@@ -52,7 +50,7 @@ func (a *App) inboxCount() tabCount {
 	chats, rooms := a.tabCounts()
 	return tabCount{
 		unread: chats.unread + rooms.unread, mentions: chats.mentions + rooms.mentions,
-		marked: chats.marked || rooms.marked,
+		marked: chats.marked || rooms.marked, unseen: chats.unseen || rooms.unseen,
 	}
 }
 
@@ -60,14 +58,15 @@ func (a *App) inboxButton(c *ui.Context) {
 	count := a.inboxCount()
 	label := "Open unread inbox"
 	if !a.narrow {
-		label = unreadInboxHint()
+		label = a.unreadInboxHint()
 	}
 	b := kit.IconButton(c.Key("unread-inbox"), kit.Ghost, kit.IconInbox, label).
 		Label("Open unread inbox").Description(count.markerDescription())
 	if !a.narrow {
-		b.KeyShortcuts(ui.Cmd, unreadInboxKey)
+		a.workflowKey(inboxShortcut).access(b)
+		inboxAlias.access(b)
 	}
-	if count.unread > 0 || count.mentions > 0 || count.marked {
+	if count.any() {
 		b.Children(func() {
 			ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(kit.S1).Left(-kit.S1).PassThrough().Children(func() {
 				kit.Dot(c, count.mentions > 0)
@@ -104,7 +103,7 @@ func (a *App) unreadInboxLines() []unreadInboxLine {
 		if priority != nil && (r.Kind == model.KindDM || priority[r.ID]) {
 			dest = &first
 		}
-		if !r.Muted && (r.Unread > 0 || r.Mentions > 0) {
+		if !r.Muted && r.HasUnread() {
 			*dest = append(*dest, unreadInboxLine{room: r})
 		}
 		if a.hasMessageUnread(r.ID) {
@@ -140,8 +139,8 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 	}
 	p := kit.Of(c)
 	_, h := c.Size()
-	ui.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
-		if !st.open || panel.OverlayShortcut(ui.Cmd, unreadInboxKey) || panel.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyO) {
+	kit.DialogBase(c.Key("unread-inbox-popup"), &st.open, func(backdrop, panel ui.Element) {
+		if !st.open || a.workflowKey(inboxShortcut).closes(c, panel) || inboxAlias.closes(c, panel) {
 			st.open = false
 			return
 		}
@@ -153,7 +152,7 @@ func (a *App) unreadInboxPopup(c *ui.Context) {
 		ui.Row(c).Height(header).Shrink(0).PaddingX(kit.S4).Gap(kit.S3).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, kit.IconInbox).Size(18, 18).TextColor(p.TextMuted)
 			ui.Text(c, "Unread chats and rooms").Grow(1).FontSize(kit.SizeLabel).FontWeight(kit.WeightSemibold).TextColor(p.Text)
-			kit.Kbd(c, unreadInboxKeys())
+			kit.Kbd(c, a.workflowKey(inboxShortcut).label())
 			if kit.IconButton(c, kit.Ghost, kit.IconX, "Close unread inbox").Clicked() {
 				st.open = false
 			}
@@ -241,7 +240,7 @@ func (a *App) unreadInboxRow(c *ui.Context, entry unreadInboxLine, row ui.ListRo
 	d.LocalUnread = entry.marker
 	cm, inCommunity := a.communityOf(r.Community)
 	if entry.marker {
-		d.Unread, d.Mention, d.Typing = 0, 0, ""
+		d.Unread, d.Unseen, d.Mention, d.Typing = 0, false, 0, ""
 		d.Preview = "Unread marker on this device"
 	}
 	if inCommunity {
@@ -258,8 +257,8 @@ func (a *App) unreadInboxRow(c *ui.Context, entry unreadInboxLine, row ui.ListRo
 	roomMenu := func(m *ui.Menu) {
 		act := kit.RoomMenu(m, a.menuState(r), a.now)
 		if act.Settings && popup {
-			a.openInboxRoom(r.ID, openRoomNormally)
-			a.panel = panelInfo
+			a.openInboxRoom(r.ID, openRoomPassively)
+			a.setRoomPanel(panelInfo)
 		} else {
 			a.roomAction(r.ID, act)
 		}
@@ -300,8 +299,6 @@ func (a *App) activateInboxLine(entry unreadInboxLine) {
 	mode := openRoomNormally
 	if entry.marker {
 		mode = openRoomAtMarker
-	} else if a.unreadReviewRoom == id || a.markerPositioned[id] || a.unreadLatest.room == id {
-		mode = openRoomLatestAfterMarker
 	}
 	if a.openInboxRoom(id, mode) && entry.marker {
 		a.jumpToMessageUnread(id)
@@ -314,10 +311,7 @@ func (a *App) openInboxRoom(id string, mode roomOpenMode) bool {
 		return false
 	}
 	if !a.narrow {
-		a.community, a.tab = r.Community, 0
-		if r.Community != "" {
-			a.tab = 1
-		}
+		a.chooseRoomScope(r.Community)
 	}
 	a.openRoom(id, mode)
 	return true

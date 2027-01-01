@@ -54,7 +54,7 @@ func (a *App) openRoomEdit(room string) {
 	d := &a.re
 	d.Room, d.Space, d.Name, d.Topic = room, isSpace, r.Name, r.Topic
 	d.Perms, d.Loaded, d.Busy, d.Err = model.RoomPerms{}, false, false, ""
-	d.Sheet.Open = true
+	a.openCover(&d.Sheet.Open)
 	ed.RoomPermissions(room, func(p model.RoomPerms) { d.Perms, d.Loaded = p, true })
 }
 
@@ -84,7 +84,7 @@ func (a *App) roomEditView(c *ui.Context) {
 						a.pickPicture("Choose a picture", func(f model.File) {
 							d.Err = ""
 							ed.SetRoomAvatar(d.Room, f, func(err string) { d.Err = err })
-						})
+						}, nil)
 					}
 				} else {
 					kit.Avatar(c, av)

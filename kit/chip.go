@@ -22,11 +22,15 @@ func Chip(c *ui.Context, label string, selected bool) ui.Element {
 	case b.Hovered():
 		bg, fg = p.Hover, p.Text
 	}
+	var minW float32
 	h := float32(26)
 	if Touch(c) {
-		h = 34
+		// Content zoom shrinks the painted and clickable bounds together.
+		// Keep the physical touch target even on the Small setting.
+		h = TouchTarget / min(1, c.Zoom())
+		minW = h
 	}
-	b.Height(h).PaddingX(S2 + 2).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+	b.Height(h).MinWidth(minW).PaddingX(S2 + 2).Radius(RadiusFull).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		Background(b.AnimateColor("bg", bg, Color)).
 		Label(label).AccessSelected(selected)
 	b.Children(func() {

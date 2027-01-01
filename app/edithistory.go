@@ -20,8 +20,9 @@ func (a *App) openEditHistory(room, event string) {
 	if !ok {
 		return
 	}
-	d := &editHistory{sheet: kit.SheetState{Open: true}, loading: true}
+	d := &editHistory{loading: true}
 	a.editHistory = d
+	a.openCover(&d.sheet.Open)
 	src.MessageEdits(room, event, func(versions []model.MessageVersion, note string) {
 		if a.editHistory == d && d.sheet.Open {
 			d.versions, d.note, d.loading = versions, note, false

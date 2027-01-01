@@ -166,7 +166,7 @@ func (a *App) peekRooms(ids []string) []model.Room {
 			return 0
 		case r.Mentions > 0:
 			return 3
-		case r.Unread > 0 || a.hasMessageUnread(r.ID):
+		case r.HasUnread() || a.hasMessageUnread(r.ID):
 			return 2
 		}
 		return 1

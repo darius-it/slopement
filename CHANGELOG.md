@@ -8,6 +8,41 @@ would notice; when you tag a release, rename that heading to the tag
 
 ## Unreleased
 
+### Added
+- On desktop, use Vim-style shortcuts to move between the chat list, timeline and message field, or visit unread chats. See Help → Keyboard Shortcuts for the active bindings, and Settings → Keyboard shortcuts to change or reset them.
+- Rebind Quick Switcher, Unread Inbox, People, Search, Find, Pins and Settings for each account on this device. The shortcut reference also lists fixed alternatives and editing keys.
+- Copy a picture from the full-size viewer: the Copy image button, or a right-click on the picture. Right-clicking a picture in the chat already offered it.
+
+### Changed
+- A picture sent with words is one message now, with the words above the picture on desktop and phone. You can edit the words afterwards. With several files, or one that is not a picture, the words go first and the files follow in the order you chose them.
+- Messages, files, stickers and polls you send go out one after another, in the order you sent them. Without a connection they wait, and go out by themselves when it is back, without being sent twice. Keep the app open until then: what is still waiting when you quit is not kept.
+- A message the server refused can be discarded as well as sent again, and does not hold up the ones after it.
+- Deleting a message can include a reason. Saving an edit with no text left asks whether to delete the message; Cancel takes you back to the edit.
+- Replies show a small still of the quoted image, GIF, or already loaded link preview, in the timeline and while composing. The quote keeps the sender's caption and stays readable when no thumbnail is available.
+
+### Fixed
+- Pasting a picture no longer waits for the clipboard while the window is being drawn, a likely cause of crashes on Linux. The picture goes to the chat you pasted it in, and your draft stays.
+- Chats with new messages always show it. Rooms set to mentions only, and accounts with notifications turned off, looked read even when they weren't: they now get a dot and a bold name in every list, the unread Inbox and the Unread filter, until you read them here or on another device. Muted chats stay quiet.
+- Messages that arrive while you are reading a chat, with the window focused and the chat at its end, are marked read as they come. Scrolling back, leaving the window or opening something over the chat stops that.
+- Start on Chats without opening the last room. Drafts and unread badges are preserved. Selecting a chat or choosing Jump to latest acknowledges the latest messages only if the visit isn't interrupted. Switching communities cancels the pending receipt; opening Room info beside the same visible chat does not. Returning to the window, going Back or Forward, and visiting an older message don't mark the room read. On phones, More → Mark as read explicitly clears the room's unread badge.
+- Clicking a desktop message notification opens that message, including thread replies, without marking newer messages as read. If you open a dialog before the message is ready, the dialog takes priority. Older notifications that don't identify an account no longer open a chat.
+- Matrix message links clicked in a chat open the exact message in a room you've joined, without marking newer messages as read.
+- Search guidance and result times are easier to read, and filter chips have larger touch targets on phones.
+- Reader avatars follow each person's latest position, including their own replies, instead of sticking to an earlier message.
+- Complete emoji shortcodes even next to a word, such as `text:smile:`. Enter inserts just the emoji; Tab adds a space if one isn't already there. Escape closes the topmost emoji picker or suggestion list without losing your draft or jumping to the latest message.
+- Emoji suggestions also work when editing a sent message, without covering Save or Cancel. Enter accepts the suggestion before saving the edit. If two packs share a shortcode, the suggestion shows the emoji that will be sent. Tab leaves web addresses intact when the cursor is just after `http:` or `https:`.
+- Custom emoji with long or underscore-delimited shortcodes now show as images in sent and edited messages.
+- Wide pictures show in full in the chat, with an Open image action to view them larger.
+- The Rail profile popup closes when you move keyboard focus elsewhere, but stays open while you use its controls, submenus or picture chooser.
+- Send, cancel, and attachment removal stay reachable in short chats when the keyboard opens. Attachments scroll in one row, and removing a file while editing no longer removes a different file from your draft.
+- Quick Switcher closes on the first Escape, shortcut, or click outside it, even when a tooltip is under the pointer.
+- Delayed updates no longer replace a custom status you just saved or text confirmed after a clear. Signing in on another device no longer republishes a status you already cleared. If a save loses its reply, the app checks what the server kept.
+- If a later status edit and the server check both fail, the app keeps the last confirmed status. After this session confirms a clear, it shows new status text without assuming a deadline set on another device.
+- Expired custom statuses are hidden on your device. Use Clear to remove the public status: automatic clearing could overwrite another device's newer status.
+- A new custom status no longer disappears because it inherited the previous status's expired timer.
+- Editing only a private nickname or note keeps the other field already saved on another device. Temporary connection or sign-in hiccups before sending no longer discard the edit, and an invalid server reply cannot replace your saved notes.
+- Search and Find keep your place if a refresh fails. Going back from a result restores the search, then the chat or list you came from, without marking newer messages read. Unsent replies stay with their original thread.
+
 ## v0.4.1-alpha.1
 
 ### Changed

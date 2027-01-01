@@ -52,8 +52,11 @@ func TestQuickReactionsPreferTheMostUsedEmoji(t *testing.T) {
 
 func TestQuickReactionsKeepLegacyRecentsAsTies(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	config := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config, err := os.UserConfigDir() // under HOME on a Mac
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(config, "slopement")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

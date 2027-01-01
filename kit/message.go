@@ -23,6 +23,9 @@ type Quote struct {
 	Sender, SenderID, Body string
 	// Avatar is the sender's picture, shown small beside their name.
 	Avatar AvatarSpec
+	// Thumbnail is a still, never an independently playable or clickable tile.
+	Thumbnail  ui.ImageSource
+	MediaLabel string
 	// ID is the event replied to: pressing the quote asks to go there
 	// (MessageAction.JumpTo).
 	ID string
@@ -55,10 +58,7 @@ type MessageData struct {
 	// Pending is set while it is being sent: it shows as any sent message
 	// does — only a failure (Failed, with its Error) is marked.
 	Pending bool
-	// Unsent: still sending while there is no connection. Its words are red, as
-	// a failed message's, until it is delivered (then it is drawn as any other).
-	Unsent bool
-	Failed bool
+	Failed  bool
 	// CanRetry says a failed message can be sent again ("Try again" shows).
 	CanRetry bool
 	Error    string
@@ -77,7 +77,8 @@ type MessageData struct {
 	ImageW, ImageH float32
 	// Doc is the formatted body (package format); when set it is shown
 	// in place of Body.
-	Doc *format.Node
+	Doc        *format.Node
+	LinkAction func(url string) (key string, action func())
 	// Media, File and Embed are attachments and a link's preview.
 	Media []MediaSpec
 	File  *FileSpec
@@ -115,7 +116,9 @@ type MessageAction struct {
 	// a phone's menu, which draws the message again where it is.
 	At ui.Rect
 	// Retry: "Try again" on a message that was not sent was pressed.
-	Retry     bool
+	Retry bool
+	// Discard: such a message was given up.
+	Discard   bool
 	React     string // a reaction key toggled
 	OpenEmoji bool   // the reaction picker asked for
 	Reply     bool
@@ -366,7 +369,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 				})
 			default:
 				fg := p.Text
-				if m.Failed || m.Unsent {
+				if m.Failed {
 					fg = p.Danger
 				}
 				// A right click on the words: the message's menu, with Copy and
@@ -384,7 +387,7 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 				body := func() {
 					if m.Doc != nil {
 						// Selected with the rest of the timeline (the list is Selectable).
-						MessageBody(c, m.ID, m.Doc, m.Reveals, BodyStyle{Color: fg, Shared: true, Menu: textMenu})
+						MessageBody(c, m.ID, m.Doc, m.Reveals, BodyStyle{Color: fg, Shared: true, Menu: textMenu, LinkAction: m.LinkAction})
 					} else if m.Body != "" {
 						ContextMenu(c, ui.RichText(c, ui.Span{Text: m.Body, Color: fg}).FontSize(SizeBody).LineHeight(1.45), textMenu)
 					}
@@ -410,8 +413,8 @@ func Message(c *ui.Context, m MessageData, colors *UserColors) (a MessageAction)
 					}
 					ui.Row(c.Key("notsent:" + m.ID)).Gap(S2).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, why).FontSize(SizeCaption).TextColor(p.Danger)
-						if m.CanRetry && Button(c.Key("retry:"+m.ID), Ghost, "Try again", IconRetry).Clicked() {
-							a.Retry = true
+						if m.CanRetry {
+							failedButtons(c, m.ID, &a)
 						}
 					})
 				}
@@ -583,6 +586,7 @@ func ReplyQuote(c *ui.Context, q *Quote, colors *UserColors) ui.Element {
 	}
 	b.Children(func() {
 		ui.Box(c).Width(3).Radius(1.5).Background(sender).Shrink(0)
+		quoteThumbnail(c, q)
 		ui.Column(c).Gap(S05).MinWidth(0).Shrink(1).Children(func() {
 			ui.Row(c).Gap(S15).AlignItems(ui.Center).Children(func() {
 				quoteAvatar(c, q, 16, colors)
@@ -592,6 +596,23 @@ func ReplyQuote(c *ui.Context, q *Quote, colors *UserColors) ui.Element {
 		})
 	})
 	return b
+}
+
+func quoteThumbnail(c *ui.Context, q *Quote) {
+	if q.MediaLabel == "" {
+		return
+	}
+	const side = S4 * 2
+	if q.Thumbnail != nil {
+		ui.Image(c, q.Thumbnail).Size(side, side).Fit(ui.Cover).Radius(RadiusSm).
+			AlignSelf(ui.Center).Shrink(0).Label("Quoted " + q.MediaLabel)
+		return
+	}
+	p := Of(c)
+	ui.Box(c).Size(side, side).Radius(RadiusSm).Background(p.BgInset).
+		AlignSelf(ui.Center).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Icon(c, IconImage).Size(S4, S4).TextColor(p.TextMuted)
+	})
 }
 
 // quoteAvatar is the small picture of who a reply quotes, by their name:

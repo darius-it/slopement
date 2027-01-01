@@ -2,6 +2,25 @@ package app
 
 import "slices"
 
+// chooseScope records a list change at the action boundary, even for a delayed
+// completion. scopeSync may not update the selected room until the next build.
+// A route that also opens a room sets its scope before requesting a new visit.
+func (a *App) chooseScope(community string) {
+	if a.community != community {
+		a.cancelPendingRoomVisits()
+		a.community = community
+	}
+}
+
+// chooseRoomScope also selects the corresponding desktop list tab.
+func (a *App) chooseRoomScope(community string) {
+	a.chooseScope(community)
+	a.tab = 0
+	if community != "" {
+		a.tab = 1
+	}
+}
+
 // Each list — Chats, and every community — remembers the room last open in it.
 // Going back to a list brings that room back (and the keyboard to its
 // composer); with none, the desktop shows an empty "Select a chat" pane and
@@ -44,9 +63,6 @@ func (a *App) scopeSync() {
 	if a.view == viewUnreadInbox {
 		return // Back to Inbox must not reopen the last room of that space.
 	}
-	if a.restoreRoom != "" || a.restoreCommunity != "" { // the last run's place is still being put back
-		return
-	}
 	if a.room != "" && a.inScope(a.room, a.scope) { // e.g. a room chosen in the switcher
 		return
 	}
@@ -55,7 +71,7 @@ func (a *App) scopeSync() {
 		return
 	}
 	if last := a.scopeRooms[a.scope]; a.prefs.jumpLast && a.inScope(last, a.scope) {
-		a.open(last) // focus included
+		a.openRoom(last, openRoomPassively) // focus included, not a read acknowledgement
 		return
 	}
 	a.stopTyping(a.room)

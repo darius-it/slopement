@@ -3,9 +3,11 @@ package app
 import (
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,6 +80,7 @@ func (a *App) pickFiles(room string) {
 	if a.win == nil {
 		return // no window (tests)
 	}
+	a.cancelPendingRoomVisits()
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "Send files", ButtonLabel: "Add", Multiple: true})
@@ -131,16 +134,23 @@ func (a *App) addPaths(room string, paths []string) {
 	}()
 }
 
+// waitingFile binds upload bytes to a chip even while the original draft's
+// chips are hidden during a message edit.
+type waitingFile struct {
+	id int
+	model.File
+}
+
 // addFile puts a file in the room's composer, to go with the next message.
 func (a *App) addFile(room string, f model.File) {
 	if why := a.tooLarge(f.Name, int64(len(f.Data))); why != "" {
 		a.toast = why // pasted or dropped: turned away here, not after an upload
 		return
 	}
-	a.files[room] = append(a.files[room], f)
 	st := a.draft(room)
 	a.fileSeq++
 	cf := kit.ComposerFile{Name: f.Name, Size: sizeLabel(len(f.Data)), ID: a.fileSeq, Image: isPicture(f)}
+	a.files[room] = append(a.files[room], waitingFile{id: cf.ID, File: f})
 	st.Files = append(st.Files, cf)
 	if cf.Image {
 		a.thumbnail(room, cf.ID, f.Data)
@@ -181,69 +191,105 @@ func (a *App) thumbnail(room string, id int, data []byte) {
 		if err != nil || bmp == nil {
 			return
 		}
-		runUI(func() {
-			st := a.draft(room)
-			for i := range st.Files {
-				if st.Files[i].ID == id {
-					st.Files[i].Thumb = bmp
-				}
-			}
-		})
+		runUI(func() { a.draft(room).SetFileThumbnail(id, bmp) })
 	}()
 }
 
-// removeFile takes the i-th waiting file out.
-func (a *App) removeFile(room string, i int) {
-	fs, st := a.files[room], a.draft(room)
-	if i < 0 || i >= len(fs) || i >= len(st.Files) {
+// removeFile takes out a visible chip and its own upload payload.
+func (a *App) removeFile(room string, id int) {
+	st := a.draft(room)
+	i := slices.IndexFunc(st.Files, func(f kit.ComposerFile) bool { return f.ID == id })
+	if i == -1 {
 		return
 	}
-	a.files[room] = append(fs[:i:i], fs[i+1:]...)
-	st.Files = append(st.Files[:i:i], st.Files[i+1:]...)
+	st.Files = slices.Delete(st.Files, i, i+1)
+	a.files[room] = slices.DeleteFunc(a.files[room], func(f waitingFile) bool { return f.id == id })
 }
 
 // pasteStep is the paste shortcut pressed in the composer: a picture or
 // files on the clipboard wait in the composer. The field pastes text by
 // itself, and a clipboard with text on it (a copied page has a picture too)
 // is text.
+//
+// It is called while the view is being built, and the clipboard must not be
+// read there: on Linux, GTK waits for the program that owns the clipboard in an
+// event loop of its own (a picture can take a while), which runs other events
+// and state changes in the middle of the build. The read is queued for after
+// the frame, for the room that was pasted into.
 func (a *App) pasteStep(room string) {
-	if a.win == nil {
+	if a.afterInput == nil {
 		return
 	}
-	if mygo.Clipboard.ReadText() != "" {
-		return
-	}
-	if paths, err := mygo.Clipboard.ReadFiles(); err == nil && len(paths) > 0 {
-		a.addPaths(room, paths)
-		return
-	}
-	if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
-		a.addFile(room, model.File{Name: "image.png", Mime: "image/png", Data: img})
-	}
+	a.afterInput(func() {
+		if a.detached || readClipboardText() != "" {
+			return
+		}
+		if paths, err := readClipboardFiles(); err == nil && len(paths) > 0 {
+			a.addPaths(room, paths)
+			return
+		}
+		if img := readClipboardImage(); len(img) > 0 && !a.detached {
+			a.addFile(room, model.File{Name: "image.png", Mime: "image/png", Data: img})
+		}
+	})
 }
 
-// sendFiles sends the files waiting in a room's composer, the first as the
-// reply if the message is one. It reports whether there were any.
-func (a *App) sendFiles(room string, reply string) bool {
-	fs := a.files[room]
-	if len(fs) == 0 {
-		return false
+// The clipboard, replaced by tests.
+var (
+	readClipboardText  = mygo.Clipboard.ReadText
+	readClipboardFiles = mygo.Clipboard.ReadFiles
+	readClipboardImage = mygo.Clipboard.ReadImage
+)
+
+// sendDraft sends what waits in a room's composer: its files and the words
+// (Markdown, "" for none).
+func (a *App) sendDraft(room, words, reply string) {
+	var files []model.File
+	for _, f := range a.files[room] {
+		files = append(files, f.File)
 	}
-	up, ok := a.src.(model.Uploader)
-	if !ok {
+	if !a.sendTogether(room, files, words, reply) {
 		a.toast = "This account cannot send files"
-	} else {
-		for i, f := range fs {
-			r := ""
-			if i == 0 {
-				r = reply
-			}
-			up.SendFile(room, f, r)
-		}
+		a.sendTogether(room, nil, words, reply)
 	}
 	delete(a.files, room)
 	a.draft(room).Files = nil
+}
+
+// sendTogether sends files and words. One picture and words are one message, a
+// picture with its caption; otherwise the words go first and the files after
+// them, in their order (the source keeps it). What goes first is the reply. It
+// reports false, and sends nothing, where there are files and the account cannot
+// send any.
+func (a *App) sendTogether(room string, files []model.File, words, reply string) bool {
+	up, ok := a.src.(model.Uploader)
+	if len(files) > 0 && !ok {
+		return false
+	}
+	if len(files) == 1 && hasWords(words) && goesAsPicture(files[0]) {
+		files[0].Caption, words = words, ""
+	}
+	if hasWords(words) {
+		a.src.Send(room, words, reply)
+		reply = ""
+	}
+	for _, f := range files {
+		up.SendFile(room, f, reply)
+		reply = ""
+	}
 	return true
+}
+
+// goesAsPicture says a file is sent as a picture (matrix.Source.SendFile).
+func goesAsPicture(f model.File) bool {
+	kind := f.Mime
+	if kind == "" {
+		kind = mime.TypeByExtension(strings.ToLower(filepath.Ext(f.Name)))
+	}
+	if kind == "" {
+		kind = http.DetectContentType(f.Data)
+	}
+	return strings.HasPrefix(kind, "image/")
 }
 
 // sendGIF sends a GIF or sticker from the picker: as its link, which costs

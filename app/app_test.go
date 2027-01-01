@@ -231,6 +231,10 @@ func TestSendAndNavigate(t *testing.T) {
 	a.nav = kit.NavRail
 	tt := ui.NewTester(a.View, 1440, 900)
 	settle(tt)
+	if err := tt.Click("Alex Rivera"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if a.room != "!dm-alex" {
 		t.Fatalf("opened %q first", a.room)
 	}

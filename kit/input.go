@@ -67,6 +67,11 @@ func fieldSize(c *ui.Context) float32 {
 // text, and an optional shortcut hint (as "⌘K") while it is empty. It
 // returns the input.
 func SearchField(c *ui.Context, query *string, placeholder, hint string) ui.Element {
+	return searchField(c, query, placeholder, hint, true)
+}
+
+// Searches in a picker leave Escape to the surrounding popover or sheet.
+func searchField(c *ui.Context, query *string, placeholder, hint string, clearOnEscape bool) ui.Element {
 	p := Of(c)
 	var in ui.Element
 	box := ui.Row(c)
@@ -74,13 +79,15 @@ func SearchField(c *ui.Context, query *string, placeholder, hint string) ui.Elem
 		ui.Icon(c, IconSearch).Size(16, 16).TextColor(p.TextMuted)
 		in = ui.TextInputBase(c, query).Grow(1).Placeholder(placeholder).
 			PlaceholderColor(p.TextMuted).Label(placeholder).FontSize(fieldSize(c))
-		in.OnTextKey(func(k ui.TextKey) bool {
-			if k.Key == ui.KeyEscape && *query != "" {
-				k.SetText("")
-				return true
-			}
-			return false
-		})
+		if clearOnEscape {
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyEscape && *query != "" {
+					k.SetText("")
+					return true
+				}
+				return false
+			})
+		}
 		if *query != "" {
 			xs := float32(20)
 			if Touch(c) {

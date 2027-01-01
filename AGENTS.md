@@ -303,6 +303,14 @@ would notice. If unsure, ask the owner with a short list of options.
   has not answered in 35 s and has the connection watcher ask the server now;
   network failures retry after 1/2/4/8/10 s; the watcher restarts a failing
   sync when the server answers. A healthy sync is never touched.
+- Sending: every message, file, sticker and poll goes through its room's queue
+  (`matrix/sendqueue.go`): in order, one try at a time, always with the same
+  transaction ID. Anything new that is sent as a message uses `queueSend`, never
+  a goroutine of its own. The queue is in memory only (#41 is about keeping it).
+  `matrix/sendqueue_test.go` has the fake server and network (`newQueueTest`).
+- Captions: one picture and words are one `m.image` (`model.File.Caption`,
+  `app/files.go` `sendTogether`); an edit of the words must carry the picture
+  (`matrix/actions.go` `withPicture`).
 - Read receipts (`app/receipts.go`): readers show only on the user's own
   messages, each once, on the last one at or before their place (receipt with
   the setting on, or a message they wrote, setting or not); `kit.ReadStackOn`

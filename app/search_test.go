@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,34 @@ func TestSearchEntryPoints(t *testing.T) {
 	q := model.ParseSearch(a.srch.Text)
 	if q.From != "kai" {
 		t.Fatal("the typed filter is not read")
+	}
+}
+
+type threadSearchSource struct{ notificationThreadSource }
+
+func (s threadSearchSource) Search(_ context.Context, _ model.SearchQuery, done func([]model.SearchHit, bool, string)) {
+	ev := s.events[25]
+	done([]model.SearchHit{{Room: ev.Room, Event: ev.ID, Sender: ev.Sender, Time: ev.Time, Body: ev.Body}}, true, "")
+}
+
+func TestSearchResultOpensExactThreadReply(t *testing.T) {
+	src := notificationFixture()
+	for i := 15; i < 42; i++ {
+		src.events[i].ThreadRoot = src.events[1].ID
+	}
+	old := searchDebounce
+	searchDebounce = 0
+	t.Cleanup(func() { searchDebounce = old })
+	a := New(threadSearchSource{notificationThreadSource{src}}, nil)
+	tt := ui.NewTester(a.View, 1280, 800)
+	a.openSearch("number 25")
+	settle(tt)
+	who, _ := a.src.Person(src.events[25].Sender)
+	if err := tt.Click("Go to the message from " + who.Name); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.panel != panelThread || a.thread.Root != src.events[1].ID || !tt.HasText(src.events[25].Body) || len(src.reads) != 0 {
+		t.Fatalf("search missed the exact thread reply: panel=%v root=%q reads=%v", a.panel, a.thread.Root, src.reads)
 	}
 }

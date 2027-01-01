@@ -3,7 +3,6 @@ package app
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -23,22 +22,20 @@ import (
 const findPagesAtOnce = 30
 
 type findState struct {
-	Open    bool
-	Room    string
-	Text    string
-	Asked   string // the text Hits answer
-	Hits    []model.SearchHit
-	At      int    // the match shown (0 is the newest)
-	Cur     string // its event, kept as older matches arrive
-	Paging  bool   // history is being paged in
-	More    bool   // the room has older messages than were searched
-	Pages   int    // pages asked for so far
-	focused bool
+	Open         bool
+	Room         string
+	Text         string
+	Asked        string // the text Hits answer
+	Hits         []model.SearchHit
+	At           int    // the match shown (0 is the newest)
+	Cur          string // its event, kept as older matches arrive
+	Paging       bool   // history is being paged in
+	More         bool   // the room has older messages than were searched
+	Pages        int    // pages asked for so far
+	focused      bool
+	holdPosition bool // a newer explicit latest action owns the timeline
 
-	waiting  string
-	lastText string // the text of the last search run: a different one is a new query
-	dueAt    time.Time
-	gen      int
+	lookupWork
 }
 
 // openFind opens the bar on the open room (a second ⌘F puts the cursor back
@@ -49,60 +46,61 @@ func (a *App) openFind() {
 	}
 	f := &a.find
 	if !f.Open || f.Room != a.room {
+		a.closeFind()
 		*f = findState{Open: true, Room: a.room, Asked: noSearch}
 	}
 	f.focused = false
 }
 
-func (a *App) closeFind() { a.find = findState{} }
+func (a *App) closeFind() {
+	a.cancelFindJump()
+	a.find.stop()
+	a.find = findState{}
+}
+
+func (a *App) findActive() bool {
+	return !a.detached && a.view == viewRoom && a.find.Open && a.find.Room == a.room &&
+		a.activeRoomRoute()
+}
 
 // findStep runs the search once the text has rested, and starts paging
 // older history in. Each frame the bar is open.
-func (a *App) findStep(s model.Searcher) {
+func (a *App) findStep(c *ui.Context, s model.Searcher) {
 	f := &a.find
-	if f.Room != a.room { // another room opened: the bar goes
-		a.closeFind()
-		return
+	if f.changed(c, f.Text) {
+		a.cancelFindJump()
+		f.Hits, f.At, f.Cur = nil, 0, ""
+		f.Paging, f.More, f.Pages = false, false, 0
+		f.holdPosition = false
 	}
-	if f.Text == f.Asked {
-		return
-	}
-	now := time.Now()
-	if f.waiting != f.Text {
-		f.waiting, f.dueAt = f.Text, now.Add(searchDebounce)
-		if a.win != nil && searchDebounce > 0 {
-			win := a.win
-			time.AfterFunc(searchDebounce+20*time.Millisecond, func() { win.Update(func() {}) })
-		}
-	}
-	if now.Before(f.dueAt) {
+	if !f.due(c, f.Text != f.Asked || f.refresh) {
 		return
 	}
 	f.gen++
 	g := f.gen
-	f.Asked = f.Text
+	f.Asked, f.refresh = f.Text, false
 	q := model.SearchQuery{Words: strings.TrimSpace(f.Text), Room: f.Room}
 	if q.Empty() {
 		f.Hits, f.At, f.Cur = nil, 0, ""
+		c.Invalidate()
 		return
 	}
-	if f.Text != f.lastText { // a new query starts at its newest match
-		f.Cur, f.lastText = "", f.Text
-	}
-	s.Search(q, func(hits []model.SearchHit, final bool, err string) {
-		if g != a.find.gen {
+	ctx, text := f.context(), f.Text
+	s.Search(ctx, q, func(hits []model.SearchHit, final bool, err string) {
+		if ctx.Err() != nil || !a.findActive() || text != f.Text || g != f.gen {
 			return // an answer to an older text
 		}
-		a.setFindHits(hits)
+		a.setFindHits(updatedSearchHits(f.Hits, hits, final && err == ""))
 	})
 	if f.Pages == 0 {
 		a.startPaging() // once per find: older history comes in as the user looks
 	}
+	c.Invalidate()
 }
 
 // setFindHits takes new hits: the match shown stays the same message when it
 // is still there (older matches arriving do not move the user), else the
-// newest match is shown, and jumped to.
+// newest match is selected. A later explicit latest action keeps its scroll.
 func (a *App) setFindHits(hits []model.SearchHit) {
 	f := &a.find
 	f.Hits = hits
@@ -113,23 +111,31 @@ func (a *App) setFindHits(hits []model.SearchHit) {
 		}
 	}
 	f.At = 0
-	if len(hits) > 0 {
-		a.findShow(0)
-	} else {
+	if len(hits) == 0 {
 		f.Cur = ""
+		return
+	}
+	f.Cur = hits[0].Event
+	if !f.holdPosition {
+		a.queueLookupVisit(hits[0], visitFind)
 	}
 }
 
 // findShow makes match i the one shown and jumps to it.
 func (a *App) findShow(i int) {
 	f := &a.find
-	if len(f.Hits) == 0 {
+	if !a.findActive() || f.Text != f.Asked || len(f.Hits) == 0 {
 		return
 	}
 	i = (i%len(f.Hits) + len(f.Hits)) % len(f.Hits) // round the ends
 	f.At, f.Cur = i, f.Hits[i].Event
-	a.jumpTo(f.Room, f.Cur)
-	a.jumpAt = f.Hits[i].Time
+	a.queueLookupVisit(f.Hits[i], visitFind)
+}
+
+func (a *App) cancelFindJump() {
+	if v := a.noticeVisit; v != nil && v.kind == visitFind {
+		a.CancelNotificationVisit()
+	}
 }
 
 // startPaging has a batch of older history paged in while the user looks:
@@ -138,36 +144,31 @@ func (a *App) findShow(i int) {
 func (a *App) startPaging() {
 	f := &a.find
 	deep, ok := a.src.(model.DeepSearch)
-	if !ok || f.Paging {
+	if !ok || !a.findActive() || f.Text != f.Asked || f.Paging {
 		return
 	}
 	f.Paging, f.More = true, true
 	f.Pages += findPagesAtOnce
-	room := f.Room
-	deep.PageBack(room, findPagesAtOnce, func(done, more bool) {
-		if a.find.Room != room {
+	ctx, text := f.context(), f.Text
+	deep.PageBack(ctx, f.Room, findPagesAtOnce, func(done, more bool) {
+		if ctx.Err() != nil || !a.findActive() || text != f.Text {
 			return
 		}
 		a.find.More = more
 		if done {
 			a.find.Paging = false
 		}
-		a.find.Asked = noSearch // search again over what arrived
+		f.refresh = true // search again over what arrived
 	})
 }
 
 // findBar is the bar under the header.
 func (a *App) findBar(c *ui.Context) {
 	f := &a.find
-	if !f.Open {
+	if !a.findActive() {
 		return
 	}
-	searcher, ok := a.src.(model.Searcher)
-	if !ok {
-		return
-	}
-	a.findStep(searcher)
-	if !f.Open {
+	if _, ok := a.src.(model.Searcher); !ok {
 		return
 	}
 	p := kit.Of(c)
@@ -183,8 +184,9 @@ func (a *App) findBar(c *ui.Context) {
 		ui.Row(c).Gap(kit.S2).Padding(kit.S2, kit.S3).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				in := kit.SearchField(c.Key("find-q"), &f.Text, "Find in this chat", "")
+				a.shortcutTextField(in)
 				if !f.focused {
-					in.AutoFocus()
+					in.Focus()
 					f.focused = true
 				}
 				// Enter goes to the next match, older.
@@ -222,7 +224,7 @@ func (a *App) findCount() string {
 	switch {
 	case strings.TrimSpace(f.Text) == "":
 		return ""
-	case len(f.Hits) > 0:
+	case f.Text == f.waiting && len(f.Hits) > 0:
 		return strconv.Itoa(f.At+1) + " of " + strconv.Itoa(len(f.Hits))
 	case f.Paging || f.Text != f.Asked:
 		return "Searching…"

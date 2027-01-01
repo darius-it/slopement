@@ -54,7 +54,7 @@ func (a *App) openKeys(mode keyMode) {
 		}
 	}
 	a.keys = keysDialog{Mode: mode}
-	a.keys.Sheet.Open = true
+	a.openCover(&a.keys.Sheet.Open)
 	if ks, ok := a.src.(model.KeyStorage); ok && mode == keysStatus {
 		ks.RefreshKeyStatus()
 	}
@@ -157,7 +157,7 @@ func (a *App) keysStatusBody(c *ui.Context) {
 	if st.Asked && st.BackupVersion != "" && !st.HaveBackupKey {
 		if kit.Button(c, kit.Primary, "Restore with your Security Key", kit.IconKey).Clicked() {
 			a.keys.Sheet.Open = false
-			a.verify.Open, a.verifyStep = true, 1
+			a.openVerification(1)
 		}
 	}
 	if st.Asked && st.BackupVersion == "" {

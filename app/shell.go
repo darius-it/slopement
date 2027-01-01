@@ -45,12 +45,10 @@ func (a *App) glass(c *ui.Context) bool {
 
 const desktopRoomWidth = 440 // space for the message field and its controls
 
-// desktop gives the chat priority over the navigation list and only docks
-// the room panel if it fits beside both.
-func (a *App) desktop(c *ui.Context) {
-	w, _ := c.Size()
+// desktopWidths gives the chat priority over the navigation list.
+func (a *App) desktopWidths() (w, listWidth float32) {
+	w = a.viewWidth
 	nav := a.nav.Resolve(false)
-	listWidth := float32(0)
 	if nav == kit.NavRail {
 		w -= kit.RailWidth
 	}
@@ -68,12 +66,21 @@ func (a *App) desktop(c *ui.Context) {
 			listWidth = min(listWidth, max(216, w-desktopRoomWidth))
 		}
 	}
-	dockPanel := w-listWidth >= desktopRoomWidth+sidePanelWidth(a.panel)
+	return w, listWidth
+}
+
+func (a *App) docksRoomPanel(p panel) bool {
+	w, list := a.desktopWidths()
+	return w-list >= desktopRoomWidth+sidePanelWidth(p)
+}
+
+func (a *App) desktop(c *ui.Context) {
+	w, listWidth := a.desktopWidths()
 	// Keep Start a chat in the title row when the contact filters need more room.
 	const peopleHeaderMinWidth = 600
 	narrowPeople := w-listWidth < peopleHeaderMinWidth
 	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		switch nav {
+		switch a.nav.Resolve(false) {
 		case kit.NavTabs:
 			if listWidth > 0 {
 				a.tabsColumn(c, listWidth)
@@ -85,12 +92,12 @@ func (a *App) desktop(c *ui.Context) {
 		default:
 			a.railSidebar(c, listWidth)
 		}
-		a.main(c, dockPanel, narrowPeople)
+		a.main(c, narrowPeople)
 	})
 }
 
 // main is the desktop's open room, People, Settings, or search.
-func (a *App) main(c *ui.Context, dockPanel, narrowPeople bool) {
+func (a *App) main(c *ui.Context, narrowPeople bool) {
 	p := kit.Of(c)
 	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Background(p.Bg).Children(func() {
 		switch a.view {
@@ -108,7 +115,7 @@ func (a *App) main(c *ui.Context, dockPanel, narrowPeople bool) {
 			}
 			a.roomView(c, false)
 			if a.panel != panelNone {
-				if dockPanel {
+				if a.docksRoomPanel(a.panel) {
 					a.sidePanel(c, r)
 				} else {
 					a.roomPanelDialog(c, r)
@@ -130,7 +137,7 @@ func (a *App) emptyMain(c *ui.Context) {
 		ui.Text(c, title).FontSize(kit.SizeBody).TextColor(p.TextMuted)
 		ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "or press").FontSize(kit.SizeSmall).TextColor(p.TextFaint)
-			kit.Kbd(c, kit.CmdK())
+			kit.Kbd(c, a.workflowKey(switcherShortcut).label())
 		})
 	})
 }
@@ -235,7 +242,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 		}
 		if kit.RailItem(c, kit.RailItemData{ID: "chats", Name: "Chats", Icon: kit.IconMessage, Mention: mentions},
 			a.community == "").Clicked() {
-			a.community = ""
+			a.chooseScope("")
 			a.view = viewRoom
 		}
 		if showInbox {
@@ -265,7 +272,7 @@ func (a *App) railItems(c *ui.Context, p *kit.Palette, showInbox, showAccount bo
 			// Drag a community to where it should be on the rail.
 			a.reorderable(c, item, cm)
 			if item.Clicked() {
-				a.community = cm.ID
+				a.chooseScope(cm.ID)
 				a.view = viewRoom
 			}
 		}).Grow(1).MinHeight(0).Gap(kit.S2).Scrollbars(false)
@@ -324,7 +331,7 @@ func (a *App) meButton(c *ui.Context, size float32, emoji bool) {
 func (a *App) communityCounts(cm model.Community) (unread bool, mentions int) {
 	for _, id := range a.communityRoomIDs(cm, 0) {
 		if r, ok := a.src.Room(id); ok {
-			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.Unread > 0)
+			unread = unread || a.hasMessageUnread(id) || (!r.Muted && r.HasUnread())
 			if !r.Muted {
 				mentions += r.Mentions
 			}
@@ -340,7 +347,7 @@ func (a *App) railColumn(c *ui.Context, width float32) {
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		a.railSearchRow(c, width)
 		if cm, ok := a.communityOf(a.community); ok {
-			ui.Scroll(c.Key("cm:" + cm.ID)).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
+			a.bindChatPane(c, ui.Scroll(c.Key("cm:"+cm.ID))).Grow(1).MinHeight(0).PaddingX(kit.S2).Children(func() {
 				a.communityHome(c, cm)
 				ui.Box(c).Height(1).Background(p.Border).MarginY(kit.S1)
 				a.communityRooms(c, cm)
@@ -369,10 +376,14 @@ func (a *App) tabsColumn(c *ui.Context, width float32) {
 	ui.Column(c).Width(width).Shrink(0).Background(a.sideBg(c)).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Column(c).Padding(kit.S3).Gap(kit.S3).DragWindow().Children(func() {
+			previous := a.tab
 			kit.Tabs(c.Key("tabs"), &a.tab, "Chats", "Communities")
+			if a.tab != previous {
+				a.cancelPendingRoomVisits()
+			}
 			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
-					a.switcher.Toggle()
+				if a.switcherButton(c.Key("search")).Grow(1).MinWidth(0).Clicked() {
+					a.toggleSwitcher()
 				}
 				a.inboxButton(c)
 			})
@@ -380,7 +391,8 @@ func (a *App) tabsColumn(c *ui.Context, width float32) {
 		if a.tab == 0 {
 			a.chatsListView(c, "tab0", true)
 		} else {
-			ui.Scroll(c.Key("tab" + strconv.Itoa(a.tab))).Grow(1).PaddingX(kit.S2).Gap(1).Children(func() { a.communitiesTab(c) })
+			a.bindChatPane(c, ui.Scroll(c.Key("tab"+strconv.Itoa(a.tab)))).Grow(1).PaddingX(kit.S2).Gap(1).
+				Children(func() { a.communitiesTab(c) })
 		}
 		ui.Row(c).Padding(kit.S2, kit.S3).Gap(kit.S2).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 			a.meButton(c, 28, false)
@@ -411,7 +423,7 @@ func (a *App) meNameAndStatus(c *ui.Context) {
 			}
 		})
 		if b.Clicked() {
-			a.statusDraft.Edit(status(me.Status))
+			a.openStatusEditor(me.Status)
 		}
 	})
 }
@@ -433,8 +445,8 @@ func (a *App) inboxColumn(c *ui.Context, width float32) {
 		}
 		ui.Column(c).PaddingX(kit.S3).PaddingY(kit.S1).Gap(kit.S2).Children(func() {
 			ui.Row(c).Gap(kit.S1).AlignItems(ui.Center).Children(func() {
-				if kit.SearchButton(c.Key("search"), "Search", kit.CmdK()).Grow(1).MinWidth(0).Clicked() {
-					a.switcher.Toggle()
+				if a.switcherButton(c.Key("search")).Grow(1).MinWidth(0).Clicked() {
+					a.toggleSwitcher()
 				}
 				a.inboxButton(c)
 			})
@@ -472,10 +484,6 @@ func (a *App) phone(c *ui.Context) { a.phoneNavView(c) }
 func (a *App) phoneLists(c *ui.Context) {
 	p := kit.Of(c)
 	inbox := a.nav.Resolve(true) == kit.NavInbox
-	if a.view == viewSearch { // message search takes the whole screen, with a Back
-		ui.Column(c).Grow(1).MinHeight(0).Background(p.Bg).Children(func() { a.searchView(c, true) })
-		return
-	}
 	page := ui.Column(c).Grow(1).MinHeight(0).Background(p.Bg)
 	// Under a room the app slides out after a swipe back (phonenav.go), the
 	// lists do as the router's: 30% as far back as the room still covers,
@@ -504,11 +512,13 @@ func (a *App) phoneLists(c *ui.Context) {
 				a.phoneCommunities(c)
 			default:
 				if listHeader(c, "Chats", kit.IconPencil, "New chat") {
+					a.cancelPendingRoomVisits()
+					a.phoneRoomStop = phoneRoomStop{}
 					a.phoneTab = 2
 				}
 				ui.Column(c).PaddingX(kit.S3).PaddingY(kit.S1).Children(func() {
 					if kit.SearchButton(c.Key("search"), "Search", "").Clicked() {
-						a.switcher.Toggle()
+						a.toggleSwitcher()
 					}
 				})
 				a.chatsListView(c, "chats", false)
@@ -526,6 +536,10 @@ func (a *App) phoneLists(c *ui.Context) {
 			names[phoneInboxTab] = "Unread"
 		}
 		if i := a.tabBar(c, names, icons, counts); i >= 0 {
+			if i != a.phoneTab && !(inbox && i == 1) {
+				a.cancelPendingRoomVisits()
+				a.phoneRoomStop = phoneRoomStop{}
+			}
 			if i == phoneInboxTab {
 				a.openCompactInbox()
 			} else if inbox && i == 1 {
@@ -568,7 +582,7 @@ func (a *App) tabBar(c *ui.Context, names []string, icons []*ui.SVG, counts []ta
 				// with something waiting reads from the bar (Mobbin's chat apps).
 				ui.Box(c).Children(func() {
 					ui.Icon(c, icons[i]).Size(22, 22).TextColor(fg)
-					if cnt.unread > 0 || cnt.mentions > 0 || cnt.marked {
+					if cnt.any() {
 						ui.Box(c).Attach(ui.AnchorTopRight, ui.AnchorCenter).Top(1).Left(2).PassThrough().Children(func() {
 							if cnt.mentions > 0 {
 								kit.SolidCount(c, cnt.mentions, true, p.Bg)

@@ -11,6 +11,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"slopement/calls"
@@ -101,7 +102,10 @@ type Room struct {
 	Members   int
 	Encrypted bool
 
+	// Unread counts what notifies: it is zero in a room set to mentions only.
+	// Unseen says there are messages the user has not read, counted or not.
 	Unread, Mentions int
+	Unseen           bool
 	Favourite        bool
 	LowPriority      bool
 	Muted            bool
@@ -117,6 +121,9 @@ type Room struct {
 	// announcements room): the app shows a bar in place of the composer.
 	ReadOnly bool
 }
+
+// HasUnread says the room has something the user has not read.
+func (r Room) HasUnread() bool { return r.Unread > 0 || r.Mentions > 0 || r.Unseen }
 
 // Community is a space: a home and its rooms.
 type Community struct {
@@ -252,10 +259,11 @@ type PreviewImageLoader interface {
 // Actions is what a Source may offer on messages: editing one of the
 // user's own, deleting one, pinning (and unpinning) one to its room. Each
 // takes effect at once and is confirmed by the server after; Pinned lists a
-// room's pinned events in the order they were pinned.
+// room's pinned events in the order they were pinned. Redact's reason may be
+// empty; the room can read it, and it is not encrypted.
 type Actions interface {
 	Edit(room, event, markdown string)
-	Redact(room, event string)
+	Redact(room, event, reason string)
 	Pin(room, event string, on bool)
 	IsPinned(room, event string) bool
 	Pinned(room string) []string
@@ -460,12 +468,13 @@ type CallHoster interface {
 	WatchCall(room string, fn func(toDevice bool, raw json.RawMessage)) (stop func())
 }
 
-// Retrier is what a Source may offer to send a message that failed again:
-// CanRetry says it can be (a failed message is kept with how it was sent), and
-// Retry does it, as a new message at the end of the room.
+// Retrier is what a Source may offer for a message that failed to send: CanRetry
+// says it can be sent again (it is kept with how it was sent), Retry does it, at
+// the end of the room, and Discard gives it up: it is gone, and never sent.
 type Retrier interface {
 	CanRetry(room, id string) bool
 	Retry(room, id string)
+	Discard(room, id string)
 }
 
 // Connectivity is what a Source may offer to say the connection to the server
@@ -506,14 +515,42 @@ type CustomReactor interface {
 // PersonNote is what the user privately calls someone, and a note about them.
 type PersonNote struct{ Nick, Note string }
 
+// PersonNoteEdit changes only the selected fields; a selected empty value clears it.
+type PersonNoteEdit struct {
+	Nick, Note       string
+	SetNick, SetNote bool
+}
+
+func (e PersonNoteEdit) Apply(n PersonNote) PersonNote {
+	if e.SetNick {
+		n.Nick = e.Nick
+	}
+	if e.SetNote {
+		n.Note = e.Note
+	}
+	return n
+}
+
 // PrivateNotes is what a Source may offer: a nickname and a note for any
 // person, kept with the user's account and seen by nobody else. The nickname is
 // what they are shown by.
 type PrivateNotes interface {
 	// PersonNotes is the notes by MXID (read only: it is replaced on change).
 	PersonNotes() map[string]PersonNote
-	// SetPersonNote sets them; both empty takes them away.
-	SetPersonNote(mxid string, n PersonNote)
+	EditPersonNote(mxid string, edit PersonNoteEdit)
+}
+
+type PersonNoteSaveFailure uint8
+
+const (
+	PersonNoteNotSaved PersonNoteSaveFailure = iota
+	PersonNoteSaveUnconfirmed
+)
+
+// PrivateNoteSaveErrors optionally reports a terminal save error on the UI
+// thread. It does not expose server error text or report transient retries.
+type PrivateNoteSaveErrors interface {
+	EditPersonNoteWithError(mxid string, edit PersonNoteEdit, onError func(PersonNoteSaveFailure))
 }
 
 // PrivateRoomNames is what a Source may offer: a name of the user's own for any
@@ -570,6 +607,9 @@ type File struct {
 	Name string
 	Mime string
 	Data []byte
+	// Caption is what the user wrote with it (Markdown), sent in the same
+	// message; "" for none.
+	Caption string
 	// Voice marks the file as a recorded voice message (audio only): it is sent
 	// with the voice marker, its length and its waveform, which clients show as a
 	// voice message rather than a file.
@@ -689,9 +729,9 @@ type EmojiPack struct {
 
 // Packs is what a Source may offer: custom emoji and sticker packs
 // (MSC2545): the user's, the room's and the ones turned on. EmojiPacks is
-// what is on offer in room (the room's own packs are asked for the first
-// time it is called, so it may grow as they arrive); AddToPack puts an image
-// in the user's own pack (done gets "" or why not).
+// what is on offer in room in precedence order: the user's, the room's,
+// then the enabled packs from other rooms. It may grow as packs arrive.
+// AddToPack puts an image in the user's own pack (done gets "" or why not).
 type Packs interface {
 	EmojiPacks(room string) []EmojiPack
 	AddToPack(e PackEmoji, done func(problem string))
@@ -718,6 +758,12 @@ type HistorySeek interface {
 // server's own unread counts and the user's other devices do).
 type ReceiptPrivacy interface {
 	SetPublicReceipts(public bool)
+}
+
+// LatestReader acknowledges an explicitly visited timeline tail only if it
+// still matches the source's last delivered event, including hidden rows.
+type LatestReader interface {
+	MarkReadIfLatest(room, event string)
 }
 
 // Media is an attachment.
@@ -753,6 +799,18 @@ type MediaLoader interface {
 type BoundedMediaLoader interface {
 	LoadMediaBounded(m Media, limit int64, done func(data []byte, err error))
 }
+
+// ReplyThumbnailLoader supplies bytes for a quote's still. For unencrypted
+// media it requests the Square rendition only, never the original. Encrypted
+// originals may be downloaded and decrypted within limit. Neither may follow
+// redirects. Done may be called on any goroutine.
+type ReplyThumbnailLoader interface {
+	LoadReplyThumbnail(m Media, limit int64, done func(data []byte, err error))
+}
+
+// ErrReplyThumbnailUnavailable indicates a missing or unusable rendition,
+// as opposed to a temporary failure reaching the media repository.
+var ErrReplyThumbnailUnavailable = errors.New("reply thumbnail unavailable")
 
 // MediaKind is an attachment's kind.
 type MediaKind int

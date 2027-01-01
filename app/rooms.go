@@ -50,7 +50,7 @@ func (a *App) openRooms(tab, kind int) {
 	d.ParentSpace = ""
 	d.Target, d.Name, d.Topic, d.Query, d.Found, d.Searched = "", "", "", "", nil, false
 	d.Server, d.ListedOn = "", ""
-	d.Sheet.Open = true
+	a.openCover(&d.Sheet.Open)
 }
 
 func (a *App) openCreateInSpace(space string) {
@@ -68,7 +68,8 @@ func (a *App) roomManager() (model.RoomManager, bool) {
 // brought it (it is a moment for a joined one).
 func (a *App) enter(room string, space bool) {
 	if space {
-		a.community, a.view = room, viewRoom
+		a.chooseScope(room)
+		a.view = viewRoom
 		return
 	}
 	a.pendingOpen, a.pendingOpenBy = room, time.Now().Add(20*time.Second)
@@ -85,9 +86,9 @@ func (a *App) pendingStep() {
 		id := a.pendingOpen
 		a.pendingOpen = ""
 		if cm, ok := a.communityOf(a.community); !ok || !a.roomOfCommunity(cm, id) {
-			a.community = ""
+			a.chooseScope("")
 		}
-		a.open(id)
+		a.openRoom(id, openRoomPassively)
 	} else if time.Now().After(a.pendingOpenBy) {
 		a.pendingOpen = ""
 	}
@@ -206,7 +207,7 @@ func (a *App) createTab(c *ui.Context, rm model.RoomManager) {
 			if err != "" {
 				a.toast = err // the room exists: do not invite a second create attempt
 			} else if spec.ParentSpace != "" {
-				a.community = spec.ParentSpace
+				a.chooseScope(spec.ParentSpace)
 			}
 			a.enter(room, spec.Space)
 		})
@@ -325,7 +326,7 @@ func (a *App) openInvite(room string) {
 	d := &a.inv
 	d.openID++
 	d.Room, d.Chat, d.Query, d.Found, d.Asked, d.Err, d.Sent, d.Busy = room, false, "", nil, noSearch, "", "", false
-	d.Sheet.Open = true
+	a.openCover(&d.Sheet.Open)
 }
 
 // openAddPerson is "Add person" in People: find someone and start a chat.
@@ -453,7 +454,7 @@ func (a *App) pickPerson(rm model.RoomManager, pe model.Person) {
 	d.Err, d.Sent = "", ""
 	if d.Chat {
 		d.Sheet.Open = false
-		a.community = ""
+		a.chooseScope("")
 		a.openDM(pe.ID, a.open)
 		return
 	}

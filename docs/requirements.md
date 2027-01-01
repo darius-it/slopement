@@ -419,9 +419,9 @@ so Element and FluffyChat messages look right too.
 - Set it from your avatar at the foot of the rail, or in settings/profile.
   An emoji (picker) and text up to 80 characters, in the user's own words.
   **No suggested statuses.**
-- Clear after: 30 minutes, 1 hour, 4 hours, Today (midnight), This week
-  (Monday 00:00), or Don't clear. Expired statuses disappear on every
-  client.
+- Hide after: 30 minutes, 1 hour, 4 hours, Today (midnight), This week
+  (Monday 00:00), or Never. With the current presence implementation,
+  expiry can hide your own status locally; it does not clear it for others.
 - It shows:
   - under the user's name in their DM's header (desktop and phone);
   - as a small thought bubble on the avatar in the chat list (the emoji;
@@ -432,16 +432,24 @@ so Element and FluffyChat messages look right too.
 - Matrix: the user's profile field (MSC4133 extended profiles,
   `org.slopement.status` → `{emoji, text, until}`) where the server supports
   it. Otherwise presence's `status_msg` (`"🎧 Focusing"`), with the expiry
-  in account data and cleared by our client when it's up. Servers with
-  presence off (matrix.org) show no status to clients that don't read the
-  profile field.
+  in account data. Servers with presence off (matrix.org) show no status to
+  clients that don't read the profile field.
 - **The expiry is private to its owner in the UI:** others see only the
   emoji and text, never "until …" (it's in the profile field only so their
   clients can hide it once it has passed).
 - **Expiry is enforced by clients, not the server.**
-  - When reading, a status whose `until` has passed is hidden, so a stale
-    one never shows even if its owner's client never came back to clear it.
-  - The owner's client clears it at the expiry time, or at the next start.
+  - Without a known clear, a client can use matching private `until` data
+    after a restart. Text matching is best-effort, not an identity check.
+  - The presence fallback has no conditional clear. At expiry the owner's
+    client hides the status locally without changing the server. Other users
+    and clients that only read presence can still see it until the owner
+    explicitly clears or replaces it.
+  - After this session confirms empty presence, including at startup, it
+    won't infer a new deadline from private account data. A new save made
+    in this session can set one when both writes succeed. A deadline set on
+    another device may not be shown. Presence has no status revision linked
+    to account data; a missed clear and replacement can look like an unchanged
+    status. The two writes and reads are not atomic across devices.
 - **Feature detection:** check `/versions` `unstable_features` for
   `uk.tcpip.msc4133`, and the `m.profile_fields` capability (is the field
   allowed?), before writing the profile field. Presence is unreliable on

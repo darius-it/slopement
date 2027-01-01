@@ -26,11 +26,14 @@ func TestEditInPlaceKeepsTheDraft(t *testing.T) {
 		t.Fatal("no edit box in the timeline")
 	}
 	snap(t, "inline-edit", tt)
-	tt.Type("!")
+	tt.Type(" :not_a_real_shortcode:")
+	if _, ok := tt.AccessByRole(ui.RoleListBox, "Suggestions"); ok {
+		t.Fatal("an unknown closed shortcode should stay literal")
+	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, "$mine", "tyop!"} {
+	if len(src.edits) != 1 || src.edits[0] != [3]string{room.ID, "$mine", "tyop :not_a_real_shortcode:"} {
 		t.Fatalf("edits = %v", src.edits)
 	}
 	if got := a.draft(room.ID).Text; got != "half a new message" || a.edit != nil {

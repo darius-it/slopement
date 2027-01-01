@@ -126,7 +126,7 @@ func Picker(c *ui.Context, anchor ui.Element, st *PickerState, m *PickerModel) (
 				}
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				in := SearchField(c.Key("picker-search"), &st.Query, pickerPlaceholders[st.Tab], "")
+				in := searchField(c.Key("picker-search"), &st.Query, pickerPlaceholders[st.Tab], "", false)
 				// On a computer the search takes the keys at once. On a phone the
 				// keyboard would cover half of what there is to choose from: it
 				// comes up only when the search is tapped.

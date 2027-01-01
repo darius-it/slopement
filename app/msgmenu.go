@@ -153,7 +153,7 @@ func (a *App) messageMenuView(c *ui.Context) {
 	}
 	menuLeft = min(max(menuLeft, kit.S3), w-kit.S3-msgMenuW)
 
-	ui.DialogBase(c, &a.msgPop.Open, func(backdrop, panel ui.Element) {
+	kit.DialogBase(c, &a.msgPop.Open, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.Scrim).Padding(0).
 			Transition(ui.ElementTransition{Duration: kit.DurBase, ExitDuration: kit.DurExit, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 		panel.Size(w, h).Label("Message options")

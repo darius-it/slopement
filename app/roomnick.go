@@ -28,7 +28,7 @@ func (a *App) openRoomNick(id string) {
 		return
 	}
 	a.roomNickEd = roomNickEditor{ID: id, Name: a.roomNickname(id), Real: r.Name}
-	a.roomNickEd.Sheet.Open = true
+	a.openCover(&a.roomNickEd.Sheet.Open)
 }
 
 func (a *App) roomNickView(c *ui.Context) {

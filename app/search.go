@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -24,14 +25,15 @@ var searchDebounce = 250 * time.Millisecond
 
 // searchState is the screen's.
 type searchState struct {
-	Text    string // what is typed
-	Asked   string // the text Hits answer
-	Hits    []model.SearchHit
-	Final   bool // the server has been asked too, and has answered
-	Err     string
-	gen     int       // the search the answer must be for
-	waiting string    // the text a search is waiting to run for
-	dueAt   time.Time // when it runs
+	Text  string // what is typed
+	Asked string // the text Hits answer
+	Hits  []model.SearchHit
+	Final bool // the server has been asked too, and has answered
+	Err   string
+	lookupWork
+	origin  searchOrigin
+	hitRoom string // when inspecting a result, Back returns here
+	scroll  ui.ScrollState
 
 	// Looking further back: the encrypted rooms whose history is paged in a
 	// room at a time (each a few pages), and where it is.
@@ -40,6 +42,134 @@ type searchState struct {
 	CrawlN    int
 	CrawlRoom string
 	crawled   bool // it has run: "Search further back" says "again"
+}
+
+type searchOrigin struct {
+	pl       place
+	room     string // a hidden view may still retain a room selection
+	pushed   bool   // a selected room need not be visible on compact
+	phoneTab int
+	panel    panel
+	thread   threadKey
+}
+
+// lookupWork is owned by the UI thread. A query's lifetime covers its
+// lookups and history paging; gen also distinguishes same-query refreshes.
+type lookupWork struct {
+	waiting string
+	dueAt   time.Time
+	ctx     context.Context
+	cancel  context.CancelFunc
+	gen     int
+	refresh bool
+	ready   bool
+}
+
+func (w *lookupWork) stop() {
+	w.ready = false
+	if w.cancel != nil {
+		w.cancel()
+		w.ctx, w.cancel, w.refresh = nil, nil, true
+	}
+}
+
+func (w *lookupWork) changed(c *ui.Context, text string) bool {
+	if text == w.waiting {
+		return false
+	}
+	w.stop()
+	w.waiting, w.dueAt = text, c.Now().Add(searchDebounce)
+	w.refresh = true
+	if searchDebounce > 0 {
+		c.After(searchDebounce)
+	}
+	return true
+}
+
+func (w *lookupWork) context() context.Context {
+	if w.ctx == nil {
+		w.ctx, w.cancel = context.WithCancel(context.Background())
+	}
+	return w.ctx
+}
+
+func (w *lookupWork) due(c *ui.Context, pending bool) bool {
+	if !pending || c.Now().Before(w.dueAt) {
+		return false
+	}
+	// MyGo runs deferred clicks/shortcuts after the view. Give them a
+	// build to commit navigation before dispatching the due query.
+	if !w.ready {
+		w.ready = true
+		c.Invalidate()
+		return false
+	}
+	w.ready = false
+	return true
+}
+
+// Run only after input from the visible controls and the compact router.
+// The router can still build a room while it is sliding off the screen.
+func (a *App) lookupStep(c *ui.Context) {
+	if !a.searchActive() {
+		a.srch.stop()
+		a.srch.Crawling, a.srch.CrawlRoom = false, ""
+	}
+	if !a.findActive() {
+		a.cancelFindJump()
+		a.find.stop()
+		if a.find.Paging {
+			a.find.Paging, a.find.Pages = false, 0
+		}
+	}
+	s, ok := a.src.(model.Searcher)
+	if !ok {
+		return
+	}
+	if a.searchActive() {
+		a.searchStep(c, s)
+	}
+	if a.findActive() {
+		a.findStep(c, s)
+	}
+}
+
+func (a *App) searchActive() bool {
+	return !a.detached && a.view == viewSearch && (!a.narrow || a.phoneNav != nil && a.phoneNav.Path() == pathSearch)
+}
+
+func (a *App) inSearchHit() bool {
+	return a.view == viewRoom && a.srch.hitRoom != "" && a.room == a.srch.hitRoom
+}
+
+func (a *App) backFromSearch() bool {
+	if a.inSearchHit() {
+		a.cancelPendingRoomVisits()
+		a.cancelMessageJump()
+		a.thread.visit = ""
+		a.panel = panelNone // room panels must not cover the results
+		a.view, a.pushed = viewSearch, false
+		a.srch.hitRoom = ""
+		return true
+	}
+	if a.view != viewSearch {
+		return false
+	}
+	a.cancelPendingRoomVisits()
+	a.srch.stop()
+	o := a.srch.origin
+	a.stopTyping(a.room)
+	a.chooseScope(o.pl.community)
+	a.scope, a.scopeInit = o.pl.community, true // restore this exact place, not Jump to last
+	a.view, a.tab, a.settings, a.phoneTab = o.pl.view, o.pl.tab, o.pl.settings, o.phoneTab
+	a.room, a.pushed, a.panel = o.room, o.pushed, o.panel
+	if o.panel == panelThread {
+		a.showThread(o.thread)
+	}
+	if a.showingRoom(o.room) {
+		a.focusRoom = o.room
+	}
+	return true
 }
 
 // crawlPages is how many pages of history each room gets when looking
@@ -74,9 +204,10 @@ func (a *App) searchFurther(q model.SearchQuery) {
 	deep, ok := a.src.(model.DeepSearch)
 	st := &a.srch
 	rooms := a.crawlRooms(q)
-	if !ok || st.Crawling || len(rooms) == 0 {
+	if !ok || !a.searchActive() || st.Text != st.waiting || st.Crawling || len(rooms) == 0 {
 		return
 	}
+	ctx, text := st.context(), st.Text
 	st.Crawling, st.crawled, st.CrawlAt, st.CrawlN = true, true, 0, len(rooms)
 	var next func()
 	next = func() {
@@ -87,8 +218,11 @@ func (a *App) searchFurther(q model.SearchQuery) {
 		r := rooms[st.CrawlAt]
 		st.CrawlAt++
 		st.CrawlRoom = r.Name
-		deep.PageBack(r.ID, crawlPages, func(done, more bool) {
-			st.Asked = noSearch // search again over what arrived
+		deep.PageBack(ctx, r.ID, crawlPages, func(done, more bool) {
+			if ctx.Err() != nil || !a.searchActive() || text != st.Text {
+				return
+			}
+			st.refresh = true // search again over what arrived
 			if done {
 				next()
 			}
@@ -115,8 +249,8 @@ func (a *App) searchDeeper(c *ui.Context, q model.SearchQuery) {
 			if st.crawled {
 				label = "Search even further back"
 			}
-			ui.Text(c, "Encrypted chats are searched in the messages loaded here.").FontSize(kit.SizeSmall).TextColor(p.TextFaint).Grow(1)
-			if kit.Button(c, kit.Secondary, label, nil).Height(28).Clicked() {
+			ui.Text(c, "Encrypted chats are searched in the messages loaded here.").FontSize(kit.SizeSmall).TextColor(p.TextMuted).Grow(1)
+			if kit.Button(c, kit.Secondary, label, nil).Clicked() {
 				a.searchFurther(q)
 			}
 		}
@@ -125,41 +259,68 @@ func (a *App) searchDeeper(c *ui.Context, q model.SearchQuery) {
 
 // openSearch shows the search screen, with a query typed in already.
 func (a *App) openSearch(text string) {
-	a.srch = searchState{Text: text, Asked: noSearch, Final: true}
+	origin := a.srch.origin
+	if a.view != viewSearch && !a.inSearchHit() {
+		origin = searchOrigin{a.here(), a.room, a.pushed, a.phoneTab, a.panel, a.thread.key()}
+	}
+	a.cancelPendingRoomVisits()
+	a.cancelMessageJump()
+	a.srch.stop()
+	a.srch = searchState{Text: text, Asked: noSearch, Final: true, origin: origin}
 	a.view = viewSearch
 }
 
 // searchStep runs the search for the text once it has rested. Each frame.
-func (a *App) searchStep(s model.Searcher) {
+func (a *App) searchStep(c *ui.Context, s model.Searcher) {
 	st := &a.srch
-	if st.Text == st.Asked {
-		return
+	if st.changed(c, st.Text) {
+		st.Crawling, st.CrawlRoom, st.crawled = false, "", false
+		st.Hits, st.Final, st.Err = nil, true, ""
+		st.scroll.Y = 0
 	}
-	now := time.Now()
-	if st.waiting != st.Text {
-		st.waiting, st.dueAt = st.Text, now.Add(searchDebounce)
-		if a.win != nil && searchDebounce > 0 {
-			win := a.win
-			time.AfterFunc(searchDebounce+20*time.Millisecond, func() { win.Update(func() {}) })
-		}
-	}
-	if now.Before(st.dueAt) {
+	if !st.due(c, st.Text != st.Asked || st.refresh) {
 		return
 	}
 	st.gen++
 	g := st.gen
-	st.Asked = st.Text
+	st.Asked, st.refresh = st.Text, false
 	q := model.ParseSearch(st.Text)
 	if q.Empty() {
 		st.Hits, st.Final, st.Err = nil, true, ""
+		c.Invalidate()
 		return
 	}
-	s.Search(q, func(hits []model.SearchHit, final bool, err string) {
-		if g != a.srch.gen {
+	ctx, text := st.context(), st.Text
+	s.Search(ctx, q, func(hits []model.SearchHit, final bool, err string) {
+		if ctx.Err() != nil || !a.searchActive() || text != st.Text || g != st.gen {
 			return // an answer to an older text
 		}
-		a.srch.Hits, a.srch.Final, a.srch.Err = hits, final, err
+		st.Hits = updatedSearchHits(st.Hits, hits, final && err == "")
+		st.Final, st.Err = final, err
 	})
+	c.Invalidate() // also show synchronous results on the next build
+}
+
+// A refresh can first return just local matches, and return only those
+// again if the server fails. Keep the old rows in place until a complete
+// answer arrives, but don't hide newly available local matches.
+func updatedSearchHits(held, hits []model.SearchHit, complete bool) []model.SearchHit {
+	if complete || len(held) == 0 {
+		return hits
+	}
+	type key struct{ room, event string }
+	seen := make(map[key]bool, len(held)+len(hits))
+	for _, h := range held {
+		seen[key{h.Room, h.Event}] = true
+	}
+	for _, h := range hits {
+		k := key{h.Room, h.Event}
+		if !seen[k] {
+			held = append(held, h)
+			seen[k] = true
+		}
+	}
+	return held
 }
 
 // searchView is the search screen. back is a phone's (a Back button); a
@@ -167,27 +328,25 @@ func (a *App) searchStep(s model.Searcher) {
 func (a *App) searchView(c *ui.Context, back bool) {
 	p := kit.Of(c)
 	st := &a.srch
-	searcher, ok := a.src.(model.Searcher)
-	if ok {
-		a.searchStep(searcher)
-	}
+	_, ok := a.src.(model.Searcher)
 	q := model.ParseSearch(st.Text)
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		bar := c.TitleBar()
 		ui.Row(c).Height(max(52, bar.Height)).Padding(0, kit.S3+bar.Right, 0, kit.S3).Gap(kit.S2).AlignItems(ui.Center).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).DragWindow().Children(func() {
 			if back && kit.IconButton(c, kit.Ghost, kit.IconChevronL, "Back").Clicked() {
-				a.view = viewRoom
+				a.backFromSearch()
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus()
+				a.shortcutTextField(kit.SearchField(c.Key("msgsearch"), &st.Text, "Search messages", "").AutoFocus())
 			})
 			if !back && kit.IconButton(c, kit.Ghost, kit.IconX, "Close search").Clicked() {
-				a.view = viewRoom
+				a.backFromSearch()
 			}
 		})
-		// The filters that are easier to press than to type.
-		ui.ScrollHorizontal(c.Key("filters")).Scrollbars(false).Gap(kit.S1).Padding(kit.S2, kit.S3, kit.S1, kit.S3).Shrink(0).Children(func() {
+		// Wrap on narrow screens so every filter is visible without relying
+		// on discovering an unlabelled horizontal swipe.
+		ui.Row(c.Key("filters")).Wrap().Gap(kit.S1).Padding(kit.S2, kit.S3, kit.S1, kit.S3).Shrink(0).Children(func() {
 			for _, kind := range []string{"image", "gif", "video", "file", "link"} {
 				if kit.Chip(c.Key("has:"+kind), strings.ToUpper(kind[:1])+kind[1:], q.HasKind(kind)).Clicked() {
 					st.Text = q.Toggle(kind).Text()
@@ -198,7 +357,10 @@ func (a *App) searchView(c *ui.Context, back bool) {
 				st.Text = q.Text()
 			}
 		})
-		ui.Scroll(c.Key("results")).Grow(1).Padding(kit.S2, kit.S4, kit.S6, kit.S4).Gap(kit.S1).Children(func() {
+		if v := a.noticeVisit; v != nil && v.kind == visitSearch && v.origin.search == st.Text {
+			ui.Text(c, "Finding message…").FontSize(kit.SizeSmall).TextColor(p.TextMuted)
+		}
+		ui.Scroll(c.Key("results")).TrackScroll(&st.scroll).Grow(1).Padding(kit.S2, kit.S4, kit.S6, kit.S4).Gap(kit.S1).Children(func() {
 			switch {
 			case !ok:
 				emptyNote(c, "This account can't search messages here.")
@@ -228,8 +390,8 @@ func (a *App) searchHelp(c *ui.Context) {
 				ui.Text(c, row[1]).FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 			})
 		}
-		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. ⌘F finds within the open chat.").
-			FontSize(kit.SizeSmall).TextColor(p.TextFaint)
+		ui.Text(c, "Encrypted chats are searched on this device, in the messages loaded here: \"Search further back\" loads older ones. Other rooms are searched on your homeserver too. "+a.workflowKey(findShortcut).label()+" finds within the open chat.").
+			FontSize(kit.SizeSmall).TextColor(p.TextMuted)
 	})
 }
 
@@ -238,6 +400,10 @@ func (a *App) searchHelp(c *ui.Context) {
 func (a *App) searchResults(c *ui.Context, q model.SearchQuery) {
 	p := kit.Of(c)
 	st := &a.srch
+	if st.Text != st.waiting {
+		emptyNote(c, "Searching…")
+		return
+	}
 	if len(st.Hits) == 0 {
 		switch {
 		case st.Text != st.Asked || !st.Final:
@@ -272,7 +438,7 @@ func (a *App) searchResults(c *ui.Context, q model.SearchQuery) {
 	}
 	switch {
 	case !st.Final:
-		ui.Text(c, "Asking your homeserver too…").FontSize(kit.SizeSmall).TextColor(p.TextFaint).Padding(kit.S2)
+		ui.Text(c, "Asking your homeserver too…").FontSize(kit.SizeSmall).TextColor(p.TextMuted).Padding(kit.S2)
 	case st.Err != "":
 		ui.Text(c, st.Err).FontSize(kit.SizeSmall).TextColor(p.TextMuted).Padding(kit.S2)
 	}
@@ -284,7 +450,7 @@ func (a *App) searchResults(c *ui.Context, q model.SearchQuery) {
 func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 	p := kit.Of(c)
 	sender, _ := a.person(h.Sender)
-	b := ui.ButtonBase(c.Key("hit:" + h.Event)).Gap(kit.S3).Padding(kit.S2, kit.S3).Radius(kit.RadiusSm).
+	b := ui.ButtonBase(c.Key("hit:"+h.Event)).Gap(kit.S3).Padding(kit.S2, kit.S3).Radius(kit.RadiusSm).
 		AlignItems(ui.Start).Justify(ui.Start).Label("Go to the message from " + sender.Name)
 	kit.RowFill(c, b, false)
 	kit.Pressable(b)
@@ -293,7 +459,7 @@ func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Row(c).Gap(kit.S2).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, sender.Name).FontSize(kit.SizeSmall).FontWeight(kit.WeightSemibold).TextColor(a.colors.Color(p, h.Sender)).SingleLine()
-				ui.Text(c, timeLabel(h.Time, a.now)).FontSize(kit.SizeCaption).TextColor(p.TextFaint).SingleLine().
+				ui.Text(c, timeLabel(h.Time, a.now)).FontSize(kit.SizeCaption).TextColor(p.TextMuted).SingleLine().
 					Tooltip(fullTime(h.Time, a.now))
 			})
 			spans := []ui.Span{}
@@ -307,10 +473,8 @@ func (a *App) hitRow(c *ui.Context, h model.SearchHit, words []string) {
 			ui.RichText(c, spans...).FontSize(kit.SizeBody).LineHeight(1.4).MaxLines(3)
 		})
 	})
-	if b.Clicked() {
-		a.open(h.Room)
-		a.jumpTo(h.Room, h.Event)
-		a.jumpAt = h.Time
+	if b.Clicked() && a.searchActive() && a.srch.Text == a.srch.Asked {
+		a.queueLookupVisit(h, visitSearch)
 	}
 }
 

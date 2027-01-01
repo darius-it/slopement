@@ -1,6 +1,8 @@
 package app
 
 import (
+	"unicode/utf8"
+
 	"github.com/egoist/mygo/ui"
 
 	"slopement/kit"
@@ -82,7 +84,7 @@ func (a *App) packAct(room string, st *kit.ComposerState, r kit.PickerResult) {
 		}
 	case r.CustomEmoji != nil:
 		if e, ok := a.findPackEmoji(room, r.CustomEmoji); ok {
-			st.Text += ":" + e.Shortcode + ":"
+			st.Complete(utf8.RuneCountInString(st.Text), kit.SuggestItem{Insert: ":" + e.Shortcode + ":"})
 		}
 	case r.PackSticker != nil:
 		if e, ok := a.findPackEmoji(room, r.PackSticker); ok {

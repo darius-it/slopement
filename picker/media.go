@@ -18,6 +18,7 @@ type mediaCache struct {
 
 type mediaEntry struct {
 	player  *ui.VideoPlayer
+	still   *ui.Bitmap
 	loading bool
 	failed  bool
 	gone    bool      // failed for good (forbidden, not found)
@@ -126,13 +127,14 @@ func (m *mediaCache) retry(url string) bool {
 	return true
 }
 
-func (m *mediaCache) put(url string, p *ui.VideoPlayer) {
+func (m *mediaCache) put(url string, p *ui.VideoPlayer, still *ui.Bitmap) {
 	e := m.entries[url]
 	if e == nil {
 		e = &mediaEntry{}
 		m.entries[url] = e
 	}
 	e.player, e.loading, e.failed, e.gone, e.tries = p, false, false, false, 0
+	e.still = still
 	e.el = m.order.PushFront(url)
 	for m.order.Len() > m.max {
 		last := m.order.Back()

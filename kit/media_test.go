@@ -71,6 +71,30 @@ func TestMediaStarHover(t *testing.T) {
 	}
 }
 
+func TestInlineSpoilerImageRevealsBeforeOpening(t *testing.T) {
+	m := MediaSpec{ID: "panorama", W: 2048, H: 128, Progress: -1, Label: "panorama.png", Spoiler: true}
+	rv := Reveals{}
+	opened := false
+	tt := ui.NewTester(func(c *ui.Context) {
+		Apply(c)
+		if MediaGrid(c, []MediaSpec{m}, 240, rv) == 0 {
+			opened = true
+		}
+	}, 300, 200)
+	if err := tt.Click("Reveal spoiler: panorama.png"); err != nil {
+		t.Fatal(err)
+	}
+	if opened || !rv["media:panorama"] {
+		t.Fatalf("first click should only reveal the image: opened=%t, reveals=%v", opened, rv)
+	}
+	if err := tt.Click("Open image: panorama.png"); err != nil {
+		t.Fatal(err)
+	}
+	if !opened {
+		t.Fatal("revealed image did not open")
+	}
+}
+
 // TestGIFPaused is the "Animate GIFs" setting: a Paused GIF shows its
 // first frame and never moves on; without Paused it plays.
 func TestGIFPaused(t *testing.T) {

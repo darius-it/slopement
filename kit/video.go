@@ -88,7 +88,7 @@ func videoBrowserLink(c *ui.Context, url string) {
 // FullscreenVideo presents the same player in a modal that fills the window.
 func FullscreenVideo(c *ui.Context, player *ui.VideoPlayer, exit func()) {
 	open := true
-	ui.DialogBase(c, &open, func(_, panel ui.Element) {
+	DialogBase(c, &open, func(_, panel ui.Element) {
 		w, h := c.Size()
 		top, right, bottom, left := c.SafeArea()
 		bar := c.TitleBar()
